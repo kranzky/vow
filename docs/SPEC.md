@@ -17,8 +17,8 @@ SMT solver, and nothing depends on counting or on context far away.
    zero and refinement subtyping are proof obligations. `check` is the one explicit
    runtime-checked escape hatch.
 5. **Effects are part of the signature.** A function is pure unless it declares an
-   effect: `uses console`, `fs`, `proc`, `time` or `random`. Callers must declare a
-   superset.
+   effect: `uses console`, `fs`, `proc`, `time`, `random` or `net`. Callers must
+   declare a superset.
 6. **Content-addressed verification.** Each function's verification result is cached
    under a hash of the queries its proof sends to Z3.
 
@@ -181,6 +181,7 @@ published. Commit `vow.pkg`; `.vow/` can be fetched again.
 | `Option<T>` | built-in enum: `Some(value: T)` and `None` |
 | `Result<T, E>` | predeclared generic enum: `Ok(value: T)` and `Err(error: E)` (see Generics) |
 | `Output` | built-in struct: `code: Int, out: String` (result of `run`) |
+| `Conn`, `Listener` | built-in structs, each `id: Int`: a network connection and a listening socket (results of `tcp_connect`, `tcp_accept` and `tcp_listen`) |
 | `T where P` | refinement: values of `T` satisfying predicate `P` over `it` |
 | user `struct` / `enum` | nominal; enums may be recursive; may be generic |
 
@@ -549,6 +550,14 @@ SMT-LIB. The divisor must be provably non-zero.
 | `local_offset_ms(at) -> Int` | `uses time`; what the clocks of the local time zone show at the instant `at` (as `now_ms()` counts) less what UTC's show, in milliseconds: 28800000 where it is eight hours later than UTC |
 | `random_below(n) -> Int` | `uses random`; requires `n > 0`; a number from 0 to `n - 1`, each as likely as the others and none predictable (from the operating system's generator). The verifier knows `0 <= result < n` |
 | `random_bytes(n) -> String` | `uses random`; requires `n >= 0`; `n` bytes from the same generator, for a key or a token; `len(result) == n` |
+| `tcp_connect(host: h, port: p, timeout_ms: t) -> Option<Conn>` | `uses net`; a TCP connection to the host (a name or an address); `None` if none of its addresses answers. `t` is how long to wait for each; zero or less leaves it to the system |
+| `tcp_listen(host: h, port: p) -> Option<Listener>` | `uses net`; listens for connections at an address of this machine (`"127.0.0.1"` for programs on it only, `""` for every address); port 0 is any free port |
+| `tcp_port(listener) -> Int` | `uses net`; the port it listens on (0 if it is closed) |
+| `tcp_accept(listener) -> Option<Conn>` | `uses net`; waits for the next connection |
+| `tcp_read(conn: c, max: n) -> Option<String>` | `uses net`; requires `n > 0`; waits for bytes and gives up to `n` of them (the verifier knows `len(result) <= n`), or `""` once the other side has closed; `None` for an error or a closed `Conn` |
+| `tcp_write(conn: c, data: s) -> Bool` | `uses net`; sends all of `s`; false if it could not |
+| `tcp_ready(on: x, ms: n) -> Bool` | `uses net`; whether `tcp_read` on a `Conn` (or `tcp_accept` on a `Listener`) would not wait, waiting up to `n` milliseconds for that; false if `x` is closed |
+| `tcp_close(x) -> Bool` | `uses net`; closes a `Conn` or a `Listener`; false if it was closed already |
 | `value_or(opt: o, default: d) -> T` | the `Some` value, or `d` |
 | `is_some(o) -> Bool`, `is_none(o) -> Bool` | |
 
@@ -692,7 +701,7 @@ length.
 
 ## Effects
 
-There are five effects, and a built-in function has at most one of them:
+There are six effects, and a built-in function has at most one of them:
 
 | Effect | What a function that declares it may do |
 |---|---|
@@ -701,6 +710,7 @@ There are five effects, and a built-in function has at most one of them:
 | `proc` | read the program's arguments and environment, run other programs, end the program |
 | `time` | read the clock, and wait |
 | `random` | take random numbers from the operating system |
+| `net` | open, use and close network connections |
 
 Built-ins carry the effects listed above. A call is allowed only if the caller declares
 every effect the callee uses. `main` may declare any. A function without `uses` is pure:
@@ -709,6 +719,15 @@ are effects though they change nothing.
 
 A path with a zero byte in it names no file: the `fs` built-ins fail on it (the
 operating system would take the part before that byte for the whole path).
+
+A `Conn` or a `Listener` holds a number the runtime gave out for a socket, not the
+socket: it is a value like any other, and may be copied, stored and compared. Closing
+it closes the socket, for every copy; a read, write or accept on one that is closed
+fails (`None`, `false`), as it does on one built by hand (`Conn(id: 7)`), whose number
+names nothing. So no function reaches a connection it was not given. Sockets are
+closed when the program ends; a program that serves many connections closes each one
+when it is done with it. The connections are plain TCP: there is no encryption (TLS)
+in the runtime.
 
 ## Content addressing
 
@@ -813,8 +832,9 @@ to `.vow` lines (`--no-line-directives` leaves them out). A runtime failure prin
 `vow: panic at <file>:<line>: <message>` to stderr and exits with status 101: integer
 overflow, `panic(msg)`, a failed `check`, and, in programs built with `--no-verify`,
 out-of-bounds indexes, slices and `set_at`, division by zero, `char` codes out of
-range, a `random_below` bound that is not above zero and a negative `random_bytes`
-length (verified programs cannot fail these, so the checks are compiled out). A program
+range, a `random_below` bound or a `tcp_read` maximum that is not above zero and a
+negative `random_bytes` length (verified programs cannot fail these, so the checks are
+compiled out). A program
 that cannot write its standard output (it is closed, or the disk is full) fails the
 same way, when `print` finds out or when the program ends: `vow: panic: cannot write to
 standard output`. Running out of stack or memory is a failure of the same kind:

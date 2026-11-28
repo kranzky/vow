@@ -34,6 +34,8 @@ fn runtime_header() -> String do
     "#include <math.h>\n" ++
     "#include <fcntl.h>\n" ++
     "#include <float.h>\n" ++
+    "#include <netdb.h>\n" ++
+    "#include <netinet/in.h>\n" ++
     "#include <stdint.h>\n" ++
     "#include <stdio.h>\n" ++
     "#include <stdlib.h>\n" ++
@@ -42,6 +44,7 @@ fn runtime_header() -> String do
     "#include <sys/resource.h>\n" ++
     "#include <sys/random.h>\n" ++
     "#include <sys/select.h>\n" ++
+    "#include <sys/socket.h>\n" ++
     "#include <sys/stat.h>\n" ++
     "#include <sys/wait.h>\n" ++
     "#include <time.h>\n" ++
@@ -197,11 +200,11 @@ fn runtime_header() -> String do
     "    if (x) {\n" ++
     "        VHdr *h = VH(x);\n" ++
     "        VOW_ALIVE(h);\n" ++
-    "        if (h->rc > 0) h->rc++;\n" ++
-    "    }\n" ++
+    "        if (h->rc > 0) h->rc++;\n") ++
+    ("    }\n" ++
     "    return x;\n" ++
-    "}\n") ++
-    ("\n" ++
+    "}\n" ++
+    "\n" ++
     "static void vow_destroy(V x);\n" ++
     "\n" ++
     "static inline void vdrop(V x) {\n" ++
@@ -397,11 +400,11 @@ fn runtime_header() -> String do
     "static inline void vow_rank_meet(V a, V d) {\n" ++
     "    if (a != vow_rank_seek || vow_rank_found) return;\n" ++
     "    // Below an enum or a list: smaller. Reached only through structs that each have\n" ++
-    "    // one field with a rank: the same.\n" ++
-    "    if (VI(d) >= 2) vow_rank_found = 1;\n" ++
+    "    // one field with a rank: the same.\n") ++
+    ("    if (VI(d) >= 2) vow_rank_found = 1;\n" ++
     "    else if (VI(d) == 0) vow_rank_found = 2;\n" ++
-    "}\n") ++
-    ("\n" ++
+    "}\n" ++
+    "\n" ++
     "// Every rank step begins with this: 1 when the run should go no further.\n" ++
     "static inline int vow_rank_skip(V a, V d) {\n" ++
     "    if (vow_rank_left < 0) return 0;\n" ++
@@ -597,11 +600,11 @@ fn runtime_header() -> String do
     "    int64_t n = VS(a)->len + VS(b)->len;\n" ++
     "    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)n + 1);\n" ++
     "    VS(s)->len = n;\n" ++
-    "    memcpy(VS(s)->data, VS(a)->data, (size_t)VS(a)->len);\n" ++
-    "    memcpy(VS(s)->data + VS(a)->len, VS(b)->data, (size_t)VS(b)->len);\n" ++
+    "    memcpy(VS(s)->data, VS(a)->data, (size_t)VS(a)->len);\n") ++
+    ("    memcpy(VS(s)->data + VS(a)->len, VS(b)->data, (size_t)VS(b)->len);\n" ++
     "    VS(s)->data[n] = 0;\n" ++
-    "    return s;\n") ++
-    ("}\n" ++
+    "    return s;\n" ++
+    "}\n" ++
     "\n" ++
     "// a followed by the k strings at parts. Consumes a, borrows the parts (any of which may\n" ++
     "// be a itself). When nothing else refers to a it is extended where it is, if its block\n" ++
@@ -797,11 +800,11 @@ fn runtime_header() -> String do
     "        if (!vow_variant0_obj[tag]) {\n" ++
     "            V r = vow_immortal(vow_fields(1, 0));\n" ++
     "            VP(r)[0] = (V)tag;\n" ++
-    "            vow_variant0_obj[tag] = r;\n" ++
-    "        }\n" ++
+    "            vow_variant0_obj[tag] = r;\n") ++
+    ("        }\n" ++
     "        return vow_variant0_obj[tag];\n" ++
-    "    }\n") ++
-    ("    V r = vow_fields(1, 0);\n" ++
+    "    }\n" ++
+    "    V r = vow_fields(1, 0);\n" ++
     "    VP(r)[0] = (V)tag;\n" ++
     "    return r;\n" ++
     "}\n" ++
@@ -997,11 +1000,11 @@ fn runtime_header() -> String do
     "    return vlist_set_at_copy(l, i, x);\n" ++
     "}\n" ++
     "\n" ++
-    "#define vlist_set_at(l, i, x) vlist_set_at_at((l), (i), (x), __FILE__, __LINE__)\n" ++
-    "\n" ++
+    "#define vlist_set_at(l, i, x) vlist_set_at_at((l), (i), (x), __FILE__, __LINE__)\n") ++
+    ("\n" ++
     "// Takes element i out of l for an update that set_at then writes back (`set ps =\n" ++
-    "// set_at(list: ps, at: i, value: ps[i] with (...))`): when l and its buffer are\n") ++
-    ("// unshared the element is moved out and its slot left empty, so that the update can be\n" ++
+    "// set_at(list: ps, at: i, value: ps[i] with (...))`): when l and its buffer are\n" ++
+    "// unshared the element is moved out and its slot left empty, so that the update can be\n" ++
     "// made where the element is; otherwise it is duplicated. Borrows l.\n" ++
     "static inline V vlist_steal_at(V l, V i, VOW_AT) {\n" ++
     "    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"list index out of bounds\");\n" ++
@@ -1197,11 +1200,11 @@ fn runtime_header() -> String do
     "    V n = m;\n" ++
     "    while (n) {\n" ++
     "        int c = vkey_cmp(k, VN(n)->key, flags);\n" ++
-    "        if (c == 0) return n;\n" ++
-    "        n = c < 0 ? VN(n)->left : VN(n)->right;\n" ++
+    "        if (c == 0) return n;\n") ++
+    ("        n = c < 0 ? VN(n)->left : VN(n)->right;\n" ++
     "    }\n" ++
-    "    return 0;\n") ++
-    ("}\n" ++
+    "    return 0;\n" ++
+    "}\n" ++
     "\n" ++
     "// Borrows m and k; the result owns a reference to the value.\n" ++
     "static V vmap_lookup(V m, V k, int flags) {\n" ++
@@ -1397,11 +1400,11 @@ fn runtime_header() -> String do
     "static void vow_on_fault(int sig, siginfo_t *si, void *context) {\n" ++
     "    (void)context;\n" ++
     "    char *at = (char *)si->si_addr;\n" ++
-    "    size_t reach = vow_stack_limit + ((size_t)1 << 20);\n" ++
-    "    if (at <= vow_stack_top && (size_t)(vow_stack_top - at) <= reach) {\n" ++
+    "    size_t reach = vow_stack_limit + ((size_t)1 << 20);\n") ++
+    ("    if (at <= vow_stack_top && (size_t)(vow_stack_top - at) <= reach) {\n" ++
     "        static const char msg[] = \"vow: panic: stack overflow (recursion too deep)\\n\";\n" ++
-    "        if (!vow_stdout_busy) fflush(stdout);\n") ++
-    ("        if (write(2, msg, sizeof msg - 1) < 0) _exit(101);\n" ++
+    "        if (!vow_stdout_busy) fflush(stdout);\n" ++
+    "        if (write(2, msg, sizeof msg - 1) < 0) _exit(101);\n" ++
     "        _exit(101);\n" ++
     "    }\n" ++
     "    signal(sig, SIG_DFL);\n" ++
@@ -1597,11 +1600,11 @@ fn runtime_header() -> String do
     "    return vsome((V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000)), 0);\n" ++
     "}\n" ++
     "\n" ++
-    "static V vappend_file(V path, V contents) {\n" ++
-    "    const char *p = vow_cpath(path);\n" ++
+    "static V vappend_file(V path, V contents) {\n") ++
+    ("    const char *p = vow_cpath(path);\n" ++
     "    if (!p) return 0;\n" ++
-    "    FILE *f = fopen(p, \"ab\");\n") ++
-    ("    if (!f) return 0;\n" ++
+    "    FILE *f = fopen(p, \"ab\");\n" ++
+    "    if (!f) return 0;\n" ++
     "    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\n" ++
     "    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;\n" ++
     "    return (V)ok;\n" ++
@@ -1732,6 +1735,224 @@ fn runtime_header() -> String do
     "\n" ++
     "#define vrandom_bytes(n) vrandom_bytes_at((n), __FILE__, __LINE__)\n" ++
     "\n" ++
+    "// ---- network ----\n" ++
+    "\n" ++
+    "// A Conn or a Listener is a struct of one Int, a number the runtime gave out for a\n" ++
+    "// socket it holds. The number is not a file descriptor: it names a place in this table\n" ++
+    "// and the use that place is in, so a number that was made up, or one whose socket has\n" ++
+    "// been closed, names nothing, and no program reaches a descriptor it did not open.\n" ++
+    "typedef struct {\n" ++
+    "    int fd;\n" ++
+    "    int kind; // 0: free; 1: a connection; 2: a listener\n" ++
+    "    uint32_t use;\n" ++
+    "} VowSocket;\n" ++
+    "\n" ++
+    "static VowSocket *vow_sockets = NULL;\n" ++
+    "static int64_t vow_sockets_len = 0;\n" ++
+    "\n" ++
+    "static V vow_socket_new(int fd, int kind) {\n" ++
+    "    int64_t at = 0;\n" ++
+    "    while (at < vow_sockets_len && vow_sockets[at].kind != 0) at++;\n" ++
+    "    if (at == vow_sockets_len) {\n" ++
+    "        int64_t n = vow_sockets_len ? vow_sockets_len * 2 : 16;\n" ++
+    "        vow_sockets = (VowSocket *)vow_xrealloc(vow_sockets, sizeof(VowSocket) * (size_t)n);\n" ++
+    "        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));\n" ++
+    "        vow_sockets_len = n;\n" ++
+    "    }\n" ++
+    "    vow_sockets[at].fd = fd;\n" ++
+    "    vow_sockets[at].kind = kind;\n" ++
+    "    vow_sockets[at].use++;\n" ++
+    "    V r = vow_fields(1, 0);\n" ++
+    "    VP(r)[0] = (V)(((int64_t)vow_sockets[at].use << 31) | at);\n" ++
+    "    return r;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// The place a Conn or Listener names, or NULL if it names none of that kind (0: any).\n" ++
+    "static VowSocket *vow_socket_of(V handle, int kind) {\n" ++
+    "    int64_t id = VI(VP(handle)[0]);\n" ++
+    "    int64_t at = id & 0x7fffffff;\n" ++
+    "    if (id < 0 || at >= vow_sockets_len) return NULL;\n" ++
+    "    VowSocket *k = &vow_sockets[at];\n" ++
+    "    if (k->kind == 0 || (kind != 0 && k->kind != kind) || (int64_t)k->use != (id >> 31)) return NULL;\n" ++
+    "    return k;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// Whether the descriptor can be read (or, with out set, written) within ms\n" ++
+    "// milliseconds; below zero is no limit.\n" ++
+    "static int vow_fd_ready(int fd, int out, int64_t ms) {\n" ++
+    "    if (fd >= FD_SETSIZE) return 1;\n" ++
+    "    for (;;) {\n" ++
+    "        fd_set fds;\n" ++
+    "        FD_ZERO(&fds);\n" ++
+    "        FD_SET(fd, &fds);\n" ++
+    "        struct timeval tv;\n" ++
+    "        tv.tv_sec = (time_t)(ms / 1000);\n" ++
+    "        tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);\n" ++
+    "        int r = select(fd + 1, out ? NULL : &fds, out ? &fds : NULL, NULL, ms < 0 ? NULL : &tv);\n" ++
+    "        if (r < 0 && errno == EINTR) continue;\n" ++
+    "        return r != 0;\n" ++
+    "    }\n" ++
+    "}\n" ++
+    "\n" ++
+    "// The addresses of a host and port, for connecting or (passive) for listening.\n" ++
+    "static struct addrinfo *vow_addresses(V host, V port, int passive) {\n" ++
+    "    if (VI(port) < 0 || VI(port) > 65535 || !vow_cpath(host)) return NULL;\n" ++
+    "    char service[8];\n" ++
+    "    snprintf(service, sizeof service, \"%d\", (int)VI(port));\n" ++
+    "    struct addrinfo hints, *found = NULL;\n" ++
+    "    memset(&hints, 0, sizeof hints);\n") ++
+    ("    hints.ai_family = AF_UNSPEC;\n" ++
+    "    hints.ai_socktype = SOCK_STREAM;\n" ++
+    "    hints.ai_flags = passive ? AI_PASSIVE : 0;\n" ++
+    "    const char *name = VS(host)->len > 0 ? VS(host)->data : NULL;\n" ++
+    "    if (getaddrinfo(name, service, &hints, &found) != 0) return NULL;\n" ++
+    "    return found;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// tcp_connect(host, port, timeout_ms): each address of the host in turn, until one\n" ++
+    "// answers. The time limit is for each of them; zero or less is the system's own.\n" ++
+    "static V vtcp_connect(V host, V port, V timeout_ms) {\n" ++
+    "    vow_flush_stdout();\n" ++
+    "    struct addrinfo *found = vow_addresses(host, port, 0);\n" ++
+    "    int fd = -1;\n" ++
+    "    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {\n" ++
+    "        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);\n" ++
+    "        if (s < 0) continue;\n" ++
+    "        int flags = fcntl(s, F_GETFL, 0);\n" ++
+    "        fcntl(s, F_SETFL, flags | O_NONBLOCK);\n" ++
+    "        int r = connect(s, a->ai_addr, a->ai_addrlen);\n" ++
+    "        if (r != 0 && (errno == EINPROGRESS || errno == EINTR)) {\n" ++
+    "            int err = 0;\n" ++
+    "            socklen_t len = sizeof err;\n" ++
+    "            if (vow_fd_ready(s, 1, VI(timeout_ms) > 0 ? VI(timeout_ms) : -1) &&\n" ++
+    "                getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0)\n" ++
+    "                r = 0;\n" ++
+    "        }\n" ++
+    "        if (r != 0) {\n" ++
+    "            close(s);\n" ++
+    "            continue;\n" ++
+    "        }\n" ++
+    "        fcntl(s, F_SETFL, flags);\n" ++
+    "        fd = s;\n" ++
+    "    }\n" ++
+    "    if (found) freeaddrinfo(found);\n" ++
+    "    if (fd < 0) return vnone();\n" ++
+    "#ifdef SO_NOSIGPIPE\n" ++
+    "    int one = 1;\n" ++
+    "    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\n" ++
+    "#endif\n" ++
+    "    return vsome(vow_socket_new(fd, 1), 1);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// tcp_listen(host, port): \"\" is every address of this machine; port 0 is any free port\n" ++
+    "// (tcp_port says which).\n" ++
+    "static V vtcp_listen(V host, V port) {\n" ++
+    "    struct addrinfo *found = vow_addresses(host, port, 1);\n" ++
+    "    int fd = -1;\n" ++
+    "    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {\n" ++
+    "        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);\n" ++
+    "        if (s < 0) continue;\n" ++
+    "        int one = 1;\n" ++
+    "        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);\n" ++
+    "        if (bind(s, a->ai_addr, a->ai_addrlen) != 0 || listen(s, 128) != 0) {\n" ++
+    "            close(s);\n" ++
+    "            continue;\n" ++
+    "        }\n" ++
+    "        fd = s;\n" ++
+    "    }\n" ++
+    "    if (found) freeaddrinfo(found);\n" ++
+    "    if (fd < 0) return vnone();\n" ++
+    "    return vsome(vow_socket_new(fd, 2), 1);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// tcp_port(listener): the port it listens on, or 0 if it is closed.\n" ++
+    "static V vtcp_port(V listener) {\n" ++
+    "    VowSocket *k = vow_socket_of(listener, 2);\n" ++
+    "    struct sockaddr_storage addr;\n" ++
+    "    socklen_t len = sizeof addr;\n" ++
+    "    if (!k || getsockname(k->fd, (struct sockaddr *)&addr, &len) != 0) return 0;\n" ++
+    "    if (addr.ss_family == AF_INET) return (V)ntohs(((struct sockaddr_in *)&addr)->sin_port);\n" ++
+    "    if (addr.ss_family == AF_INET6) return (V)ntohs(((struct sockaddr_in6 *)&addr)->sin6_port);\n" ++
+    "    return 0;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// tcp_accept(listener): waits for a connection.\n" ++
+    "static V vtcp_accept(V listener) {\n" ++
+    "    vow_flush_stdout();\n" ++
+    "    VowSocket *k = vow_socket_of(listener, 2);\n" ++
+    "    if (!k) return vnone();\n" ++
+    "    int fd;\n" ++
+    "    do {\n" ++
+    "        fd = accept(k->fd, NULL, NULL);\n" ++
+    "    } while (fd < 0 && errno == EINTR);\n" ++
+    "    if (fd < 0) return vnone();\n" ++
+    "#ifdef SO_NOSIGPIPE\n" ++
+    "    int one = 1;\n" ++
+    "    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\n" ++
+    "#endif\n" ++
+    "    return vsome(vow_socket_new(fd, 1), 1);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// tcp_ready(on, ms): for a Conn, whether a read would not wait (bytes have come, or\n" ++
+    "// the other side has closed); for a Listener, whether an accept would not. Waits up to\n" ++
+    "// ms milliseconds for that. False for one that is closed.\n" ++
+    "static V vtcp_ready(V on, V ms) {\n" ++
+    "    vow_flush_stdout();\n" ++
+    "    VowSocket *k = vow_socket_of(on, 0);\n" ++
+    "    if (!k) return 0;\n" ++
+    "    return (V)vow_fd_ready(k->fd, 0, VI(ms) > 0 ? VI(ms) : 0);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// tcp_read(conn, max): up to max bytes, waiting until there is one; \"\" when the other\n" ++
+    "// side has closed; None for an error or a closed Conn.\n" ++
+    "static V vtcp_read_at(V conn, V max, VOW_AT) {\n" ++
+    "    VOW_REQUIRE(VI(max) > 0, \"tcp_read max not above zero\");\n" ++
+    "    vow_flush_stdout();\n" ++
+    "    VowSocket *k = vow_socket_of(conn, 1);\n" ++
+    "    if (!k || VI(max) <= 0) return vnone();\n" ++
+    "    size_t want = VI(max) < 65536 ? (size_t)VI(max) : 65536;\n" ++
+    "    char *buf = (char *)vow_xmalloc(want);\n" ++
+    "    ssize_t got;\n" ++
+    "    do {\n" ++
+    "        got = recv(k->fd, buf, want, 0);\n" ++
+    "    } while (got < 0 && errno == EINTR);\n" ++
+    "    V r = got < 0 ? vnone() : vsome(vstr_new(buf, (int64_t)got), 1);\n" ++
+    "    free(buf);\n" ++
+    "    return r;\n" ++
+    "}\n" ++
+    "\n" ++
+    "#define vtcp_read(conn, max) vtcp_read_at((conn), (max), __FILE__, __LINE__)\n" ++
+    "\n" ++
+    "// tcp_write(conn, data): all of data, or false.\n" ++
+    "static V vtcp_write(V conn, V data) {\n" ++
+    "    VowSocket *k = vow_socket_of(conn, 1);\n" ++
+    "    if (!k) return 0;\n" ++
+    "    const char *p = VS(data)->data;\n" ++
+    "    size_t left = (size_t)VS(data)->len;\n" ++
+    "#ifdef MSG_NOSIGNAL\n" ++
+    "    int flags = MSG_NOSIGNAL;\n" ++
+    "#else\n" ++
+    "    int flags = 0;\n" ++
+    "#endif\n" ++
+    "    while (left > 0) {\n" ++
+    "        ssize_t w = send(k->fd, p, left, flags);\n" ++
+    "        if (w < 0 && errno == EINTR) continue;\n" ++
+    "        if (w <= 0) return 0;\n" ++
+    "        p += w;\n" ++
+    "        left -= (size_t)w;\n" ++
+    "    }\n" ++
+    "    return 1;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// tcp_close(on): a Conn or a Listener; false if it was closed already.\n" ++
+    "static V vtcp_close(V on) {\n" ++
+    "    VowSocket *k = vow_socket_of(on, 0);\n" ++
+    "    if (!k) return 0;\n" ++
+    "    close(k->fd);\n" ++
+    "    k->kind = 0;\n" ++
+    "    return 1;\n" ++
+    "}\n" ++
+    "\n" ++
     "static V vargs(void) {\n" ++
     "    V l = vlist_empty(1);\n" ++
     "    for (int i = 1; i < vow_argc; i++) l = vlist_push(l, vstr_new(vow_argv[i], (int64_t)strlen(vow_argv[i])));\n" ++
@@ -1779,8 +2000,8 @@ fn runtime_header() -> String do
     "        char *from = vow_in_buf + vow_in_pos;\n" ++
     "        char *nl = have > seen ? (char *)memchr(from + seen, '\\n', have - seen) : NULL;\n" ++
     "        if (nl) {\n" ++
-    "            V s = vstr_new(from, (int64_t)(nl - from));\n" ++
-    "            vow_in_pos += (size_t)(nl - from) + 1;\n" ++
+    "            V s = vstr_new(from, (int64_t)(nl - from));\n") ++
+    ("            vow_in_pos += (size_t)(nl - from) + 1;\n" ++
     "            return vsome(s, 1);\n" ++
     "        }\n" ++
     "        seen = have;\n" ++
@@ -1800,8 +2021,8 @@ fn runtime_header() -> String do
     "    size_t want = VI(n) > 0 ? (size_t)VI(n) : 0;\n" ++
     "    while (vow_in_len - vow_in_pos < want && vow_in_fill()) {\n" ++
     "    }\n" ++
-    "    size_t got = vow_in_len - vow_in_pos;\n") ++
-    ("    if (got > want) got = want;\n" ++
+    "    size_t got = vow_in_len - vow_in_pos;\n" ++
+    "    if (got > want) got = want;\n" ++
     "    V s = vstr_new(vow_in_buf + vow_in_pos, (int64_t)got);\n" ++
     "    vow_in_pos += got;\n" ++
     "    return s;\n" ++

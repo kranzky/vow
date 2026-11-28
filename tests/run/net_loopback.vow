@@ -1,0 +1,72 @@
+// language: 0.9
+// The net effect: a listener and a connection to it, in one program.
+fn show(b: Bool) -> String do
+  if b then
+    return "yes "
+  end if
+  return "no "
+end fn show
+
+// Reads until `count` bytes have come or the other side has closed.
+fn read_all(c: Conn, count: Int) -> String uses net do
+  var out = ""
+  while len(out) < count decreases count - len(out) do
+    match tcp_read(conn: c, max: count - len(out))
+    case Some(value: part) then
+      if len(part) == 0 then
+        return out
+      end if
+      set out = out ++ part
+    case None then
+      return out
+    end match
+  end while
+  return out
+end fn read_all
+
+fn talk(l: Listener) -> String uses net do
+  let port = tcp_port(l)
+  var out = show(port > 0)
+  match tcp_connect(host: "127.0.0.1", port: port, timeout_ms: 5000)
+  case Some(value: client) then
+    // Nothing has been sent: neither side has anything to read.
+    set out = out ++ show(tcp_ready(on: l, ms: 2000))
+    match tcp_accept(l)
+    case Some(value: server) then
+      set out = out ++ show(tcp_ready(on: server, ms: 0)) ++ show(tcp_write(conn: client, data: "hello, server")) ++ show(tcp_ready(on: server, ms: 2000))
+      set out = out ++ "[" ++ read_all(c: server, count: 13) ++ "] "
+      set out = out ++ show(tcp_write(conn: server, data: "re: ")) ++ "[" ++ read_all(c: client, count: 4) ++ "]\n"
+      // More than one read returns, and bytes of every value.
+      var big = ""
+      for i in 0..32768 invariant len(big) == i do
+        set big = big ++ char(i % 256)
+      end for
+      set out = out ++ show(tcp_write(conn: client, data: big)) ++ show(read_all(c: server, count: len(big)) == big)
+      // Closing ends the stream for the other side: a read gives "", and goes on giving it.
+      set out = out ++ show(tcp_close(server)) ++ show(tcp_close(server)) ++ show(tcp_ready(on: client, ms: 2000))
+      set out = out ++ "[" ++ value_or(opt: tcp_read(conn: client, max: 10), default: "none") ++ "] "
+      // A closed Conn reads and writes nothing.
+      set out = out ++ show(is_none(tcp_read(conn: server, max: 10))) ++ show(tcp_write(conn: server, data: "x")) ++ show(tcp_ready(on: server, ms: 0))
+    case None then
+      set out = out ++ "no accept "
+    end match
+    set out = out ++ show(tcp_close(client)) ++ show(tcp_close(client))
+  case None then
+    set out = out ++ "no connection "
+  end match
+  return out ++ "\n"
+end fn talk
+
+fn main() uses console, net do
+  match tcp_listen(host: "127.0.0.1", port: 0)
+  case Some(value: l) then
+    print(talk(l))
+    let port = tcp_port(l)
+    print(show(tcp_close(l)) ++ show(tcp_port(l) == 0) ++ show(is_none(tcp_accept(l))))
+    // Nothing listens there now, and a number that was never given out names nothing.
+    print(show(is_none(tcp_connect(host: "127.0.0.1", port: port, timeout_ms: 2000))) ++ show(tcp_close(Conn(id: 3))) ++ show(is_none(tcp_read(conn: Conn(id: 0), max: 1))) ++ "\n")
+  case None then
+    print("cannot listen\n")
+  end match
+  print(show(is_none(tcp_connect(host: "no such host.invalid", port: 80, timeout_ms: 2000))) ++ show(is_none(tcp_connect(host: "127.0.0.1", port: 70000, timeout_ms: 100))) ++ show(is_none(tcp_listen(host: "127.0.0.1", port: -1))) ++ "\n")
+end fn main

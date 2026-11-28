@@ -3039,6 +3039,22 @@ fn gen_builtin(g: inout Gen, e: Expr, name: String, p: List<Val>, pe: List<Expr>
     return plain_val(bind(g: inout g, rhs: "vappend_file(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
   case "rename_path" then
     return plain_val(bind(g: inout g, rhs: "vrename_path(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
+  case "tcp_port" then
+    return plain_val(bind(g: inout g, rhs: "vtcp_port(" ++ v0.c ++ ")"))
+  case "tcp_close" then
+    return plain_val(bind(g: inout g, rhs: "vtcp_close(" ++ v0.c ++ ")"))
+  case "tcp_write" then
+    return plain_val(bind(g: inout g, rhs: "vtcp_write(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
+  case "tcp_ready" then
+    return plain_val(bind(g: inout g, rhs: "vtcp_ready(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
+  case "tcp_connect" then
+    return owned_tmp(g: inout g, rhs: "vtcp_connect(" ++ v0.c ++ ", " ++ v1.c ++ ", " ++ v2.c ++ ")", heap: true)
+  case "tcp_listen" then
+    return owned_tmp(g: inout g, rhs: "vtcp_listen(" ++ v0.c ++ ", " ++ v1.c ++ ")", heap: true)
+  case "tcp_accept" then
+    return owned_tmp(g: inout g, rhs: "vtcp_accept(" ++ v0.c ++ ")", heap: true)
+  case "tcp_read" then
+    return owned_tmp(g: inout g, rhs: "vtcp_read(" ++ v0.c ++ ", " ++ v1.c ++ ")", heap: true)
   case "atan2" then
     return plain_val(bind(g: inout g, rhs: "vatan2(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
   case "pow_float" then

@@ -1,0 +1,9 @@
+// error: the listener must be Listener, but this is Conn
+// language: 0.9
+// A Conn and a Listener are different types: only a Listener accepts.
+fn next(c: Conn) -> Option<Conn> uses net do
+  return tcp_accept(c)
+end fn next
+
+fn main() do
+end fn main

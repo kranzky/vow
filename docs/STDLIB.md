@@ -25,9 +25,9 @@ list, math and path), so any of them can be merged together. The other five use 
 general names (`parse`, `text`, `value`, `format`) and are meant to be imported `as`
 a module.
 
-What the system does (the clock, the file system, random numbers no one can predict)
-is not in these modules but in built-in functions that declare an effect: `now_ms()`
-`uses time`, `random_below(n)` `uses random`. The modules are pure: `std/time.vow`
+What the system does (the clock, the file system, the network, random numbers no one
+can predict) is not in these modules but in built-in functions that declare an effect:
+`now_ms()` `uses time`, `random_below(n)` `uses random`, `tcp_connect(...)` `uses net`. The modules are pure: `std/time.vow`
 turns the number `now_ms()` gives into a date, and `std/random.vow` makes numbers from
 a seed. The built-ins are listed in the specification.
 

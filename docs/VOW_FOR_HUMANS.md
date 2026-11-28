@@ -79,9 +79,9 @@ input this way.
 
 ### Effects are an audit trail
 
-A Vow function can only print, touch files, run processes, read the clock or draw a
-random number if its signature says so: `uses console`, `uses fs`, `uses proc`,
-`uses time`, `uses random`. This is enforced transitively, so a function
+A Vow function can only print, touch files, run processes, read the clock, draw a
+random number or use the network if its signature says so: `uses console`, `uses fs`,
+`uses proc`, `uses time`, `uses random`, `uses net`. This is enforced transitively, so a function
 without `uses` is pure, and so is everything it calls.
 
 This makes some review questions mechanical. "Can this parser write to disk?" Look at

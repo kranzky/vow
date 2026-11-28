@@ -31,6 +31,8 @@
 #include <math.h>
 #include <fcntl.h>
 #include <float.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +41,7 @@
 #include <sys/resource.h>
 #include <sys/random.h>
 #include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -1728,6 +1731,224 @@ static V vrandom_bytes_at(V n, VOW_AT) {
 }
 
 #define vrandom_bytes(n) vrandom_bytes_at((n), __FILE__, __LINE__)
+
+// ---- network ----
+
+// A Conn or a Listener is a struct of one Int, a number the runtime gave out for a
+// socket it holds. The number is not a file descriptor: it names a place in this table
+// and the use that place is in, so a number that was made up, or one whose socket has
+// been closed, names nothing, and no program reaches a descriptor it did not open.
+typedef struct {
+    int fd;
+    int kind; // 0: free; 1: a connection; 2: a listener
+    uint32_t use;
+} VowSocket;
+
+static VowSocket *vow_sockets = NULL;
+static int64_t vow_sockets_len = 0;
+
+static V vow_socket_new(int fd, int kind) {
+    int64_t at = 0;
+    while (at < vow_sockets_len && vow_sockets[at].kind != 0) at++;
+    if (at == vow_sockets_len) {
+        int64_t n = vow_sockets_len ? vow_sockets_len * 2 : 16;
+        vow_sockets = (VowSocket *)vow_xrealloc(vow_sockets, sizeof(VowSocket) * (size_t)n);
+        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));
+        vow_sockets_len = n;
+    }
+    vow_sockets[at].fd = fd;
+    vow_sockets[at].kind = kind;
+    vow_sockets[at].use++;
+    V r = vow_fields(1, 0);
+    VP(r)[0] = (V)(((int64_t)vow_sockets[at].use << 31) | at);
+    return r;
+}
+
+// The place a Conn or Listener names, or NULL if it names none of that kind (0: any).
+static VowSocket *vow_socket_of(V handle, int kind) {
+    int64_t id = VI(VP(handle)[0]);
+    int64_t at = id & 0x7fffffff;
+    if (id < 0 || at >= vow_sockets_len) return NULL;
+    VowSocket *k = &vow_sockets[at];
+    if (k->kind == 0 || (kind != 0 && k->kind != kind) || (int64_t)k->use != (id >> 31)) return NULL;
+    return k;
+}
+
+// Whether the descriptor can be read (or, with out set, written) within ms
+// milliseconds; below zero is no limit.
+static int vow_fd_ready(int fd, int out, int64_t ms) {
+    if (fd >= FD_SETSIZE) return 1;
+    for (;;) {
+        fd_set fds;
+        FD_ZERO(&fds);
+        FD_SET(fd, &fds);
+        struct timeval tv;
+        tv.tv_sec = (time_t)(ms / 1000);
+        tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);
+        int r = select(fd + 1, out ? NULL : &fds, out ? &fds : NULL, NULL, ms < 0 ? NULL : &tv);
+        if (r < 0 && errno == EINTR) continue;
+        return r != 0;
+    }
+}
+
+// The addresses of a host and port, for connecting or (passive) for listening.
+static struct addrinfo *vow_addresses(V host, V port, int passive) {
+    if (VI(port) < 0 || VI(port) > 65535 || !vow_cpath(host)) return NULL;
+    char service[8];
+    snprintf(service, sizeof service, "%d", (int)VI(port));
+    struct addrinfo hints, *found = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = passive ? AI_PASSIVE : 0;
+    const char *name = VS(host)->len > 0 ? VS(host)->data : NULL;
+    if (getaddrinfo(name, service, &hints, &found) != 0) return NULL;
+    return found;
+}
+
+// tcp_connect(host, port, timeout_ms): each address of the host in turn, until one
+// answers. The time limit is for each of them; zero or less is the system's own.
+static V vtcp_connect(V host, V port, V timeout_ms) {
+    vow_flush_stdout();
+    struct addrinfo *found = vow_addresses(host, port, 0);
+    int fd = -1;
+    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {
+        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (s < 0) continue;
+        int flags = fcntl(s, F_GETFL, 0);
+        fcntl(s, F_SETFL, flags | O_NONBLOCK);
+        int r = connect(s, a->ai_addr, a->ai_addrlen);
+        if (r != 0 && (errno == EINPROGRESS || errno == EINTR)) {
+            int err = 0;
+            socklen_t len = sizeof err;
+            if (vow_fd_ready(s, 1, VI(timeout_ms) > 0 ? VI(timeout_ms) : -1) &&
+                getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0)
+                r = 0;
+        }
+        if (r != 0) {
+            close(s);
+            continue;
+        }
+        fcntl(s, F_SETFL, flags);
+        fd = s;
+    }
+    if (found) freeaddrinfo(found);
+    if (fd < 0) return vnone();
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+    return vsome(vow_socket_new(fd, 1), 1);
+}
+
+// tcp_listen(host, port): "" is every address of this machine; port 0 is any free port
+// (tcp_port says which).
+static V vtcp_listen(V host, V port) {
+    struct addrinfo *found = vow_addresses(host, port, 1);
+    int fd = -1;
+    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {
+        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (s < 0) continue;
+        int one = 1;
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        if (bind(s, a->ai_addr, a->ai_addrlen) != 0 || listen(s, 128) != 0) {
+            close(s);
+            continue;
+        }
+        fd = s;
+    }
+    if (found) freeaddrinfo(found);
+    if (fd < 0) return vnone();
+    return vsome(vow_socket_new(fd, 2), 1);
+}
+
+// tcp_port(listener): the port it listens on, or 0 if it is closed.
+static V vtcp_port(V listener) {
+    VowSocket *k = vow_socket_of(listener, 2);
+    struct sockaddr_storage addr;
+    socklen_t len = sizeof addr;
+    if (!k || getsockname(k->fd, (struct sockaddr *)&addr, &len) != 0) return 0;
+    if (addr.ss_family == AF_INET) return (V)ntohs(((struct sockaddr_in *)&addr)->sin_port);
+    if (addr.ss_family == AF_INET6) return (V)ntohs(((struct sockaddr_in6 *)&addr)->sin6_port);
+    return 0;
+}
+
+// tcp_accept(listener): waits for a connection.
+static V vtcp_accept(V listener) {
+    vow_flush_stdout();
+    VowSocket *k = vow_socket_of(listener, 2);
+    if (!k) return vnone();
+    int fd;
+    do {
+        fd = accept(k->fd, NULL, NULL);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return vnone();
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+    return vsome(vow_socket_new(fd, 1), 1);
+}
+
+// tcp_ready(on, ms): for a Conn, whether a read would not wait (bytes have come, or
+// the other side has closed); for a Listener, whether an accept would not. Waits up to
+// ms milliseconds for that. False for one that is closed.
+static V vtcp_ready(V on, V ms) {
+    vow_flush_stdout();
+    VowSocket *k = vow_socket_of(on, 0);
+    if (!k) return 0;
+    return (V)vow_fd_ready(k->fd, 0, VI(ms) > 0 ? VI(ms) : 0);
+}
+
+// tcp_read(conn, max): up to max bytes, waiting until there is one; "" when the other
+// side has closed; None for an error or a closed Conn.
+static V vtcp_read_at(V conn, V max, VOW_AT) {
+    VOW_REQUIRE(VI(max) > 0, "tcp_read max not above zero");
+    vow_flush_stdout();
+    VowSocket *k = vow_socket_of(conn, 1);
+    if (!k || VI(max) <= 0) return vnone();
+    size_t want = VI(max) < 65536 ? (size_t)VI(max) : 65536;
+    char *buf = (char *)vow_xmalloc(want);
+    ssize_t got;
+    do {
+        got = recv(k->fd, buf, want, 0);
+    } while (got < 0 && errno == EINTR);
+    V r = got < 0 ? vnone() : vsome(vstr_new(buf, (int64_t)got), 1);
+    free(buf);
+    return r;
+}
+
+#define vtcp_read(conn, max) vtcp_read_at((conn), (max), __FILE__, __LINE__)
+
+// tcp_write(conn, data): all of data, or false.
+static V vtcp_write(V conn, V data) {
+    VowSocket *k = vow_socket_of(conn, 1);
+    if (!k) return 0;
+    const char *p = VS(data)->data;
+    size_t left = (size_t)VS(data)->len;
+#ifdef MSG_NOSIGNAL
+    int flags = MSG_NOSIGNAL;
+#else
+    int flags = 0;
+#endif
+    while (left > 0) {
+        ssize_t w = send(k->fd, p, left, flags);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) return 0;
+        p += w;
+        left -= (size_t)w;
+    }
+    return 1;
+}
+
+// tcp_close(on): a Conn or a Listener; false if it was closed already.
+static V vtcp_close(V on) {
+    VowSocket *k = vow_socket_of(on, 0);
+    if (!k) return 0;
+    close(k->fd);
+    k->kind = 0;
+    return 1;
+}
 
 static V vargs(void) {
     V l = vlist_empty(1);

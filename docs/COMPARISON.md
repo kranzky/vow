@@ -64,8 +64,8 @@ Dafny can prove, Vow cannot even state yet.
 
 ### Effects are a short list in the signature
 
-A function is pure unless it declares an effect (`uses console`, `fs`, `proc`, `time`
-or `random`), and
+A function is pure unless it declares an effect (`uses console`, `fs`, `proc`, `time`,
+`random` or `net`), and
 callers must declare everything their callees use. So "can this parser touch the
 file system?" is answered by reading one line.
 

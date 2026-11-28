@@ -62,11 +62,16 @@
     `List<String> where len(it) > 0`, so `row[0]` needs no check.
 - `std/text.vow`: `pad_start` and `pad_end`, which fill a string out to a width (a
   column of numbers flush right, a number with leading zeros).
-- Two new effects, `time` and `random`, with their built-ins: `now_ms()`,
+- New effects `time` and `random`, with their built-ins: `now_ms()`,
   `clock_ns()`, `sleep_ms(ms)` and `local_offset_ms(at)`; `random_below(n)` (the
   verifier knows `0 <= result < n`) and `random_bytes(n)`, both from the operating
   system's generator. Reading the clock or drawing a number is now something a
   signature has to admit to.
+- A third new effect, `net`, with TCP connections: `tcp_connect`, `tcp_listen`,
+  `tcp_port`, `tcp_accept`, `tcp_read` (the verifier knows the result is no longer
+  than was asked for), `tcp_write`, `tcp_ready` and `tcp_close`, and the built-in types
+  `Conn` and `Listener`. A `Conn` holds a number the runtime gave out, not a file
+  descriptor, so one made by hand names nothing and a closed one fails. No TLS.
 - More of the file system (`uses fs`): `append_file`, `is_file`, `is_dir`,
   `file_size`, `modified_ms`, `remove_file`, `remove_dir`, `rename_path`. A path with a
   zero byte in it now names no file, for these and for the older built-ins

@@ -189,6 +189,7 @@ asin acos atan atan2 pow_float`; and those with an effect:
 | `proc` | `args getenv run run_attached exit` |
 | `time` | `now_ms clock_ns sleep_ms local_offset_ms` |
 | `random` | `random_below random_bytes` |
+| `net` | `tcp_connect tcp_listen tcp_port tcp_accept tcp_read tcp_write tcp_ready tcp_close` |
 
 Signatures are in the spec. `print` adds no newline.
 
@@ -834,11 +835,35 @@ every loop stops naturally.
 `print`/`eprint` and reading input, `uses fs` for files and directories (`read_file`,
 `write_file`, `list_dir`, `is_file`, ...), `uses proc` for `args`, `getenv`, `run`,
 `run_attached` and `exit`, `uses time` for the clock (`now_ms`, `clock_ns`,
-`sleep_ms`) and `uses random` for `random_below` and `random_bytes`. A pure function
+`sleep_ms`), `uses random` for `random_below` and `random_bytes`, and `uses net` for
+TCP connections (`tcp_connect`, `tcp_listen`, `tcp_read`, ...). A pure function
 needs no `uses` clause, and that is checkable by anyone reading its signature. Keep
 the clock and the dice at the edge: read `now_ms()` or make a seed in `main`, and pass
 the number to pure functions (`time.from_ms`, `random.seeded`), which can then be
 tested and reasoned about.
+
+**Reading from a connection.** `tcp_read(conn: c, max: n)` gives `Some` of at most `n`
+bytes (often fewer than were sent: read in a loop), `Some("")` when the other side has
+closed, and `None` for an error. A loop that reads a known number of bytes (from
+`tests/run/net_loopback.vow`):
+
+```
+fn read_all(c: Conn, count: Int) -> String uses net do
+  var out = ""
+  while len(out) < count decreases count - len(out) do
+    match tcp_read(conn: c, max: count - len(out))
+    case Some(value: part) then
+      if len(part) == 0 then
+        return out
+      end if
+      set out = out ++ part
+    case None then
+      return out
+    end match
+  end while
+  return out
+end fn read_all
+```
 
 **A command-line tool without `proc`.** Keep every function pure except `main`, and
 end on errors with `panic`, which needs no effect. `exit` and `args` need `proc`, so

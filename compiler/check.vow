@@ -277,6 +277,22 @@ fn builtin_params(name: String) -> Option<List<String>> do
     return Option.Some(value: ["n"])
   case "atan2" then
     return Option.Some(value: ["y", "x"])
+  case "tcp_connect" then
+    return Option.Some(value: ["host", "port", "timeout_ms"])
+  case "tcp_listen" then
+    return Option.Some(value: ["host", "port"])
+  case "tcp_accept" then
+    return Option.Some(value: ["listener"])
+  case "tcp_port" then
+    return Option.Some(value: ["listener"])
+  case "tcp_read" then
+    return Option.Some(value: ["conn", "max"])
+  case "tcp_write" then
+    return Option.Some(value: ["conn", "data"])
+  case "tcp_ready" then
+    return Option.Some(value: ["on", "ms"])
+  case "tcp_close" then
+    return Option.Some(value: ["on"])
   case "pow_float" then
     return Option.Some(value: ["base", "exp"])
   case "int_to_float" then
@@ -334,6 +350,8 @@ fn builtin_effect(name: String) -> String do
     return "time"
   elif (name == "random_below") or (name == "random_bytes") then
     return "random"
+  elif contains_str(xs: ["tcp_connect", "tcp_listen", "tcp_accept", "tcp_port", "tcp_read", "tcp_write", "tcp_ready", "tcp_close"], x: name) then
+    return "net"
   elif (name == "args") or (name == "getenv") or (name == "run") or (name == "run_attached") or (name == "exit") then
     return "proc"
   end if
@@ -342,7 +360,7 @@ end fn builtin_effect
 
 // The effects a function can declare.
 fn effect_names() -> List<String> do
-  return ["console", "fs", "proc", "time", "random"]
+  return ["console", "fs", "proc", "time", "random", "net"]
 end fn effect_names
 
 // Built-ins that may appear in specifications.
@@ -690,7 +708,7 @@ fn resolve_type(info: inout Info, te: TypeExpr, errs: inout List<Diag>) -> RTy d
   case None then
   end match
   if is_param then
-  elif (te.name == "Int") or (te.name == "Float") or (te.name == "Bool") or (te.name == "String") or (te.name == "Unit") or (te.name == "Output") then
+  elif (te.name == "Int") or (te.name == "Float") or (te.name == "Bool") or (te.name == "String") or (te.name == "Unit") or (te.name == "Output") or (te.name == "Conn") or (te.name == "Listener") then
     if n != 0 then
       set errs = push(list: errs, item: diag(pos: te.pos, msg: msg ++ "0 type argument(s), got " ++ int_to_str(n)))
     end if
@@ -706,7 +724,7 @@ fn resolve_type(info: inout Info, te: TypeExpr, errs: inout List<Diag>) -> RTy d
     case "Unit" then
       set base = plain(Ty.TUnit)
     else
-      set base = plain(Ty.TStruct(name: "Output"))
+      set base = plain(Ty.TStruct(name: te.name))
     end match
   elif (te.name == "List") or (te.name == "Option") then
     if n != 1 then
@@ -1454,6 +1472,9 @@ fn new_info() -> Info do
   var structs: Map<String, List<FieldInfo>> = {}
   set structs = insert(map: structs, key: "Output",
     value: [FieldInfo(name: "code", rty: plain(Ty.TInt)), FieldInfo(name: "out", rty: plain(Ty.TStr))])
+  // What tcp_connect and tcp_listen give: the number the runtime knows a socket by.
+  set structs = insert(map: structs, key: "Conn", value: [FieldInfo(name: "id", rty: plain(Ty.TInt))])
+  set structs = insert(map: structs, key: "Listener", value: [FieldInfo(name: "id", rty: plain(Ty.TInt))])
   return Info(structs: structs, enums: {}, aliases: {}, fns: {}, types: {}, calls: {}, holes: [],
     gfns: {}, gstructs: {}, genums: {}, tenv: {}, eq_tparams: [], ord_tparams: [], bounds_of: "", in_instance: false, inst_args: {}, origins: {}, pending: [], instances: [],
     next_id: 0, scc: {}, recursive: {}, structural: false, spec_notes: {})
@@ -1552,7 +1573,7 @@ fn alias_turns(decls: List<AliasDecl>, first: Map<String, Int>) -> List<Int> do
 end fn alias_turns
 
 fn primitive_types() -> List<String> do
-  return ["Int", "Float", "Bool", "String", "Unit", "List", "Map", "HashMap", "Option", "Output"]
+  return ["Int", "Float", "Bool", "String", "Unit", "List", "Map", "HashMap", "Option", "Output", "Conn", "Listener"]
 end fn primitive_types
 
 fn check_program(items: List<Item>, files: List<String>, next_id: Int) -> Checker do
@@ -2066,7 +2087,7 @@ fn fn_signature(c: inout Checker, f: FnDecl) -> FnInfo do
   var effs: List<String> = []
   for u in f.effects do
     if not contains_str(xs: effect_names(), x: u.name) then
-      err(c: inout c, pos: u.pos, msg: "unknown effect '" ++ u.name ++ "' (expected console, fs, proc, time or random)")
+      err(c: inout c, pos: u.pos, msg: "unknown effect '" ++ u.name ++ "' (expected console, fs, proc, time, random or net)")
     end if
     set effs = push(list: effs, item: u.name)
   end for
@@ -4551,6 +4572,51 @@ fn builtin_call(c: inout Checker, e: Expr, name: String, a: List<Expr> where len
   case "random_bytes" then
     want(c: inout c, x: a[0], t: Ty.TInt, what: "the number of bytes")
     return Ty.TStr
+  case "tcp_connect" then
+    if len(a) < 3 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the host")
+    want(c: inout c, x: a[1], t: Ty.TInt, what: "the port")
+    want(c: inout c, x: a[2], t: Ty.TInt, what: "the milliseconds to wait")
+    return Ty.TOpt(inner: Ty.TStruct(name: "Conn"))
+  case "tcp_listen" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the host")
+    want(c: inout c, x: a[1], t: Ty.TInt, what: "the port")
+    return Ty.TOpt(inner: Ty.TStruct(name: "Listener"))
+  case "tcp_accept" then
+    want(c: inout c, x: a[0], t: Ty.TStruct(name: "Listener"), what: "the listener")
+    return Ty.TOpt(inner: Ty.TStruct(name: "Conn"))
+  case "tcp_port" then
+    want(c: inout c, x: a[0], t: Ty.TStruct(name: "Listener"), what: "the listener")
+    return Ty.TInt
+  case "tcp_read" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TStruct(name: "Conn"), what: "the connection")
+    want(c: inout c, x: a[1], t: Ty.TInt, what: "the number of bytes")
+    return Ty.TOpt(inner: Ty.TStr)
+  case "tcp_write" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TStruct(name: "Conn"), what: "the connection")
+    want(c: inout c, x: a[1], t: Ty.TStr, what: "the data")
+    return Ty.TBool
+  case "tcp_ready" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    socket_arg(c: inout c, x: a[0], name: name)
+    want(c: inout c, x: a[1], t: Ty.TInt, what: "the milliseconds to wait")
+    return Ty.TBool
+  case "tcp_close" then
+    socket_arg(c: inout c, x: a[0], name: name)
+    return Ty.TBool
   case "atan2" then
     if len(a) < 2 then
       return Ty.TUnknown
@@ -4615,6 +4681,15 @@ fn builtin_call(c: inout Checker, e: Expr, name: String, a: List<Expr> where len
     return map_builtin(c: inout c, e: e, name: name, a: a, expected: expected)
   end match
 end fn builtin_call
+
+// The argument of a built-in that takes either kind of socket.
+fn socket_arg(c: inout Checker, x: Expr, name: String) do
+  let t = check_expr(c: inout c, e: x, expected: Option.None)
+  let shown = ty_show(t)
+  if (shown != "Conn") and (shown != "Listener") and (shown != "?") then
+    err(c: inout c, pos: x.pos, msg: "'" ++ name ++ "' needs a Conn or a Listener, not " ++ shown)
+  end if
+end fn socket_arg
 
 fn option_test(c: inout Checker, name: String, x: Expr) -> Ty do
   let t = check_expr(c: inout c, e: x, expected: Option.None)

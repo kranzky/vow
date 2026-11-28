@@ -3422,6 +3422,20 @@ fn vbuiltin(v: inout Verifier, e: Expr, name: String, p: List<String>, pe: List<
     let r = fresh(v: inout v, sort: "Val")
     add_fact(st: inout st, f: "(= (len " ++ r ++ ") " ++ a0 ++ ")")
     return r
+  case "tcp_read" then
+    var what = "tcp_read max above zero"
+    if len(pe) >= 2 then
+      set what = "tcp_read max above zero: " ++ pretty_expr(pe[1]) ++ " > 0"
+    end if
+    obligation(v: inout v, st: st, pos: e.pos, what: what, goal: "(> " ++ a1 ++ " 0)")
+    let r = fresh(v: inout v, sort: "Val")
+    let f = vfield_fn(v: inout v, ename: "Option", vname: "Some", field: "value", t: Ty.TStr)
+    add_fact(st: inout st, f: "(=> (= (tag " ++ r ++ ") 1) (<= (len (" ++ f ++ " " ++ r ++ ")) " ++ a1 ++ "))")
+    return r
+  case "tcp_port" then
+    let r = fresh(v: inout v, sort: "Int")
+    add_def(v: inout v, d: "(assert (and (<= 0 " ++ r ++ ") (<= " ++ r ++ " 65535)))")
+    return r
   case "clock_ns" then
     let r = fresh(v: inout v, sort: "Int")
     add_def(v: inout v, d: "(assert (>= " ++ r ++ " 0))")

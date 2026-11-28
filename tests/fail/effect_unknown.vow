@@ -1,6 +1,6 @@
-// error: unknown effect 'net' (expected console, fs, proc, time or random)
+// error: unknown effect 'tty' (expected console, fs, proc, time, random or net)
 // language: 0.9
-fn fetch(url: String) -> String uses net do
+fn fetch(url: String) -> String uses tty do
   return url
 end fn fetch
 

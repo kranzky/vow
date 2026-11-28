@@ -54,8 +54,8 @@ holds the target, `-1` means the target is absent, and the loop terminates.
   ```
 
 - **Effects are part of the signature.** A function is pure unless it says what it
-  uses (`uses console`, `fs`, `proc`, `time` or `random`), and callers must declare a
-  superset.
+  uses (`uses console`, `fs`, `proc`, `time`, `random` or `net`), and callers must
+  declare a superset.
 - **No precedence, no counting.** `a + b * c` is an error; write `a + (b * c)`. Every
   block has a labelled end (`end fn search`), so a missing delimiter fails locally.
 - **Named arguments, no shadowing, no null, no exceptions, no implicit conversions.**

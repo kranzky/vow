@@ -1,0 +1,10 @@
+// error: cannot prove tcp_read max above zero: want - len(got) > 0
+// language: 0.9
+// tcp_read(conn: c, max: n) needs n > 0: a read of no bytes could not tell the end
+// of the stream from its middle.
+fn rest(c: Conn, got: String, want: Int) -> Option<String> uses net do
+  return tcp_read(conn: c, max: want - len(got))
+end fn rest
+
+fn main() do
+end fn main
