@@ -53,8 +53,9 @@ holds the target, `-1` means the target is absent, and the loop terminates.
       counterexample: len(xs) = 0
   ```
 
-- **Effects are part of the signature.** A function is pure unless it says
-  `uses console`, `uses fs` or `uses proc`, and callers must declare a superset.
+- **Effects are part of the signature.** A function is pure unless it says what it
+  uses (`uses console`, `fs`, `proc`, `time` or `random`), and callers must declare a
+  superset.
 - **No precedence, no counting.** `a + b * c` is an error; write `a + (b * c)`. Every
   block has a labelled end (`end fn search`), so a missing delimiter fails locally.
 - **Named arguments, no shadowing, no null, no exceptions, no implicit conversions.**
@@ -68,11 +69,23 @@ holds the target, `-1` means the target is absent, and the loop terminates.
 
 ## Standard library
 
-`import "std/text.vow"` gives verified text utilities (`find`, `split`, `lines`,
-`trim`, `replace`, `starts_with`, ...), each with a contract the verifier can use, and
-`import "std/json.vow" as json` reads and writes JSON. Any file can be imported as a
-module (`import "geo.vow" as geo`, then `geo.dist(...)`) or by name
-(`import "std/text.vow" (split, trim)`), and `private` declarations stay in their file.
+Nine verified modules are built into the compiler, each function with a contract the
+verifier can use ([`docs/STDLIB.md`](docs/STDLIB.md) lists them all):
+
+| Module | For |
+|---|---|
+| `std/text.vow` | `find`, `split`, `lines`, `trim`, `replace`, `starts_with`, ... |
+| `std/list.vow` | `sort`, `sort_by`, `binary_search`, `reversed`, `index_of`, `min_of`, ... |
+| `std/math.vow` | `min`, `max`, `abs`, `clamp`, `pow`, `gcd`, `isqrt` |
+| `std/path.vow` | `join_path`, `base_name`, `dir_name`, `extension`, `normalize` |
+| `std/json.vow`, `std/csv.vow` | reading and writing JSON and CSV |
+| `std/flags.vow` | command-line options |
+| `std/time.vow` | dates and times: `from_ms` and `to_ms` are proved to undo each other |
+| `std/random.vow` | random numbers from a seed, the same on every machine |
+
+Any file can be imported as a module (`import "geo.vow" as geo`, then `geo.dist(...)`)
+or by name (`import "std/text.vow" (split, trim)`), and `private` declarations stay in
+their file.
 Packages are git repositories pinned to a commit in `vow.pkg` (`vowc add shapes
 <git URL>`), imported as `import "@shapes/shapes.vow" as shapes`, and verified with
 the program that uses them.
@@ -173,6 +186,7 @@ Emacs (Eglot):
 ## Documents
 
 - [`docs/SPEC.md`](docs/SPEC.md): the language specification
+- [`docs/STDLIB.md`](docs/STDLIB.md): the standard library
 - [`docs/VOW_FOR_LLMS.md`](docs/VOW_FOR_LLMS.md): for language models writing Vow
 - [`docs/VOW_FOR_HUMANS.md`](docs/VOW_FOR_HUMANS.md): what people gain when their LLM colleagues write Vow
 - [`docs/COMPARISON.md`](docs/COMPARISON.md): how Vow compares with other languages, and where its ideas come from

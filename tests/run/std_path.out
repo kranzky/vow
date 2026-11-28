@@ -1,0 +1,9 @@
+base: c.txt | b | / |  | c.txt | a | / | b | .profile | y.tar.gz | file | a.
+dir: a/b | a | / | . | . | / | / | a | . | x | dir.d | .
+ext: .txt |  |  |  | .txt |  |  |  |  | .gz |  | .
+stem: c | b | / |  | c | a | / | b | .profile | y.tar | file | a
+join: a/b.txt | a/b.txt | /b.txt | b.txt | a | /b
+normal: a/c | . | / | ../a | .. | /a/b | . | x
+parts: a | b | . | c
+0 0
+out/report.final.json

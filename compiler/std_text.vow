@@ -242,6 +242,30 @@ fn std_text() -> String do
     "  return out\n" ++
     "end fn repeat\n" ++
     "\n" ++
+    "// `s` with the byte `fill` before it as often as it takes to make `width` bytes\n" ++
+    "// (`s` itself if it is that long already): pad_start(s: \"42\", width: 5, fill: ' ') is\n" ++
+    "// \"   42\", which sets a column of numbers flush right.\n" ++
+    "fn pad_start(s: String, width: Int, fill: Int where (0 <= it) and (it < 256)) -> String\n" ++
+    "  ensures (len(s) >= width) implies (len(result) == len(s))\n" ++
+    "  ensures (len(s) <= width) implies (len(result) == width)\n" ++
+    "do\n" ++
+    "  if len(s) >= width then\n" ++
+    "    return s\n" ++
+    "  end if\n" ++
+    "  return repeat(s: char(fill), n: width - len(s)) ++ s\n" ++
+    "end fn pad_start\n" ++
+    "\n" ++
+    "// The same with the filling after `s`: pad_end(s: \"ab\", width: 5, fill: '.') is \"ab...\".\n" ++
+    "fn pad_end(s: String, width: Int, fill: Int where (0 <= it) and (it < 256)) -> String\n" ++
+    "  ensures (len(s) >= width) implies (len(result) == len(s))\n" ++
+    "  ensures (len(s) <= width) implies (len(result) == width)\n" ++
+    "do\n" ++
+    "  if len(s) >= width then\n" ++
+    "    return s\n" ++
+    "  end if\n" ++
+    "  return s ++ repeat(s: char(fill), n: width - len(s))\n" ++
+    "end fn pad_end\n" ++
+    "\n" ++
     "// Every occurrence of `old` replaced by `new`, scanning left to right. A replacement\n" ++
     "// of the same length keeps the length, and a text without `old` keeps its bytes.\n" ++
     "fn replace(s: String, old: String where len(it) > 0, new: String) -> String\n" ++

@@ -1,0 +1,161 @@
+// std/csv.vow: verified reading and writing of comma-separated values (RFC 4180).
+// Import it as a module: `import "std/csv.vow" as csv`.
+//
+//   match csv.parse(s: text, sep: ',')
+//   case Ok(value: rows) then
+//     for row in rows do
+//       print(row[0] ++ "\n")          // every row has a first field
+//     end for
+//   case Err(error: e) then
+//     eprint(e ++ "\n")
+//   end match
+//
+// Fields are separated by `sep` (',' for CSV, '\t' for tab-separated values) and
+// records by "\n" or "\r\n". A field in double quotes may hold separators, line
+// endings and, written twice, quotes: `"a ""b"", c"` is the field `a "b", c`.
+
+// A record: one field or more.
+type Row = List<String> where len(it) > 0
+
+// A byte that can separate fields: not a quote or a line ending.
+type Separator = Int where (0 <= it) and (it < 256) and (it != '"') and (it != '\n') and (it != '\r')
+
+// The records of `s`. A line ending at the very end does not start another record;
+// an empty line is a record of one empty field; "" has no records. The error, for a
+// quoted field that is not closed or is followed by something other than a separator
+// or a line ending, gives the byte offset.
+fn parse(s: String, sep: Separator) -> Result<List<Row>, String> do
+  var rows: List<Row> = []
+  var row: List<String> = []
+  let n = len(s)
+  var i = 0
+  while i < n
+    invariant 0 <= i
+    decreases n - i
+  do
+    if s[i] == '"' then
+      // A quoted field: up to the quote that is not one of a pair.
+      let opened = i
+      var field = ""
+      var closed = false
+      set i = i + 1
+      while (i < n) and not closed
+        invariant opened < i
+        decreases (n - i) + value_of(not closed)
+      do
+        if s[i] != '"' then
+          var stop = i
+          while (stop < n) and (s[stop] != '"') invariant (i <= stop) and (stop <= n) decreases n - stop do
+            set stop = stop + 1
+          end while
+          set field = field ++ slice(of: s, from: i, to: stop)
+          set i = stop
+        elif ((i + 1) < n) and (s[i + 1] == '"') then
+          set field = field ++ "\""
+          set i = i + 2
+        else
+          set closed = true
+          set i = i + 1
+        end if
+      end while
+      if not closed then
+        return Result.Err(error: "the quoted field at byte " ++ int_to_str(opened) ++ " is not closed")
+      end if
+      if (i < n) and (s[i] != sep) and (s[i] != '\n') and (s[i] != '\r') then
+        return Result.Err(error: "unexpected text after the quoted field, at byte " ++ int_to_str(i))
+      end if
+      set row = push(list: row, item: field)
+    else
+      var stop = i
+      while (stop < n) and (s[stop] != sep) and (s[stop] != '\n') invariant (i <= stop) and (stop <= n) decreases n - stop do
+        set stop = stop + 1
+      end while
+      // The '\r' of a "\r\n" is not part of the field.
+      if (stop > i) and (s[stop - 1] == '\r') and (stop < n) and (s[stop] == '\n') then
+        set row = push(list: row, item: slice(of: s, from: i, to: stop - 1))
+      else
+        set row = push(list: row, item: slice(of: s, from: i, to: stop))
+      end if
+      set i = stop
+    end if
+    // After a field: a separator, a line ending, or the end.
+    if i >= n then
+      break
+    end if
+    if s[i] == sep then
+      set i = i + 1
+      if i == n then
+        // A separator at the very end has an empty field after it.
+        set row = push(list: row, item: "")
+      end if
+      continue
+    end if
+    if s[i] == '\r' then
+      set i = i + 1
+    end if
+    if (i < n) and (s[i] == '\n') then
+      set i = i + 1
+    end if
+    set rows = push(list: rows, item: row)
+    set row = []
+  end while
+  if len(row) > 0 then
+    set rows = push(list: rows, item: row)
+  end if
+  return Result.Ok(value: rows)
+end fn parse
+
+private fn value_of(b: Bool) -> Int do
+  if b then
+    return 1
+  end if
+  return 0
+end fn value_of
+
+// A field as it is written in a record: in quotes if it holds the separator, a quote
+// or a line ending, and as it is otherwise.
+fn field_text(field: String, sep: Separator) -> String
+  ensures len(result) >= len(field)
+do
+  var plain = true
+  for i in 0..len(field) do
+    let c = field[i]
+    if (c == sep) or (c == '"') or (c == '\n') or (c == '\r') then
+      set plain = false
+    end if
+  end for
+  if plain then
+    return field
+  end if
+  var out = "\""
+  var start = 0
+  for i in 0..len(field)
+    invariant (0 <= start) and (start <= i)
+    invariant len(out) >= (start + 1)
+  do
+    if field[i] == '"' then
+      set out = out ++ slice(of: field, from: start, to: i) ++ "\"\""
+      set start = i + 1
+    end if
+  end for
+  return out ++ slice(of: field, from: start, to: len(field)) ++ "\""
+end fn field_text
+
+// One record as a line, without a line ending.
+fn row_text(row: List<String>, sep: Separator) -> String do
+  var parts: List<String> = []
+  for f in row do
+    set parts = push(list: parts, item: field_text(field: f, sep: sep))
+  end for
+  return join(parts: parts, sep: char(sep))
+end fn row_text
+
+// The records as text, each on a line that ends with "\n". `parse` reads back the
+// same records.
+fn text(rows: List<Row>, sep: Separator) -> String do
+  var out = ""
+  for row in rows do
+    set out = out ++ row_text(row: row, sep: sep) ++ "\n"
+  end for
+  return out
+end fn text

@@ -5,6 +5,13 @@ import "packages.vow"
 import "attached.vow"
 import "std_text.vow"
 import "std_json.vow"
+import "std_list.vow"
+import "std_math.vow"
+import "std_path.vow"
+import "std_flags.vow"
+import "std_time.vow"
+import "std_random.vow"
+import "std_csv.vow"
 
 // Standard library modules, embedded in the compiler. `import "std/text.vow"` names
 // the module "<std>/text.vow", wherever the importing file is.
@@ -13,6 +20,20 @@ fn std_source(name: String) -> Option<String> do
     return Option.Some(value: std_text())
   elif name == "json.vow" then
     return Option.Some(value: std_json())
+  elif name == "list.vow" then
+    return Option.Some(value: std_list())
+  elif name == "math.vow" then
+    return Option.Some(value: std_math())
+  elif name == "path.vow" then
+    return Option.Some(value: std_path())
+  elif name == "flags.vow" then
+    return Option.Some(value: std_flags())
+  elif name == "time.vow" then
+    return Option.Some(value: std_time())
+  elif name == "random.vow" then
+    return Option.Some(value: std_random())
+  elif name == "csv.vow" then
+    return Option.Some(value: std_csv())
   end if
   return Option.None
 end fn std_source

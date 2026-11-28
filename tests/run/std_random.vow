@@ -1,0 +1,61 @@
+// language: 0.9
+// The standard seeded random number generator.
+import "std/random.vow" as random
+
+fn show(xs: List<Int>) -> String do
+  var parts: List<String> = []
+  for x in xs do
+    set parts = push(list: parts, item: int_to_str(x))
+  end for
+  return join(parts: parts, sep: " ")
+end fn show
+
+fn draws(seed: Int, n: Int where it > 0, count: Int) -> List<Int> do
+  var r = random.seeded(seed)
+  var out: List<Int> = []
+  for i in 0..count do
+    set out = push(list: out, item: random.below(r: inout r, n: n))
+  end for
+  return out
+end fn draws
+
+fn main() uses console do
+  // The same seed gives the same numbers, here and everywhere.
+  print(show(draws(seed: 42, n: 100, count: 12)) ++ "\n")
+  print(show(draws(seed: 43, n: 100, count: 12)) ++ "\n")
+  print(show(draws(seed: -7, n: 6, count: 20)) ++ "\n")
+  print(show(draws(seed: 1, n: 1, count: 3)) ++ " | " ++ show(draws(seed: 1, n: 9223372036854775807, count: 2)) ++ " | " ++ show(draws(seed: 1, n: 5000000000, count: 3)) ++ "\n")
+  var r = random.seeded(2026)
+  // The contract of below: an index into a list of that length.
+  let names = ["ada", "bob", "cy", "di"]
+  let pick = names[random.below(r: inout r, n: len(names))]
+  print(pick ++ " " ++ show(random.shuffled(r: inout r, xs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])) ++ " " ++ show(random.shuffled(r: inout r, xs: [])) ++ "\n")
+  // Each face of a die comes up about as often as the others, and the mean of many
+  // floats is near a half.
+  var counts = [0, 0, 0, 0, 0, 0]
+  for i in 0..60000 invariant len(counts) == 6 do
+    let face = random.below(r: inout r, n: 6)
+    set counts = set_at(list: counts, at: face, value: counts[face] + 1)
+  end for
+  var fair = true
+  for c in counts do
+    if (c < 9700) or (c > 10300) then
+      set fair = false
+    end if
+  end for
+  var total = 0.0
+  var inside = true
+  for i in 0..20000 do
+    let x = random.float(inout r)
+    set total = total + x
+    if (x < 0.0) or (x >= 1.0) then
+      set inside = false
+    end if
+  end for
+  let mean = total / 20000.0
+  if fair and inside and (mean > 0.49) and (mean < 0.51) then
+    print("fair\n")
+  else
+    print("unfair " ++ show(counts) ++ " " ++ float_to_str(mean) ++ "\n")
+  end if
+end fn main

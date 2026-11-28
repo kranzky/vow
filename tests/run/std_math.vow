@@ -1,0 +1,26 @@
+// language: 0.9
+// The standard integer arithmetic library.
+import "std/math.vow" as math
+
+// The functions are specification functions: they may be used in contracts.
+fn span(a: Int, b: Int) -> Int
+  ensures result == (math.max(a: a, b: b) - math.min(a: a, b: b))
+  ensures result >= 0
+do
+  return math.abs(a - b)
+end fn span
+
+fn main() uses console do
+  let xs = [math.min(a: 3, b: -4), math.max(a: 3, b: -4), math.abs(-7), math.sign(-9), math.sign(0), math.sign(4),
+    math.clamp(x: 15, lo: 0, hi: 9), math.clamp(x: -1, lo: 0, hi: 9), math.clamp(x: 5, lo: 0, hi: 9), span(a: 3, b: 10), span(a: 10, b: 3)]
+  let ps = [math.pow(base: 2, exp: 62), math.pow(base: -3, exp: 3), math.pow(base: 7, exp: 0), math.pow(base: 1, exp: 1000000000000), math.pow(base: 10, exp: 18), math.pow(base: 0, exp: 5),
+    math.gcd(a: 12, b: 18), math.gcd(a: -12, b: 18), math.gcd(a: 0, b: 0), math.gcd(a: 0, b: 5), math.gcd(a: 17, b: 5)]
+  let rs = [math.isqrt(0), math.isqrt(1), math.isqrt(15), math.isqrt(16), math.isqrt(9223372036854775807), math.isqrt(9223372030926249001), math.isqrt(9223372030926249000)]
+  for row in [xs, ps, rs] do
+    var parts: List<String> = []
+    for x in row do
+      set parts = push(list: parts, item: int_to_str(x))
+    end for
+    print(join(parts: parts, sep: " ") ++ "\n")
+  end for
+end fn main

@@ -257,6 +257,28 @@ fn builtin_params(name: String) -> Option<List<String>> do
     return Option.Some(value: ["n"])
   case "input_ready" then
     return Option.Some(value: ["ms"])
+  case "append_file" then
+    return Option.Some(value: ["path", "contents"])
+  case "rename_path" then
+    return Option.Some(value: ["from", "to"])
+  case "now_ms" then
+    let none: List<String> = []
+    return Option.Some(value: none)
+  case "clock_ns" then
+    let none: List<String> = []
+    return Option.Some(value: none)
+  case "sleep_ms" then
+    return Option.Some(value: ["ms"])
+  case "local_offset_ms" then
+    return Option.Some(value: ["at"])
+  case "random_below" then
+    return Option.Some(value: ["n"])
+  case "random_bytes" then
+    return Option.Some(value: ["n"])
+  case "atan2" then
+    return Option.Some(value: ["y", "x"])
+  case "pow_float" then
+    return Option.Some(value: ["base", "exp"])
   case "int_to_float" then
     return Option.Some(value: ["n"])
   case "str_to_float" then
@@ -267,14 +289,27 @@ fn builtin_params(name: String) -> Option<List<String>> do
     if contains_str(xs: float_unary_builtins(), x: name) then
       return Option.Some(value: ["x"])
     end if
+    if contains_str(xs: path_builtins(), x: name) then
+      return Option.Some(value: ["path"])
+    end if
     return Option.None
   end match
 end fn builtin_params
 
 // The built-ins that take one Float.
 fn float_unary_builtins() -> List<String> do
-  return ["float_to_int", "float_to_str", "floor", "ceil", "round", "sqrt", "abs_float", "is_nan"]
+  return ["float_to_int", "float_to_str", "floor", "ceil", "round", "sqrt", "abs_float", "is_nan"] ++ float_math_builtins()
 end fn float_unary_builtins
+
+// Those of them that are functions of the C mathematics library, Float to Float.
+fn float_math_builtins() -> List<String> do
+  return ["exp", "ln", "sin", "cos", "tan", "asin", "acos", "atan"]
+end fn float_math_builtins
+
+// The built-ins that take one path and say something of the file system there.
+fn path_builtins() -> List<String> do
+  return ["is_file", "is_dir", "file_size", "modified_ms", "remove_file", "remove_dir"]
+end fn path_builtins
 
 fn is_builtin(name: String) -> Bool do
   if name == "old" then
@@ -293,11 +328,22 @@ fn builtin_effect(name: String) -> String do
     return "console"
   elif (name == "read_file") or (name == "write_file") or (name == "make_dir") or (name == "list_dir") or (name == "real_path") then
     return "fs"
+  elif (name == "append_file") or (name == "rename_path") or contains_str(xs: path_builtins(), x: name) then
+    return "fs"
+  elif (name == "now_ms") or (name == "clock_ns") or (name == "sleep_ms") or (name == "local_offset_ms") then
+    return "time"
+  elif (name == "random_below") or (name == "random_bytes") then
+    return "random"
   elif (name == "args") or (name == "getenv") or (name == "run") or (name == "run_attached") or (name == "exit") then
     return "proc"
   end if
   return ""
 end fn builtin_effect
+
+// The effects a function can declare.
+fn effect_names() -> List<String> do
+  return ["console", "fs", "proc", "time", "random"]
+end fn effect_names
 
 // Built-ins that may appear in specifications.
 fn spec_builtin(name: String) -> Bool do
@@ -2019,8 +2065,8 @@ fn fn_signature(c: inout Checker, f: FnDecl) -> FnInfo do
   end match
   var effs: List<String> = []
   for u in f.effects do
-    if not contains_str(xs: ["console", "fs", "proc"], x: u.name) then
-      err(c: inout c, pos: u.pos, msg: "unknown effect '" ++ u.name ++ "' (expected console, fs or proc)")
+    if not contains_str(xs: effect_names(), x: u.name) then
+      err(c: inout c, pos: u.pos, msg: "unknown effect '" ++ u.name ++ "' (expected console, fs, proc, time or random)")
     end if
     set effs = push(list: effs, item: u.name)
   end for
@@ -3925,9 +3971,11 @@ fn check_call(c: inout Checker, e: Expr, callee: Expr, args: List<Arg>, expected
         return Ty.TUnknown
       end if
       if len(a) == 0 then
-        // The built-ins without parameters: args() and read_line().
+        // The built-ins without parameters.
         if name == "read_line" then
           return Ty.TOpt(inner: Ty.TStr)
+        elif (name == "now_ms") or (name == "clock_ns") then
+          return Ty.TInt
         end if
         return Ty.TList(elem: Ty.TStr)
       end if
@@ -4459,6 +4507,64 @@ fn builtin_call(c: inout Checker, e: Expr, name: String, a: List<Expr> where len
   case "input_ready" then
     want(c: inout c, x: a[0], t: Ty.TInt, what: "the milliseconds to wait")
     return Ty.TBool
+  case "append_file" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
+    want(c: inout c, x: a[1], t: Ty.TStr, what: "the contents")
+    return Ty.TBool
+  case "rename_path" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "'from'")
+    want(c: inout c, x: a[1], t: Ty.TStr, what: "'to'")
+    return Ty.TBool
+  case "is_file" then
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
+    return Ty.TBool
+  case "is_dir" then
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
+    return Ty.TBool
+  case "remove_file" then
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
+    return Ty.TBool
+  case "remove_dir" then
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
+    return Ty.TBool
+  case "file_size" then
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
+    return Ty.TOpt(inner: Ty.TInt)
+  case "modified_ms" then
+    want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
+    return Ty.TOpt(inner: Ty.TInt)
+  case "sleep_ms" then
+    want(c: inout c, x: a[0], t: Ty.TInt, what: "the milliseconds to wait")
+    return Ty.TUnit
+  case "local_offset_ms" then
+    want(c: inout c, x: a[0], t: Ty.TInt, what: "the time")
+    return Ty.TInt
+  case "random_below" then
+    want(c: inout c, x: a[0], t: Ty.TInt, what: "the bound")
+    return Ty.TInt
+  case "random_bytes" then
+    want(c: inout c, x: a[0], t: Ty.TInt, what: "the number of bytes")
+    return Ty.TStr
+  case "atan2" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TFloat, what: "'y'")
+    want(c: inout c, x: a[1], t: Ty.TFloat, what: "'x'")
+    return Ty.TFloat
+  case "pow_float" then
+    if len(a) < 2 then
+      return Ty.TUnknown
+    end if
+    want(c: inout c, x: a[0], t: Ty.TFloat, what: "the base")
+    want(c: inout c, x: a[1], t: Ty.TFloat, what: "the exponent")
+    return Ty.TFloat
   case "make_dir" then
     want(c: inout c, x: a[0], t: Ty.TStr, what: "the path")
     return Ty.TBool
@@ -4502,7 +4608,7 @@ fn builtin_call(c: inout Checker, e: Expr, name: String, a: List<Expr> where len
       return Ty.TUnknown
     end match
   else
-    if contains_str(xs: ["floor", "ceil", "round", "sqrt", "abs_float"], x: name) then
+    if contains_str(xs: ["floor", "ceil", "round", "sqrt", "abs_float"] ++ float_math_builtins(), x: name) then
       want(c: inout c, x: a[0], t: Ty.TFloat, what: "the argument")
       return Ty.TFloat
     end if

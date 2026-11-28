@@ -1,0 +1,169 @@
+// std/path.vow: verified file path utilities. Import with `import "std/path.vow"`
+// (merging every name), `import "std/path.vow" (join_path, base_name)` or
+// `import "std/path.vow" as path`.
+//
+// A path is text with its parts separated by '/'. Nothing here reads the file system:
+// these functions work on the text alone, so they are pure.
+
+import "std/text.vow" (split)
+
+// True of a path that starts at the root.
+fn is_absolute(path: String) -> Bool do
+  return (len(path) > 0) and (path[0] == '/')
+end fn is_absolute
+
+// `name` inside the directory `dir`: "a" and "b.txt" give "a/b.txt". An absolute
+// `name` is the answer by itself, and so is `name` when `dir` is empty.
+fn join_path(dir: String, name: String) -> String
+  ensures is_absolute(name) implies (len(result) == len(name))
+  ensures len(result) <= ((len(dir) + len(name)) + 1)
+do
+  if is_absolute(name) or (len(dir) == 0) then
+    return name
+  end if
+  if len(name) == 0 then
+    return dir
+  end if
+  if dir[len(dir) - 1] == '/' then
+    return dir ++ name
+  end if
+  return dir ++ "/" ++ name
+end fn join_path
+
+// The last part of a path: "a/b/c.txt" gives "c.txt", "a/b/" gives "b", "/" gives
+// "/" and "" gives "". Apart from "/" the result has no '/' in it.
+fn base_name(path: String) -> String
+  ensures len(result) <= len(path)
+  ensures (len(result) != 1) implies (forall i in 0..len(result): result[i] != '/')
+do
+  var stop = len(path)
+  while (stop > 1) and (path[stop - 1] == '/') invariant (0 <= stop) and (stop <= len(path)) decreases stop do
+    set stop = stop - 1
+  end while
+  var start = stop
+  while (start > 0) and (path[start - 1] != '/')
+    invariant (0 <= start) and (start <= stop)
+    invariant forall i in start..stop: path[i] != '/'
+    decreases start
+  do
+    set start = start - 1
+  end while
+  if start == stop then
+    // "" or a path of slashes only, whose name is "/".
+    return slice(of: path, from: 0, to: stop)
+  end if
+  return slice(of: path, from: start, to: stop)
+end fn base_name
+
+// The path without its last part: "a/b/c.txt" gives "a/b", "a/b/" gives "a", "/a"
+// gives "/", and a path with one part ("c.txt", "") gives ".".
+fn dir_name(path: String) -> String
+  ensures len(result) >= 1
+  ensures len(result) <= (len(path) + 1)
+do
+  var stop = len(path)
+  while (stop > 1) and (path[stop - 1] == '/') invariant (0 <= stop) and (stop <= len(path)) decreases stop do
+    set stop = stop - 1
+  end while
+  while (stop > 0) and (path[stop - 1] != '/') invariant (0 <= stop) and (stop <= len(path)) decreases stop do
+    set stop = stop - 1
+  end while
+  if stop == 0 then
+    return "."
+  end if
+  while (stop > 1) and (path[stop - 1] == '/') invariant (1 <= stop) and (stop <= len(path)) decreases stop do
+    set stop = stop - 1
+  end while
+  return slice(of: path, from: 0, to: stop)
+end fn dir_name
+
+// The extension of the last part, with its dot: "a/b.tar.gz" gives ".gz". A name
+// without a dot, or whose only dot is its first byte (".profile"), has none: "".
+fn extension(path: String) -> String
+  ensures len(result) <= len(path)
+  ensures (len(result) > 0) implies (result[0] == '.')
+  ensures forall i in 1..len(result): result[i] != '.'
+do
+  let name = base_name(path)
+  var at = len(name)
+  while (at > 0) and (name[at - 1] != '.')
+    invariant (0 <= at) and (at <= len(name))
+    invariant forall i in at..len(name): name[i] != '.'
+    decreases at
+  do
+    set at = at - 1
+  end while
+  if at <= 1 then
+    return ""
+  end if
+  return slice(of: name, from: at - 1, to: len(name))
+end fn extension
+
+// The last part without its extension: "a/b.tar.gz" gives "b.tar".
+fn stem(path: String) -> String
+  ensures len(result) <= len(path)
+do
+  let name = base_name(path)
+  let ext = extension(name)
+  if len(ext) > len(name) then
+    return name
+  end if
+  return slice(of: name, from: 0, to: len(name) - len(ext))
+end fn stem
+
+// The parts of a path: "/a//b/./c" gives ["a", "b", ".", "c"]. No part is empty or
+// has a '/' in it.
+fn parts(path: String) -> List<String>
+  ensures forall i in 0..len(result): len(result[i]) > 0
+  ensures forall i in 0..len(result): forall j in 0..len(result[i]): result[i][j] != '/'
+do
+  var out: List<String> = []
+  let pieces = split(s: path, sep: '/')
+  for k in 0..len(pieces)
+    invariant forall i in 0..len(out): len(out[i]) > 0
+    invariant forall i in 0..len(out): forall j in 0..len(out[i]): out[i][j] != '/'
+  do
+    if len(pieces[k]) > 0 then
+      set out = push(list: out, item: pieces[k])
+    end if
+  end for
+  return out
+end fn parts
+
+// The path in its shortest form, going by its text alone: without "." parts, repeated
+// slashes or a slash at the end, and with each ".." taking away the part before it
+// ("a/b/../c" gives "a/c"). A ".." with nothing before it stays ("../a"), except at
+// the root, which has no parent ("/.." gives "/"). The empty path gives ".".
+//
+// Where `b` is a symbolic link, "a/b/.." is not "a" on disk: use the built-in
+// `real_path` for the path the file system would follow.
+fn normalize(path: String) -> String
+  ensures len(result) >= 1
+do
+  let absolute = is_absolute(path)
+  var kept: List<String> = []
+  for p in parts(path) do
+    if p == "." then
+      continue
+    end if
+    let n = len(kept)
+    if p == ".." then
+      if (n > 0) and (kept[n - 1] != "..") then
+        set kept = slice(of: kept, from: 0, to: n - 1)
+        continue
+      end if
+      if absolute then
+        continue
+      end if
+    end if
+    set kept = push(list: kept, item: p)
+  end for
+  let joined = join(parts: kept, sep: "/")
+  if absolute then
+    return "/" ++ joined
+  end if
+  if len(joined) == 0 then
+    return "."
+  end if
+  return joined
+end fn normalize

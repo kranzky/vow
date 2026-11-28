@@ -109,7 +109,11 @@ Must-have, runtime and portability:
 - [x] `#line` mapping; panics name the `.vow` file and line
 - [ ] Windows `run()` (part of M9b; the port rewrites `vrun`, where task A6 is)
 - [x] `std/text.vow` (verified text library), `make_dir`, `list_dir`
-- [ ] More standard modules and a C FFI; `net`/`time`/`random` effects
+- [x] More standard modules (`std/list`, `math`, `path`, `flags`, `time`, `random`,
+      `csv`; `docs/STDLIB.md`), the `time` and `random` effects, and built-ins for
+      appending to, testing, removing and renaming files and for the C mathematics
+      library
+- [ ] A C FFI, and the `net` effect
 
 Must-have, tooling:
 - [x] `vowc fmt` (whitespace only; every file in the repository is formatted, and CI checks it)

@@ -1,0 +1,32 @@
+// language: 0.9
+// The standard path library.
+import "std/path.vow"
+
+fn row(f: String, xs: List<String>) -> String do
+  return f ++ ": " ++ join(parts: xs, sep: " | ") ++ "\n"
+end fn row
+
+fn main() uses console do
+  let ps = ["a/b/c.txt", "a/b/", "/", "", "c.txt", "/a", "///", "a//b", ".profile", "x/y.tar.gz", "dir.d/file", "a."]
+  var bases: List<String> = []
+  var dirs: List<String> = []
+  var exts: List<String> = []
+  var stems: List<String> = []
+  for p in ps do
+    set bases = push(list: bases, item: base_name(p))
+    set dirs = push(list: dirs, item: dir_name(p))
+    set exts = push(list: exts, item: extension(p))
+    set stems = push(list: stems, item: stem(p))
+  end for
+  print(row(f: "base", xs: bases) ++ row(f: "dir", xs: dirs) ++ row(f: "ext", xs: exts) ++ row(f: "stem", xs: stems))
+  print(row(f: "join", xs: [join_path(dir: "a", name: "b.txt"), join_path(dir: "a/", name: "b.txt"), join_path(dir: "a", name: "/b.txt"), join_path(dir: "", name: "b.txt"), join_path(dir: "a", name: ""), join_path(dir: "/", name: "b")]))
+  print(row(f: "normal", xs: [normalize("a/./b/../c"), normalize(""), normalize("/.."), normalize("../a"), normalize("a/../.."), normalize("/a//b/"), normalize("a/b/../.."), normalize("./x")]))
+  print(row(f: "parts", xs: parts("/a//b/./c")) ++ int_to_str(len(parts(""))) ++ " " ++ int_to_str(len(parts("//"))) ++ "\n")
+  // base_name's contract: a name of several bytes has no slash, so it names a file
+  // in whatever directory it is joined to.
+  let name = base_name("some/dir/report.final.csv")
+  if len(name) > 1 then
+    assert name[0] != '/'
+    print(join_path(dir: "out", name: stem(name) ++ ".json") ++ "\n")
+  end if
+end fn main

@@ -1,0 +1,119 @@
+// std/random.vow: a verified random number generator that starts from a seed.
+// Import it as a module: `import "std/random.vow" as random`.
+//
+//   var rng = random.seeded(42)
+//   let die = random.below(r: inout rng, n: 6) + 1
+//   let deck = random.shuffled(r: inout rng, xs: cards)
+//
+// The numbers follow from the seed: the same seed gives the same numbers in every run
+// and on every machine, which is what a test, a simulation or a game that can be
+// replayed needs. The functions are pure; the generator is a value, passed `inout`.
+//
+// For numbers that no one can predict (a key, a token, a draw that must be fair to
+// someone who knows the program) use the built-ins `random_below` and `random_bytes`,
+// which declare `uses random`. `random.seeded(random_below(1000000000))` starts a
+// generator that differs from run to run.
+
+// The state of the generator: two multiplicative congruential generators, whose
+// difference is the output (L'Ecuyer 1988; a period of about 2.3e18).
+struct Rng
+  a: Int where (1 <= it) and (it <= 2147483562),
+  b: Int where (1 <= it) and (it <= 2147483398),
+end struct Rng
+
+// A generator for the seed. Any Int is a seed, and different seeds below
+// 4,611,685,994,000,000,000 give different generators.
+fn seeded(seed: Int) -> Rng do
+  // The fifth power is a permutation of the numbers below each modulus, and takes
+  // seeds that are close together to states that are far apart.
+  let a = fifth_power(m: 2147483563, x: (seed % 2147483562) + 1)
+  let b = fifth_power(m: 2147483399, x: ((seed / 2147483562) % 2147483398) + 1)
+  return Rng(a: a, b: b)
+end fn seeded
+
+// x to the fifth power modulo m, which for a prime m is not 0 (the verifier is not
+// asked to know that).
+private fn fifth_power(m: Int where (2 <= it) and (it <= 2147483563), x: Int where (1 <= it) and (it < m)) -> Int
+  ensures (1 <= result) and (result < m)
+do
+  let square = (x * x) % m
+  let fourth = (square * square) % m
+  let fifth = (fourth * x) % m
+  if fifth == 0 then
+    return 1
+  end if
+  return fifth
+end fn fifth_power
+
+// The next number: each of 0 .. 2147483561 about equally likely.
+fn next(r: inout Rng) -> Int
+  ensures (0 <= result) and (result <= 2147483561)
+do
+  var a = (r.a * 40014) % 2147483563
+  var b = (r.b * 40692) % 2147483399
+  // Neither is ever 0, since the moduli are primes that divide neither factor; the
+  // verifier is not asked to know that.
+  if a == 0 then
+    set a = 1
+  end if
+  if b == 0 then
+    set b = 1
+  end if
+  set r = Rng(a: a, b: b)
+  if a > b then
+    return (a - b) - 1
+  end if
+  return (a - b) + 2147483561
+end fn next
+
+// A number from 0 to n - 1, each as likely as the others.
+fn below(r: inout Rng, n: Int where it > 0) -> Int
+  ensures (0 <= result) and (result < n)
+  decreases n
+do
+  if n <= 2147483562 then
+    // Numbers at or above the largest multiple of n are drawn again, so that every
+    // remainder is as likely as every other.
+    let limit = 2147483562 - (2147483562 % n)
+    while true invariant limit >= n do
+      let x = next(inout r)
+      if x < limit then
+        return x % n
+      end if
+    end while
+  end if
+  // A larger range takes two numbers, as the digits of one in base 2147483562.
+  while true invariant n > 2147483562 do
+    let high = below(r: inout r, n: (n / 2147483562) + 1)
+    let low = next(inout r)
+    if (high * 2147483562) <= ((n - 1) - low) then
+      return (high * 2147483562) + low
+    end if
+  end while
+end fn below
+
+// A number from 0.0 up to but not including 1.0: one of the 2^53 such numbers that are
+// evenly spaced, each as likely as the others.
+fn float(r: inout Rng) -> Float do
+  return int_to_float(below(r: inout r, n: 9007199254740992)) / 9007199254740992.0
+end fn float
+
+// The elements of `xs` in a random order, every order as likely as every other.
+fn shuffled<T>(r: inout Rng, xs: List<T>) -> List<T>
+  ensures len(result) == len(xs)
+do
+  var out = xs
+  var i = len(out) - 1
+  while i > 0
+    invariant len(out) == len(xs)
+    invariant i < len(out)
+    decreases i
+  do
+    let j = below(r: inout r, n: i + 1)
+    let held = out[i]
+    set out = set_at(list: out, at: i, value: out[j])
+    set out = set_at(list: out, at: j, value: held)
+    set i = i - 1
+  end while
+  return out
+end fn shuffled

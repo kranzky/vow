@@ -1,0 +1,10 @@
+// error: cannot prove random_below bound above zero: len(xs) > 0
+// language: 0.9
+// random_below(n) needs n > 0: there is no element to pick from an empty list.
+fn pick(xs: List<String>) -> String uses random do
+  return xs[random_below(len(xs))]
+end fn pick
+
+fn main() uses console, random do
+  print(pick(["a", "b"]) ++ "\n")
+end fn main

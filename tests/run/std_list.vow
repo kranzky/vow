@@ -1,0 +1,80 @@
+// language: 0.9
+// The standard list library.
+import "std/list.vow"
+
+type Nat = Int where it >= 0
+
+struct Person
+  name: String,
+  age: Nat,
+end struct Person
+
+fn show(xs: List<Int>) -> String do
+  var parts: List<String> = []
+  for x in xs do
+    set parts = push(list: parts, item: int_to_str(x))
+  end for
+  return "[" ++ join(parts: parts, sep: " ") ++ "]"
+end fn show
+
+fn names(ps: List<Person>) -> String do
+  var parts: List<String> = []
+  for p in ps do
+    set parts = push(list: parts, item: p.name ++ ":" ++ int_to_str(p.age))
+  end for
+  return join(parts: parts, sep: " ")
+end fn names
+
+// A refinement of the element type passes through sort.
+fn smallest(xs: List<Nat>) -> Nat
+  requires len(xs) > 0
+do
+  let s: List<Nat> = sort(xs)
+  return s[0]
+end fn smallest
+
+fn by_age(ps: List<Person>) -> List<Person>
+  ensures len(result) == len(ps)
+do
+  var ages: List<Int> = []
+  for i in 0..len(ps) invariant len(ages) == i do
+    set ages = push(list: ages, item: ps[i].age)
+  end for
+  return sort_by(xs: ps, keys: ages)
+end fn by_age
+
+fn main() uses console do
+  let xs = [5, 3, 9, 1, 5, 8, 2, 7]
+  let s = sort(xs)
+  print(show(s) ++ " " ++ show(reversed(s)) ++ " " ++ show(sort([])) ++ " " ++ show(sort([4])) ++ "\n")
+  // sort's contract: the first element is no larger than the last.
+  assert s[0] <= s[len(s) - 1]
+  print(show(range(from: 3, to: 7)) ++ " " ++ show(range(from: 3, to: 3)) ++ " " ++ show(range(from: 3, to: 0)) ++ " " ++ show(filled(item: 7, count: 3)) ++ " " ++ show(filled(item: 7, count: -2)) ++ "\n")
+  print(int_to_str(index_of(xs: xs, x: 5)) ++ " " ++ int_to_str(index_of(xs: xs, x: 6)) ++ " " ++ int_to_str(count_of(xs: xs, x: 5)) ++ " " ++ int_to_str(count_of(xs: xs, x: 6)) ++ " ")
+  if includes(xs: xs, x: 9) and not includes(xs: xs, x: 4) then
+    print("includes ")
+  end if
+  print(int_to_str(min_of(xs)) ++ " " ++ int_to_str(max_of(xs)) ++ " " ++ min_of(["pear", "apple", "fig"]) ++ " " ++ max_of(["pear", "apple", "fig"]) ++ " " ++ int_to_str(sum(xs)) ++ " " ++ int_to_str(sum([])) ++ "\n")
+  print(int_to_str(binary_search(xs: s, x: 7)) ++ " " ++ int_to_str(binary_search(xs: s, x: 6)) ++ " " ++ int_to_str(binary_search(xs: s, x: 1)) ++ " " ++ int_to_str(binary_search(xs: s, x: 9)) ++ " " ++ int_to_str(binary_search(xs: s, x: 10)) ++ "\n")
+  print(join(parts: sort(["pear", "Apple", "fig", "apple", ""]), sep: ",") ++ " " ++ show(sort_order(["b", "c", "a", "b"])) ++ " " ++ show(merge(a: [1, 4, 6], b: [2, 3, 7, 8])) ++ "\n")
+  let people = [Person(name: "Ada", age: 36), Person(name: "Bob", age: 25), Person(name: "Cy", age: 36), Person(name: "Di", age: 19), Person(name: "Ed", age: 25)]
+  // Equal keys keep their order: Bob before Ed, Ada before Cy.
+  print(names(by_age(people)) ++ " " ++ int_to_str(smallest([4, 2, 6])) ++ "\n")
+  // A larger list, against the order it must end in.
+  var big: List<Int> = []
+  var seed = 12345
+  for i in 0..5000 do
+    set seed = ((seed * 1103515245) + 12345) % 2147483648
+    set big = push(list: big, item: seed % 1000)
+  end for
+  let sorted = sort(big)
+  var ok = len(sorted) == 5000
+  for i in 1..len(sorted) do
+    if sorted[i - 1] > sorted[i] then
+      set ok = false
+    end if
+  end for
+  if ok and (sum(sorted) == sum(big)) then
+    print("5000 sorted\n")
+  end if
+end fn main

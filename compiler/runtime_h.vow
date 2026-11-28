@@ -40,9 +40,11 @@ fn runtime_header() -> String do
     "#include <string.h>\n" ++
     "#include <signal.h>\n" ++
     "#include <sys/resource.h>\n" ++
+    "#include <sys/random.h>\n" ++
     "#include <sys/select.h>\n" ++
     "#include <sys/stat.h>\n" ++
     "#include <sys/wait.h>\n" ++
+    "#include <time.h>\n" ++
     "#include <unistd.h>\n" ++
     "\n" ++
     "typedef uint64_t V;\n" ++
@@ -198,10 +200,10 @@ fn runtime_header() -> String do
     "        if (h->rc > 0) h->rc++;\n" ++
     "    }\n" ++
     "    return x;\n" ++
-    "}\n" ++
-    "\n" ++
-    "static void vow_destroy(V x);\n") ++
+    "}\n") ++
     ("\n" ++
+    "static void vow_destroy(V x);\n" ++
+    "\n" ++
     "static inline void vdrop(V x) {\n" ++
     "    if (x) {\n" ++
     "        VHdr *h = VH(x);\n" ++
@@ -398,10 +400,10 @@ fn runtime_header() -> String do
     "    // one field with a rank: the same.\n" ++
     "    if (VI(d) >= 2) vow_rank_found = 1;\n" ++
     "    else if (VI(d) == 0) vow_rank_found = 2;\n" ++
-    "}\n" ++
-    "\n" ++
-    "// Every rank step begins with this: 1 when the run should go no further.\n") ++
-    ("static inline int vow_rank_skip(V a, V d) {\n" ++
+    "}\n") ++
+    ("\n" ++
+    "// Every rank step begins with this: 1 when the run should go no further.\n" ++
+    "static inline int vow_rank_skip(V a, V d) {\n" ++
     "    if (vow_rank_left < 0) return 0;\n" ++
     "    vow_rank_meet(a, d);\n" ++
     "    if (vow_rank_found || vow_rank_left == 0) return 1;\n" ++
@@ -568,6 +570,16 @@ fn runtime_header() -> String do
     "static inline V vsqrt(V x) { return DV(sqrt(VD(x))); }\n" ++
     "static inline V vabs_float(V x) { return DV(fabs(VD(x))); }\n" ++
     "static inline V vis_nan(V x) { return (V)(isnan(VD(x)) != 0); }\n" ++
+    "static inline V vexp(V x) { return DV(exp(VD(x))); }\n" ++
+    "static inline V vln(V x) { return DV(log(VD(x))); }\n" ++
+    "static inline V vsin(V x) { return DV(sin(VD(x))); }\n" ++
+    "static inline V vcos(V x) { return DV(cos(VD(x))); }\n" ++
+    "static inline V vtan(V x) { return DV(tan(VD(x))); }\n" ++
+    "static inline V vasin(V x) { return DV(asin(VD(x))); }\n" ++
+    "static inline V vacos(V x) { return DV(acos(VD(x))); }\n" ++
+    "static inline V vatan(V x) { return DV(atan(VD(x))); }\n" ++
+    "static inline V vatan2(V y, V x) { return DV(atan2(VD(y), VD(x))); }\n" ++
+    "static inline V vpow_float(V base, V e) { return DV(pow(VD(base), VD(e))); }\n" ++
     "\n" ++
     "// ---- strings (all functions borrow their arguments) ----\n" ++
     "\n" ++
@@ -588,8 +600,8 @@ fn runtime_header() -> String do
     "    memcpy(VS(s)->data, VS(a)->data, (size_t)VS(a)->len);\n" ++
     "    memcpy(VS(s)->data + VS(a)->len, VS(b)->data, (size_t)VS(b)->len);\n" ++
     "    VS(s)->data[n] = 0;\n" ++
-    "    return s;\n" ++
-    "}\n" ++
+    "    return s;\n") ++
+    ("}\n" ++
     "\n" ++
     "// a followed by the k strings at parts. Consumes a, borrows the parts (any of which may\n" ++
     "// be a itself). When nothing else refers to a it is extended where it is, if its block\n" ++
@@ -600,8 +612,8 @@ fn runtime_header() -> String do
     "    int64_t la = VS(a)->len, need = la;\n" ++
     "    for (int64_t i = 0; i < k; i++) need += VS(parts[i])->len;\n" ++
     "    VHdr *h = VH(a);\n" ++
-    "    V s = a;\n") ++
-    ("    if (h->rc == 1) {\n" ++
+    "    V s = a;\n" ++
+    "    if (h->rc == 1) {\n" ++
     "        size_t fixed = sizeof(VHdr) + sizeof(VStr) + 1;\n" ++
     "        int64_t room = (int64_t)(vow_round(fixed + (size_t)(h->mask ? (int64_t)h->mask : la)) - fixed);\n" ++
     "        if (need <= room) {\n" ++
@@ -788,8 +800,8 @@ fn runtime_header() -> String do
     "            vow_variant0_obj[tag] = r;\n" ++
     "        }\n" ++
     "        return vow_variant0_obj[tag];\n" ++
-    "    }\n" ++
-    "    V r = vow_fields(1, 0);\n" ++
+    "    }\n") ++
+    ("    V r = vow_fields(1, 0);\n" ++
     "    VP(r)[0] = (V)tag;\n" ++
     "    return r;\n" ++
     "}\n" ++
@@ -800,8 +812,8 @@ fn runtime_header() -> String do
     "    if (!vow_none_obj) vow_none_obj = vow_immortal(vow_fields(1, 0));\n" ++
     "    return vow_none_obj;\n" ++
     "}\n" ++
-    "\n") ++
-    ("// Consumes x.\n" ++
+    "\n" ++
+    "// Consumes x.\n" ++
     "static V vsome(V x, int heap) {\n" ++
     "    V r = vow_fields(2, heap ? 2 : 0);\n" ++
     "    VP(r)[0] = 1;\n" ++
@@ -988,8 +1000,8 @@ fn runtime_header() -> String do
     "#define vlist_set_at(l, i, x) vlist_set_at_at((l), (i), (x), __FILE__, __LINE__)\n" ++
     "\n" ++
     "// Takes element i out of l for an update that set_at then writes back (`set ps =\n" ++
-    "// set_at(list: ps, at: i, value: ps[i] with (...))`): when l and its buffer are\n" ++
-    "// unshared the element is moved out and its slot left empty, so that the update can be\n" ++
+    "// set_at(list: ps, at: i, value: ps[i] with (...))`): when l and its buffer are\n") ++
+    ("// unshared the element is moved out and its slot left empty, so that the update can be\n" ++
     "// made where the element is; otherwise it is duplicated. Borrows l.\n" ++
     "static inline V vlist_steal_at(V l, V i, VOW_AT) {\n" ++
     "    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"list index out of bounds\");\n" ++
@@ -1000,8 +1012,8 @@ fn runtime_header() -> String do
     "        return x;\n" ++
     "    }\n" ++
     "    return vdup(x);\n" ++
-    "}\n") ++
-    ("\n" ++
+    "}\n" ++
+    "\n" ++
     "#define vlist_steal(l, i) vlist_steal_at((l), (i), __FILE__, __LINE__)\n" ++
     "\n" ++
     "// Consumes l. The beginning of a list that nothing else refers to stays where it is\n" ++
@@ -1188,8 +1200,8 @@ fn runtime_header() -> String do
     "        if (c == 0) return n;\n" ++
     "        n = c < 0 ? VN(n)->left : VN(n)->right;\n" ++
     "    }\n" ++
-    "    return 0;\n" ++
-    "}\n" ++
+    "    return 0;\n") ++
+    ("}\n" ++
     "\n" ++
     "// Borrows m and k; the result owns a reference to the value.\n" ++
     "static V vmap_lookup(V m, V k, int flags) {\n" ++
@@ -1200,8 +1212,8 @@ fn runtime_header() -> String do
     "    return vsome(v, flags & VN_VAL_HEAP);\n" ++
     "}\n" ++
     "\n" ++
-    "static V vmap_has(V m, V k, int flags) { return (V)(vn_find(m, k, flags) != 0); }\n") ++
-    ("\n" ++
+    "static V vmap_has(V m, V k, int flags) { return (V)(vn_find(m, k, flags) != 0); }\n" ++
+    "\n" ++
     "// value_or(opt: lookup(map: m, key: k), default: d) without the Option: borrows m and\n" ++
     "// k and consumes d; the result owns a reference to the value.\n" ++
     "static V vmap_get_or(V m, V k, V d, int flags) {\n" ++
@@ -1388,8 +1400,8 @@ fn runtime_header() -> String do
     "    size_t reach = vow_stack_limit + ((size_t)1 << 20);\n" ++
     "    if (at <= vow_stack_top && (size_t)(vow_stack_top - at) <= reach) {\n" ++
     "        static const char msg[] = \"vow: panic: stack overflow (recursion too deep)\\n\";\n" ++
-    "        if (!vow_stdout_busy) fflush(stdout);\n" ++
-    "        if (write(2, msg, sizeof msg - 1) < 0) _exit(101);\n" ++
+    "        if (!vow_stdout_busy) fflush(stdout);\n") ++
+    ("        if (write(2, msg, sizeof msg - 1) < 0) _exit(101);\n" ++
     "        _exit(101);\n" ++
     "    }\n" ++
     "    signal(sig, SIG_DFL);\n" ++
@@ -1400,8 +1412,8 @@ fn runtime_header() -> String do
     "#if !defined(__SANITIZE_ADDRESS__)\n" ++
     "    struct rlimit lim;\n" ++
     "    vow_stack_top = (char *)top;\n" ++
-    "    vow_stack_limit = (size_t)1 << 30;\n") ++
-    ("    if (getrlimit(RLIMIT_STACK, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY) vow_stack_limit = (size_t)lim.rlim_cur;\n" ++
+    "    vow_stack_limit = (size_t)1 << 30;\n" ++
+    "    if (getrlimit(RLIMIT_STACK, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY) vow_stack_limit = (size_t)lim.rlim_cur;\n" ++
     "    stack_t alt;\n" ++
     "    alt.ss_sp = vow_fault_stack;\n" ++
     "    alt.ss_size = sizeof vow_fault_stack;\n" ++
@@ -1443,10 +1455,17 @@ fn runtime_header() -> String do
     "    return 0;\n" ++
     "}\n" ++
     "\n" ++
+    "// A path as C takes it, or NULL for one with a zero byte in it: C would take the part\n" ++
+    "// before that byte for the whole path.\n" ++
+    "static const char *vow_cpath(V s) {\n" ++
+    "    return strlen(VS(s)->data) == (size_t)VS(s)->len ? VS(s)->data : NULL;\n" ++
+    "}\n" ++
+    "\n" ++
     "// None for a directory, or when opening or reading fails. Reads to the end of the\n" ++
     "// stream: a pipe or a device has no size, and a file's size is only a first guess.\n" ++
     "static V vread_file(V path) {\n" ++
-    "    FILE *f = fopen(VS(path)->data, \"rb\");\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    FILE *f = p ? fopen(p, \"rb\") : NULL;\n" ++
     "    if (!f) return vnone();\n" ++
     "    struct stat st;\n" ++
     "    if (fstat(fileno(f), &st) != 0 || S_ISDIR(st.st_mode)) {\n" ++
@@ -1480,7 +1499,8 @@ fn runtime_header() -> String do
     "}\n" ++
     "\n" ++
     "static V vwrite_file(V path, V contents) {\n" ++
-    "    FILE *f = fopen(VS(path)->data, \"wb\");\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    FILE *f = p ? fopen(p, \"wb\") : NULL;\n" ++
     "    if (!f) return 0;\n" ++
     "    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\n" ++
     "    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;\n" ++
@@ -1490,7 +1510,7 @@ fn runtime_header() -> String do
     "// make_dir(path): create the directory and any missing parents, like `mkdir -p`.\n" ++
     "static V vmake_dir(V path) {\n" ++
     "    int64_t n = VS(path)->len;\n" ++
-    "    if (n == 0) return 0;\n" ++
+    "    if (n == 0 || !vow_cpath(path)) return 0;\n" ++
     "    char *p = (char *)vow_xmalloc((size_t)n + 1);\n" ++
     "    memcpy(p, VS(path)->data, (size_t)n + 1);\n" ++
     "    for (int64_t i = 1; i < n; i++) {\n" ++
@@ -1511,7 +1531,8 @@ fn runtime_header() -> String do
     "// links followed and \".\" and \"..\" gone; where file names ignore case, in the case the\n" ++
     "// names have on disk.\n" ++
     "static V vreal_path(V path) {\n" ++
-    "    char *r = realpath(VS(path)->data, 0);\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    char *r = p ? realpath(p, 0) : NULL;\n" ++
     "    if (!r) return vnone();\n" ++
     "    V s = vstr_new(r, (int64_t)strlen(r));\n" ++
     "    free(r);\n" ++
@@ -1522,7 +1543,8 @@ fn runtime_header() -> String do
     "\n" ++
     "// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\n" ++
     "static V vlist_dir(V path) {\n" ++
-    "    DIR *d = opendir(VS(path)->data);\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    DIR *d = p ? opendir(p) : NULL;\n" ++
     "    if (!d) return vnone();\n" ++
     "    int64_t cap = 16, n = 0;\n" ++
     "    V *names = (V *)vow_xmalloc(sizeof(V) * (size_t)cap);\n" ++
@@ -1539,6 +1561,176 @@ fn runtime_header() -> String do
     "    free(names);\n" ++
     "    return vsome(l, 1);\n" ++
     "}\n" ++
+    "\n" ++
+    "// is_file(path), is_dir(path): what the path names, through symbolic links.\n" ++
+    "static V vis_file(V path) {\n" ++
+    "    struct stat st;\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    return (V)(p && stat(p, &st) == 0 && S_ISREG(st.st_mode));\n" ++
+    "}\n" ++
+    "\n" ++
+    "static V vis_dir(V path) {\n" ++
+    "    struct stat st;\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    return (V)(p && stat(p, &st) == 0 && S_ISDIR(st.st_mode));\n" ++
+    "}\n" ++
+    "\n" ++
+    "// file_size(path): the size in bytes of a regular file.\n" ++
+    "static V vfile_size(V path) {\n" ++
+    "    struct stat st;\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    if (!p || stat(p, &st) != 0 || !S_ISREG(st.st_mode)) return vnone();\n" ++
+    "    return vsome((V)(int64_t)st.st_size, 0);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// modified_ms(path): when a file or directory was last changed, in milliseconds since\n" ++
+    "// the Unix epoch.\n" ++
+    "static V vmodified_ms(V path) {\n" ++
+    "    struct stat st;\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    if (!p || stat(p, &st) != 0) return vnone();\n" ++
+    "#ifdef __APPLE__\n" ++
+    "    struct timespec ts = st.st_mtimespec;\n" ++
+    "#else\n" ++
+    "    struct timespec ts = st.st_mtim;\n" ++
+    "#endif\n" ++
+    "    return vsome((V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000)), 0);\n" ++
+    "}\n" ++
+    "\n" ++
+    "static V vappend_file(V path, V contents) {\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    if (!p) return 0;\n" ++
+    "    FILE *f = fopen(p, \"ab\");\n") ++
+    ("    if (!f) return 0;\n" ++
+    "    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\n" ++
+    "    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;\n" ++
+    "    return (V)ok;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// remove_file(path): a file, or a symbolic link itself; never a directory (unlink on a\n" ++
+    "// directory is refused, or on some systems allowed to the superuser, hence the check).\n" ++
+    "static V vremove_file(V path) {\n" ++
+    "    struct stat st;\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    if (!p || lstat(p, &st) != 0 || S_ISDIR(st.st_mode)) return 0;\n" ++
+    "    return (V)(unlink(p) == 0);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// remove_dir(path): a directory with nothing in it.\n" ++
+    "static V vremove_dir(V path) {\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
+    "    return (V)(p && rmdir(p) == 0);\n" ++
+    "}\n" ++
+    "\n" ++
+    "static V vrename_path(V from, V to) {\n" ++
+    "    const char *a = vow_cpath(from), *b = vow_cpath(to);\n" ++
+    "    return (V)(a && b && rename(a, b) == 0);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// ---- time ----\n" ++
+    "\n" ++
+    "static V vnow_ms(void) {\n" ++
+    "    struct timespec ts;\n" ++
+    "    clock_gettime(CLOCK_REALTIME, &ts);\n" ++
+    "    return (V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000));\n" ++
+    "}\n" ++
+    "\n" ++
+    "// clock_ns(): a clock that never goes back and is not set, for measuring how long\n" ++
+    "// something takes. Counted from the first call, so it starts at 0.\n" ++
+    "static V vclock_ns(void) {\n" ++
+    "    static int started = 0;\n" ++
+    "    static struct timespec t0;\n" ++
+    "    struct timespec ts;\n" ++
+    "    clock_gettime(CLOCK_MONOTONIC, &ts);\n" ++
+    "    if (!started) {\n" ++
+    "        started = 1;\n" ++
+    "        t0 = ts;\n" ++
+    "    }\n" ++
+    "    return (V)(((int64_t)ts.tv_sec - (int64_t)t0.tv_sec) * 1000000000 + ((int64_t)ts.tv_nsec - (int64_t)t0.tv_nsec));\n" ++
+    "}\n" ++
+    "\n" ++
+    "// sleep_ms(ms): what was printed is seen before the wait. A time below zero is no wait.\n" ++
+    "static V vsleep_ms(V ms) {\n" ++
+    "    vow_flush_stdout();\n" ++
+    "    if (VI(ms) <= 0) return 0;\n" ++
+    "    struct timespec ts;\n" ++
+    "    ts.tv_sec = (time_t)(VI(ms) / 1000);\n" ++
+    "    ts.tv_nsec = (long)((VI(ms) % 1000) * 1000000);\n" ++
+    "    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {\n" ++
+    "    }\n" ++
+    "    return 0;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// local_offset_ms(at): what the local time zone's clocks show at the instant at, less\n" ++
+    "// what UTC's show, in milliseconds (0 if the system cannot say).\n" ++
+    "static V vlocal_offset_ms(V at) {\n" ++
+    "    int64_t ms = VI(at);\n" ++
+    "    int64_t secs = ms / 1000 - (ms % 1000 < 0 ? 1 : 0);\n" ++
+    "    time_t t = (time_t)secs;\n" ++
+    "    struct tm tm;\n" ++
+    "    if ((int64_t)t != secs || !localtime_r(&t, &tm)) return 0;\n" ++
+    "    return (V)((int64_t)tm.tm_gmtoff * 1000);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// ---- random numbers ----\n" ++
+    "\n" ++
+    "// Bytes from the system's generator, which no one can predict.\n" ++
+    "static void vow_random_fill(unsigned char *out, size_t n) {\n" ++
+    "    size_t done = 0;\n" ++
+    "    while (done < n) {\n" ++
+    "        size_t k = n - done < 256 ? n - done : 256;\n" ++
+    "        if (getentropy(out + done, k) != 0) break;\n" ++
+    "        done += k;\n" ++
+    "    }\n" ++
+    "    if (done == n) return;\n" ++
+    "    FILE *f = fopen(\"/dev/urandom\", \"rb\");\n" ++
+    "    if (!f || fread(out + done, 1, n - done, f) != n - done) vow_panic(\"no source of random numbers\");\n" ++
+    "    fclose(f);\n" ++
+    "}\n" ++
+    "\n" ++
+    "static unsigned char vow_random_buf[256];\n" ++
+    "static size_t vow_random_pos = sizeof vow_random_buf;\n" ++
+    "\n" ++
+    "static uint64_t vow_random_u64(void) {\n" ++
+    "    if (vow_random_pos + 8 > sizeof vow_random_buf) {\n" ++
+    "        vow_random_fill(vow_random_buf, sizeof vow_random_buf);\n" ++
+    "        vow_random_pos = 0;\n" ++
+    "    }\n" ++
+    "    uint64_t r;\n" ++
+    "    memcpy(&r, vow_random_buf + vow_random_pos, 8);\n" ++
+    "    // A number is given out once: it does not stay in memory.\n" ++
+    "    memset(vow_random_buf + vow_random_pos, 0, 8);\n" ++
+    "    vow_random_pos += 8;\n" ++
+    "    return r;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// random_below(n): each of 0 .. n-1 equally likely.\n" ++
+    "static V vrandom_below_at(V n, VOW_AT) {\n" ++
+    "    VOW_REQUIRE(VI(n) > 0, \"random_below bound not above zero\");\n" ++
+    "    uint64_t bound = (uint64_t)VI(n);\n" ++
+    "    if (bound == 0) return 0;\n" ++
+    "    // Numbers below the threshold are left out, so that what remains is a whole number\n" ++
+    "    // of ranges of size bound.\n" ++
+    "    uint64_t threshold = (0 - bound) % bound;\n" ++
+    "    for (;;) {\n" ++
+    "        uint64_t r = vow_random_u64();\n" ++
+    "        if (r >= threshold) return (V)(r % bound);\n" ++
+    "    }\n" ++
+    "}\n" ++
+    "\n" ++
+    "#define vrandom_below(n) vrandom_below_at((n), __FILE__, __LINE__)\n" ++
+    "\n" ++
+    "static V vrandom_bytes_at(V n, VOW_AT) {\n" ++
+    "    VOW_REQUIRE(VI(n) >= 0, \"random_bytes length negative\");\n" ++
+    "    int64_t len = VI(n) > 0 ? VI(n) : 0;\n" ++
+    "    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)len + 1);\n" ++
+    "    VS(s)->len = len;\n" ++
+    "    vow_random_fill((unsigned char *)VS(s)->data, (size_t)len);\n" ++
+    "    VS(s)->data[len] = 0;\n" ++
+    "    return s;\n" ++
+    "}\n" ++
+    "\n" ++
+    "#define vrandom_bytes(n) vrandom_bytes_at((n), __FILE__, __LINE__)\n" ++
     "\n" ++
     "static V vargs(void) {\n" ++
     "    V l = vlist_empty(1);\n" ++
@@ -1600,16 +1792,16 @@ fn runtime_header() -> String do
     "    V s = vstr_new(vow_in_buf + vow_in_pos, (int64_t)have);\n" ++
     "    vow_in_pos = vow_in_len;\n" ++
     "    return vsome(s, 1);\n" ++
-    "}\n") ++
-    ("\n" ++
+    "}\n" ++
+    "\n" ++
     "// Up to n bytes (fewer at the end of input).\n" ++
     "static V vread_bytes(V n) {\n" ++
     "    fflush(stdout);\n" ++
     "    size_t want = VI(n) > 0 ? (size_t)VI(n) : 0;\n" ++
     "    while (vow_in_len - vow_in_pos < want && vow_in_fill()) {\n" ++
     "    }\n" ++
-    "    size_t got = vow_in_len - vow_in_pos;\n" ++
-    "    if (got > want) got = want;\n" ++
+    "    size_t got = vow_in_len - vow_in_pos;\n") ++
+    ("    if (got > want) got = want;\n" ++
     "    V s = vstr_new(vow_in_buf + vow_in_pos, (int64_t)got);\n" ++
     "    vow_in_pos += got;\n" ++
     "    return s;\n" ++

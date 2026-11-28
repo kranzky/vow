@@ -1,0 +1,13 @@
+// language: 0.9
+// The mathematical functions on floats.
+fn f(x: Float) -> String do
+  return float_to_fixed(x: x, digits: 9)
+end fn f
+
+fn main() uses console do
+  print(f(exp(1.0)) ++ " " ++ f(exp(0.0)) ++ " " ++ f(ln(exp(2.0))) ++ " " ++ f(ln(1.0)) ++ " " ++ float_to_str(ln(0.0)) ++ " " ++ float_to_str(ln(-1.0)) ++ "\n")
+  print(f(sin(0.5)) ++ " " ++ f(cos(0.5)) ++ " " ++ f(tan(0.5)) ++ " " ++ f((sin(0.5) * sin(0.5)) + (cos(0.5) * cos(0.5))) ++ "\n")
+  print(f(asin(0.5)) ++ " " ++ f(acos(0.5)) ++ " " ++ f(atan(1.0) * 4.0) ++ " " ++ float_to_str(asin(2.0)) ++ "\n")
+  print(f(atan2(y: 1.0, x: -1.0)) ++ " " ++ f(atan2(y: -1.0, x: 0.0)) ++ " " ++ f(atan2(y: 0.0, x: 1.0)) ++ "\n")
+  print(f(pow_float(base: 2.0, exp: 0.5)) ++ " " ++ f(pow_float(base: 2.0, exp: 10.0)) ++ " " ++ f(pow_float(base: 9.0, exp: -0.5)) ++ " " ++ float_to_str(pow_float(base: -8.0, exp: 0.5)) ++ " " ++ f(pow_float(base: 0.0, exp: 0.0)) ++ "\n")
+end fn main

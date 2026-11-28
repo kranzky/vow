@@ -1,0 +1,143 @@
+// std/flags.vow: verified command-line option parsing. Import it as a module:
+// `import "std/flags.vow" as flags`.
+//
+//   match flags.parse(argv: args(), valued: ["output", "o"], switches: ["verbose", "v"])
+//   case Ok(value: p) then
+//     let out = value_or(opt: flags.value(p: p, name: "output"), default: "out.txt")
+//     if flags.given(p: p, name: "verbose") then ... end if
+//     for file in p.rest do ... end for
+//   case Err(error: e) then
+//     eprint(e ++ "\n")
+//     exit(2)
+//   end match
+//
+// An option is written `--name` or `-name` (the two mean the same). One that takes a
+// value is followed by it, as the next argument (`--output out.txt`) or after an `=`
+// (`--output=out.txt`). Options and other arguments may come in any order; `--` ends
+// the options, so that everything after it is an argument even if it starts with a
+// dash. A lone `-` is an argument.
+
+struct Parsed
+  // The options given, in order, without their dashes; an option given twice is here
+  // twice.
+  names: List<String>,
+  // The value of each one ("" for a switch).
+  values: List<String> where len(it) == len(names),
+  // The arguments that are not options, in order.
+  rest: List<String>,
+end struct Parsed
+
+// Reads the arguments of a program. `valued` names the options that take a value and
+// `switches` those that do not; an option that is in neither list is an error, as are
+// a valued option at the end without its value and a switch given one with `=`.
+fn parse(argv: List<String>, valued: List<String>, switches: List<String>) -> Result<Parsed, String> do
+  var names: List<String> = []
+  var values: List<String> = []
+  var rest: List<String> = []
+  var i = 0
+  while i < len(argv)
+    invariant i >= 0
+    invariant len(values) == len(names)
+    decreases len(argv) - i
+  do
+    let a = argv[i]
+    set i = i + 1
+    if a == "--" then
+      while i < len(argv) invariant i >= 0 decreases len(argv) - i do
+        set rest = push(list: rest, item: argv[i])
+        set i = i + 1
+      end while
+      break
+    end if
+    if (len(a) < 2) or (a[0] != '-') then
+      set rest = push(list: rest, item: a)
+      continue
+    end if
+    var start = 1
+    if a[1] == '-' then
+      set start = 2
+    end if
+    var stop = start
+    while (stop < len(a)) and (a[stop] != '=') invariant (start <= stop) and (stop <= len(a)) decreases len(a) - stop do
+      set stop = stop + 1
+    end while
+    let name = slice(of: a, from: start, to: stop)
+    if is_listed(names: valued, name: name) then
+      if stop < len(a) then
+        set names = push(list: names, item: name)
+        set values = push(list: values, item: slice(of: a, from: stop + 1, to: len(a)))
+      elif i < len(argv) then
+        set names = push(list: names, item: name)
+        set values = push(list: values, item: argv[i])
+        set i = i + 1
+      else
+        return Result.Err(error: "option " ++ a ++ " needs a value")
+      end if
+    elif is_listed(names: switches, name: name) then
+      if stop < len(a) then
+        return Result.Err(error: "option " ++ slice(of: a, from: 0, to: stop) ++ " takes no value")
+      end if
+      set names = push(list: names, item: name)
+      set values = push(list: values, item: "")
+    else
+      return Result.Err(error: "unknown option " ++ slice(of: a, from: 0, to: stop))
+    end if
+  end while
+  return Result.Ok(value: Parsed(names: names, values: values, rest: rest))
+end fn parse
+
+private fn is_listed(names: List<String>, name: String) -> Bool do
+  for n in names do
+    if n == name then
+      return true
+    end if
+  end for
+  return false
+end fn is_listed
+
+// Whether the option was given.
+fn given(p: Parsed, name: String) -> Bool do
+  return is_listed(names: p.names, name: name)
+end fn given
+
+// The value of the option, the last one if it was given several times; None if it
+// was not given.
+fn value(p: Parsed, name: String) -> Option<String> do
+  var i = len(p.names)
+  while i > 0 invariant (0 <= i) and (i <= len(p.names)) decreases i do
+    set i = i - 1
+    if p.names[i] == name then
+      return Option.Some(value: p.values[i])
+    end if
+  end while
+  return Option.None
+end fn value
+
+// Every value the option was given, in order.
+fn values(p: Parsed, name: String) -> List<String>
+  ensures len(result) <= len(p.names)
+do
+  var out: List<String> = []
+  for i in 0..len(p.names) invariant len(out) <= i do
+    if p.names[i] == name then
+      set out = push(list: out, item: p.values[i])
+    end if
+  end for
+  return out
+end fn values
+
+// The value of the option as a number: `default` if the option was not given, and an
+// error if its value is not an integer.
+fn int_value(p: Parsed, name: String, default: Int) -> Result<Int, String> do
+  match value(p: p, name: name)
+  case Some(value: text) then
+    match str_to_int(text)
+    case Some(value: n) then
+      return Result.Ok(value: n)
+    case None then
+      return Result.Err(error: "option --" ++ name ++ " needs a number, not '" ++ text ++ "'")
+    end match
+  case None then
+    return Result.Ok(value: default)
+  end match
+end fn int_value

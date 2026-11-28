@@ -239,6 +239,30 @@ do
   return out
 end fn repeat
 
+// `s` with the byte `fill` before it as often as it takes to make `width` bytes
+// (`s` itself if it is that long already): pad_start(s: "42", width: 5, fill: ' ') is
+// "   42", which sets a column of numbers flush right.
+fn pad_start(s: String, width: Int, fill: Int where (0 <= it) and (it < 256)) -> String
+  ensures (len(s) >= width) implies (len(result) == len(s))
+  ensures (len(s) <= width) implies (len(result) == width)
+do
+  if len(s) >= width then
+    return s
+  end if
+  return repeat(s: char(fill), n: width - len(s)) ++ s
+end fn pad_start
+
+// The same with the filling after `s`: pad_end(s: "ab", width: 5, fill: '.') is "ab...".
+fn pad_end(s: String, width: Int, fill: Int where (0 <= it) and (it < 256)) -> String
+  ensures (len(s) >= width) implies (len(result) == len(s))
+  ensures (len(s) <= width) implies (len(result) == width)
+do
+  if len(s) >= width then
+    return s
+  end if
+  return s ++ repeat(s: char(fill), n: width - len(s))
+end fn pad_end
+
 // Every occurrence of `old` replaced by `new`, scanning left to right. A replacement
 // of the same length keeps the length, and a text without `old` keeps its bytes.
 fn replace(s: String, old: String where len(it) > 0, new: String) -> String

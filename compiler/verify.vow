@@ -3404,11 +3404,40 @@ fn vbuiltin(v: inout Verifier, e: Expr, name: String, p: List<String>, pe: List<
     let r = fresh(v: inout v, sort: "Val")
     add_def(v: inout v, d: "(assert (= (len " ++ r ++ ") (len " ++ a0 ++ ")))")
     return r
+  case "random_below" then
+    var what = "random_below bound above zero"
+    if len(pe) >= 1 then
+      set what = "random_below bound above zero: " ++ pretty_expr(pe[0]) ++ " > 0"
+    end if
+    obligation(v: inout v, st: st, pos: e.pos, what: what, goal: "(> " ++ a0 ++ " 0)")
+    let r = fresh(v: inout v, sort: "Int")
+    add_fact(st: inout st, f: "(and (<= 0 " ++ r ++ ") (< " ++ r ++ " " ++ a0 ++ "))")
+    return r
+  case "random_bytes" then
+    var what = "random_bytes length not negative"
+    if len(pe) >= 1 then
+      set what = "random_bytes length not negative: " ++ pretty_expr(pe[0]) ++ " >= 0"
+    end if
+    obligation(v: inout v, st: st, pos: e.pos, what: what, goal: "(>= " ++ a0 ++ " 0)")
+    let r = fresh(v: inout v, sort: "Val")
+    add_fact(st: inout st, f: "(= (len " ++ r ++ ") " ++ a0 ++ ")")
+    return r
+  case "clock_ns" then
+    let r = fresh(v: inout v, sort: "Int")
+    add_def(v: inout v, d: "(assert (>= " ++ r ++ " 0))")
+    return r
+  case "file_size" then
+    let r = fresh(v: inout v, sort: "Val")
+    let f = vfield_fn(v: inout v, ename: "Option", vname: "Some", field: "value", t: Ty.TInt)
+    add_def(v: inout v, d: "(assert (=> (= (tag " ++ r ++ ") 1) (>= (" ++ f ++ " " ++ r ++ ") 0)))")
+    return r
   case "panic" then
     return "0"
   case "exit" then
     return "0"
   case "print" then
+    return "0"
+  case "sleep_ms" then
     return "0"
   case "eprint" then
     return "0"

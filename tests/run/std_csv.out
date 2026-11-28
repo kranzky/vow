@@ -1,0 +1,15 @@
+3: [name][age] / [Ada][36] / [Bob][25]
+2: [a][b] / [c][d]
+2: [a "b", c][line
+one][plain] / [][x][]
+0:  | 1: [] | 1: [][] | 3: [a] / [] / [b]
+2: [x][y z][q	r] / [1][2][3]
+error: the quoted field at byte 2 is not closed | error: unexpected text after the quoted field, at byte 3 | 1: [a"b][c] | 3: [a] / [b] / [c]
+name,note
+Ada,"said ""hi"", left"
+Bob,"two
+lines"
+
+x,
+the same records name+Ada+Bob++x
+"a;b";c plain

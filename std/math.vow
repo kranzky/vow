@@ -1,0 +1,137 @@
+// std/math.vow: verified integer arithmetic helpers. Import with
+// `import "std/math.vow" as math` (then `math.min(a: x, b: y)`), or name what you use:
+// `import "std/math.vow" (min, max)`.
+//
+// Every function here is a specification function, so it may be called in a contract
+// or an invariant as well as in code. `Int` arithmetic traps on overflow at runtime, as
+// everywhere; the contracts speak of the mathematical integers.
+
+fn min(a: Int, b: Int) -> Int
+  ensures (result <= a) and (result <= b)
+  ensures (result == a) or (result == b)
+do
+  if a < b then
+    return a
+  end if
+  return b
+end fn min
+
+fn max(a: Int, b: Int) -> Int
+  ensures (result >= a) and (result >= b)
+  ensures (result == a) or (result == b)
+do
+  if a > b then
+    return a
+  end if
+  return b
+end fn max
+
+// The absolute value. (Of the smallest Int it does not fit, and traps.)
+fn abs(n: Int) -> Int
+  ensures result >= 0
+  ensures (result == n) or (result == (-n))
+do
+  if n < 0 then
+    return -n
+  end if
+  return n
+end fn abs
+
+// -1, 0 or 1, as n is below, at or above zero.
+fn sign(n: Int) -> Int
+  ensures (n < 0) implies (result == (-1))
+  ensures (n == 0) implies (result == 0)
+  ensures (n > 0) implies (result == 1)
+do
+  if n < 0 then
+    return -1
+  elif n > 0 then
+    return 1
+  end if
+  return 0
+end fn sign
+
+// x, or the nearer of lo and hi when it is outside them.
+fn clamp(x: Int, lo: Int, hi: Int) -> Int
+  requires lo <= hi
+  ensures (lo <= result) and (result <= hi)
+  ensures ((lo <= x) and (x <= hi)) implies (result == x)
+  ensures (x < lo) implies (result == lo)
+  ensures (x > hi) implies (result == hi)
+do
+  if x < lo then
+    return lo
+  elif x > hi then
+    return hi
+  end if
+  return x
+end fn clamp
+
+// base multiplied by itself exp times (1 when exp is 0), by repeated squaring.
+fn pow(base: Int, exp: Int) -> Int
+  requires exp >= 0
+  ensures (exp == 0) implies (result == 1)
+  ensures (base >= 0) implies (result >= 0)
+  ensures (base >= 1) implies (result >= 1)
+  decreases exp
+do
+  if exp == 0 then
+    return 1
+  end if
+  let half = pow(base: base, exp: exp / 2)
+  if (exp % 2) == 0 then
+    return half * half
+  end if
+  return (half * half) * base
+end fn pow
+
+// The greatest common divisor of a and b, which is 0 only when both are 0.
+fn gcd(a: Int, b: Int) -> Int
+  ensures result >= 0
+  ensures (result == 0) implies ((a == 0) and (b == 0))
+do
+  var x = abs(a)
+  var y = abs(b)
+  while y > 0
+    invariant (x >= 0) and (y >= 0)
+    invariant ((x == 0) and (y == 0)) implies ((a == 0) and (b == 0))
+    decreases y
+  do
+    let r = x % y
+    set x = y
+    set y = r
+  end while
+  return x
+end fn gcd
+
+// The largest r with r * r <= n.
+fn isqrt(n: Int) -> Int
+  requires n >= 0
+  ensures result >= 0
+  ensures (result * result) <= n
+  ensures n < ((result + 1) * (result + 1))
+do
+  // True of every Int. The verifier reasons about the integers of mathematics, which
+  // have no largest one, so it has to be told.
+  check n <= 9223372036854775807
+  // The root is below 3037000500, the first number whose square is not an Int.
+  var lo = 0
+  var hi = 3037000500
+  if n < hi then
+    set hi = n + 1
+  end if
+  while (hi - lo) > 1
+    invariant (0 <= lo) and (lo < hi) and (hi <= 3037000500)
+    invariant (lo * lo) <= n
+    invariant n < (hi * hi)
+    decreases hi - lo
+  do
+    let mid = lo + ((hi - lo) / 2)
+    if (mid * mid) <= n then
+      set lo = mid
+    else
+      set hi = mid
+    end if
+  end while
+  return lo
+end fn isqrt

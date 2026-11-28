@@ -25,6 +25,9 @@ CC ?= cc
 CFLAGS ?= -O2 -std=c11 -w
 RUST_VOWC = bootstrap/target/release/vowc
 export VOW_CACHE ?= $(CURDIR)/build/cache
+# The standard library modules (std/<name>.vow), each embedded in the compiler as
+# compiler/std_<name>.vow (see std_source in compiler/load.vow).
+STD = text json list math path flags time random csv
 
 # A recipe that fails does not leave its target behind, half written and newer than
 # its sources (an empty compiler/runtime_h.vow, when Z3 is missing).
@@ -52,9 +55,9 @@ test: build/vowc $(RUST_VOWC) test-current test-site test-rc differential test-f
 # gives. make bootstrap brings both up to date.
 test-current: build/vowc
 	@echo "== the embedded files and the seed are current"
-	@for f in "runtime/vow_rt.h runtime_header compiler/runtime_h.vow" "std/text.vow std_text compiler/std_text.vow" "std/json.vow std_json compiler/std_json.vow"; do \
-	  set -- $$f; \
-	  build/vowc run tools/embed.vow -- $$1 $$2 | cmp -s - $$3 || { echo "$$3 is not $$1 embedded: run make bootstrap"; exit 1; }; \
+	@build/vowc run tools/embed.vow -- runtime/vow_rt.h runtime_header | cmp -s - compiler/runtime_h.vow || { echo "compiler/runtime_h.vow is not runtime/vow_rt.h embedded: run make bootstrap"; exit 1; }
+	@for m in $(STD); do \
+	  build/vowc run tools/embed.vow -- std/$$m.vow std_$$m | cmp -s - compiler/std_$$m.vow || { echo "compiler/std_$$m.vow is not std/$$m.vow embedded: run make bootstrap"; exit 1; }; \
 	done
 	@build/vowc emit-c compiler/vowc.vow --no-line-directives | cmp -s - seed/vowc.c || { echo "seed/vowc.c is not what compiler/*.vow gives: run make bootstrap"; exit 1; }
 
@@ -71,7 +74,7 @@ test-site: build/vowsite
 	@echo "== vowsite"
 	@VOWSITE=$(CURDIR)/build/vowsite tools/vowsite/tests/run.sh
 
-bootstrap: build/vowc compiler/runtime_h.vow compiler/std_text.vow compiler/std_json.vow
+bootstrap: build/vowc compiler/runtime_h.vow $(STD:%=compiler/std_%.vow)
 	@mkdir -p build
 	@echo "== stage 1: the seed compiler verifies and builds the current source"
 	build/vowc build compiler/vowc.vow -o build/stage1 --no-cache
@@ -86,17 +89,12 @@ bootstrap: build/vowc compiler/runtime_h.vow compiler/std_text.vow compiler/std_
 	rm -f build/vowc && cp build/stage2 build/vowc
 	@echo "fixpoint reached; seed/vowc.c updated"
 
-compiler/runtime_h.vow: runtime/vow_rt.h tools/embed.vow
-	$(MAKE) build/vowc
+# build/vowc is needed to make them but does not make them out of date (hence the |).
+compiler/runtime_h.vow: runtime/vow_rt.h tools/embed.vow | build/vowc
 	build/vowc run tools/embed.vow -- runtime/vow_rt.h runtime_header > $@
 
-compiler/std_text.vow: std/text.vow tools/embed.vow
-	$(MAKE) build/vowc
-	build/vowc run tools/embed.vow -- std/text.vow std_text > $@
-
-compiler/std_json.vow: std/json.vow tools/embed.vow
-	$(MAKE) build/vowc
-	build/vowc run tools/embed.vow -- std/json.vow std_json > $@
+compiler/std_%.vow: std/%.vow tools/embed.vow | build/vowc
+	build/vowc run tools/embed.vow -- $< std_$* > $@
 
 clean:
 	rm -rf build bootstrap/target

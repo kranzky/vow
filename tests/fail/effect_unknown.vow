@@ -1,0 +1,8 @@
+// error: unknown effect 'net' (expected console, fs, proc, time or random)
+// language: 0.9
+fn fetch(url: String) -> String uses net do
+  return url
+end fn fetch
+
+fn main() do
+end fn main

@@ -1,0 +1,12 @@
+// language: 0.9
+// Built without the verifier, random_below checks its bound when it runs.
+// vowflags: --no-verify
+
+fn pick(xs: List<String>) -> String uses random do
+  return xs[random_below(len(xs))]
+end fn pick
+
+fn main() uses console, random do
+  let none: List<String> = []
+  print(pick(none))
+end fn main

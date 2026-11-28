@@ -26,4 +26,8 @@ fn main() uses console do
   end if
   print(replace(s: "{{a}} and {{a}}", old: "{{a}}", new: "x") ++ " " ++ repeat(s: "ab", n: 3) ++ " ")
   print(to_lower("MiXeD 42") ++ " " ++ to_upper("MiXeD 42") ++ "\n")
+  let right = pad_start(s: "42", width: 5, fill: ' ')
+  // The contract: the width asked for, so a column lines up.
+  assert len(right) == 5
+  print("[" ++ right ++ "][" ++ pad_end(s: "ab", width: 5, fill: '.') ++ "][" ++ pad_start(s: "long enough", width: 4, fill: ' ') ++ "][" ++ pad_start(s: "7", width: 3, fill: '0') ++ "][" ++ pad_end(s: "", width: 0, fill: ' ') ++ "]\n")
 end fn main

@@ -177,18 +177,47 @@ fn main() uses console do
 end fn main
 ```
 
-Built-ins: `len push slice join int_to_str str_to_int char insert lookup has keys hash
-panic print eprint read_line read_bytes input_ready read_file write_file make_dir list_dir real_path args
-getenv run run_attached exit
-int_to_float float_to_int float_to_str float_to_fixed str_to_float floor ceil round sqrt abs_float
-is_nan`. Signatures are in the
-spec. `print` adds no newline.
+Built-ins: `len push set_at slice join int_to_str str_to_int char insert lookup has keys
+hash panic value_or is_some is_none`; floats: `int_to_float float_to_int float_to_str
+float_to_fixed str_to_float floor ceil round sqrt abs_float is_nan exp ln sin cos tan
+asin acos atan atan2 pow_float`; and those with an effect:
+
+| Effect | Built-ins |
+|---|---|
+| `console` | `print eprint read_line read_bytes input_ready` |
+| `fs` | `read_file write_file append_file is_file is_dir file_size modified_ms list_dir make_dir remove_file remove_dir rename_path real_path` |
+| `proc` | `args getenv run run_attached exit` |
+| `time` | `now_ms clock_ns sleep_ms local_offset_ms` |
+| `random` | `random_below random_bytes` |
+
+Signatures are in the spec. `print` adds no newline.
 
 ### The standard library
 
-`import "std/text.vow"` works from any file (the module is built into the compiler).
-Every function in it is verified and carries a contract, so use it rather than writing
-your own string helpers:
+Nine verified modules are built into the compiler: `import "std/text.vow"` works from
+any file. Every function carries a contract, so use them rather than writing your own
+helpers. The full reference, with each contract, is STDLIB.md (the "Library" page of
+the site); what follows is what to reach for.
+
+| Module | Import | Contents |
+|---|---|---|
+| `std/text.vow` | merged or by name | `find find_byte find_last_byte contains starts_with ends_with starts_at split lines trim trim_start trim_end replace repeat pad_start pad_end to_lower to_upper compare is_digit is_alpha is_alnum is_space` |
+| `std/list.vow` | merged or by name | `sort sort_by sort_order merge is_sorted binary_search reversed filled range includes index_of count_of min_of max_of sum` |
+| `std/math.vow` | merged or by name | `min max abs sign clamp pow gcd isqrt` (on `Int`; all usable in contracts) |
+| `std/path.vow` | merged or by name | `join_path base_name dir_name extension stem parts normalize is_absolute` |
+| `std/json.vow` | `as json` | `json.parse json.text json.quote json.get json.get_string json.get_int json.string json.int json.float`, `json.Value` |
+| `std/csv.vow` | `as csv` | `csv.parse csv.text csv.row_text csv.field_text`, `csv.Row` |
+| `std/flags.vow` | `as flags` | `flags.parse flags.given flags.value flags.values flags.int_value`, `flags.Parsed` |
+| `std/time.vow` | `as time` | `time.from_ms time.to_ms time.format time.parse time.weekday time.days_in_month time.is_date`, `time.DateTime` |
+| `std/random.vow` | `as random` | `random.seeded random.below random.float random.shuffled` |
+
+Import what you use, as in `import "std/text.vow" (split, trim)`, or the whole module
+with `import "std/text.vow" as text` (then `text.split(...)`). A plain
+`import "std/text.vow"` merges every name, so then don't define your own `trim`. The
+first four modules share no name and can all be merged; import the other five `as` a
+module, since their names (`parse`, `text`, `value`) are too general to merge.
+
+The contracts you will lean on most, from `std/text.vow`:
 
 | Function | What its contract tells you |
 |---|---|
@@ -202,18 +231,36 @@ your own string helpers:
 | `trim(s)`, `trim_start(s)`, `trim_end(s)` | no longer than `s`; no surrounding space |
 | `replace(s: s, old: o, new: n)` | the same length when `o` and `n` have the same length; the same bytes when `o` does not occur |
 | `repeat(s: s, n: k)` | length `k * len(s)` for `k >= 0`; empty for `k <= 0` |
+| `pad_start(s: s, width: w, fill: ' ')`, `pad_end(s: s, width: w, fill: ' ')` | `s` with the byte `fill` before (after) it to make `w` bytes: length `w`, or `len(s)` if that is more |
 | `to_lower(s)`, `to_upper(s)` | same length; no upper (lower) case letters |
 | `compare(a: x, b: y) -> Int` | byte-wise order: -1, 0 or 1 (the same order as `<` on strings); 0 for equal strings, and 0 means the same length and bytes |
 
 The verifier cannot conclude that two strings are equal from their bytes, so a contract
 about "the same text" is stated as the same length and the same byte at each index.
 
-Import what you use, as in `import "std/text.vow" (split, trim)`, or the whole module
-with `import "std/text.vow" as text` (then `text.split(...)`). A plain
-`import "std/text.vow"` merges every name, so then don't define your own `trim`.
+And from the others:
 
-`import "std/json.vow" as json` parses and prints JSON (import it as a module: its
-names, such as `parse` and `get`, are too general to merge). A value is a `json.Value`:
+- `sort(xs)` (for `Int` and `String` elements) gives the same length and
+  `is_sorted(result)`, which is transparent: `forall i in 0..len(xs): forall j in
+  i..len(xs): xs[i] <= xs[j]`. There are no function values, so records are sorted by
+  a list of keys, one for each: `sort_by(xs: people, keys: ages)` needs
+  `len(ages) == len(people)` (build `ages` in a `for i in 0..len(people) invariant
+  len(ages) == i` loop) and is stable.
+- `index_of`, `binary_search` and `find` return `-1` or an index proved in bounds.
+- `min`, `max`, `abs` and `clamp` are specification functions: write
+  `ensures result == max(a: x, b: 0)`.
+- `csv.parse(s: text, sep: ',')` gives `Result<List<csv.Row>, String>`, and a
+  `csv.Row` has at least one field, so `row[0]` needs no check.
+- `time.from_ms(now_ms())` is a `time.DateTime` whose fields are refined (`month` is 1
+  to 12), so `names[t.month - 1]` is in bounds for a list of twelve.
+- `random.below(r: inout rng, n: len(xs))` and the built-in `random_below(len(xs))`
+  are proved to be indexes of a non-empty `xs`. Use `std/random.vow` (a seed, pure,
+  repeatable) for simulations and tests, and the built-ins (`uses random`) for numbers
+  that must not be predictable.
+- A command-line program reads its options with `flags.parse(argv: args(), valued:
+  ["output"], switches: ["verbose"])`: see STDLIB.md for the pattern.
+
+`import "std/json.vow" as json` parses and prints JSON. A value is a `json.Value`:
 `Null`, `Bool(value)`, `Int(value)`, `Float(value)` (a number that is not an Int),
 `String(value)`, `Array(items)` or `Object(keys, values)`; build one as
 `json.Value.Int(value: 3)`. `json.parse(s) -> Result<json.Value, String>` (the error
@@ -784,10 +831,14 @@ self-hosted parser records the first error and jumps its cursor to end of file, 
 every loop stops naturally.
 
 **Effects.** Declare the smallest set you need: `uses console` for
-`print`/`eprint`, `uses fs` for files and directories (`read_file`, `write_file`,
-`make_dir`, `list_dir`, `real_path`), `uses proc` for `args`, `getenv`, `run`, `run_attached` and
-`exit`. A pure function needs no `uses` clause, and that is checkable by anyone reading
-its signature.
+`print`/`eprint` and reading input, `uses fs` for files and directories (`read_file`,
+`write_file`, `list_dir`, `is_file`, ...), `uses proc` for `args`, `getenv`, `run`,
+`run_attached` and `exit`, `uses time` for the clock (`now_ms`, `clock_ns`,
+`sleep_ms`) and `uses random` for `random_below` and `random_bytes`. A pure function
+needs no `uses` clause, and that is checkable by anyone reading its signature. Keep
+the clock and the dice at the edge: read `now_ms()` or make a seed in `main`, and pass
+the number to pure functions (`time.from_ms`, `random.seeded`), which can then be
+tested and reasoned about.
 
 **A command-line tool without `proc`.** Keep every function pure except `main`, and
 end on errors with `panic`, which needs no effect. `exit` and `args` need `proc`, so
@@ -833,9 +884,12 @@ fn main() uses fs, console do
 - `examples/config.vow`: text processing with `std/text.vow`
 - `examples/calc.vow`: recursive descent proved to terminate
 - `examples/mkindex.vow`: a command-line tool with only `fs` and `console`
+- `examples/report.vow`: a command-line tool on the standard library: options, a CSV
+  file, dates, and records sorted by a key
 - `tools/vowsite/`: a 545-line static site generator, written by another model from
   this guide alone (see its `REPORT.md`)
-- `std/text.vow`: the verified standard text library
+- `std/text.vow`, `std/list.vow`, `std/time.vow`: verified standard library modules
+  (the sort, and the calendar's round trip, are proofs worth reading)
 - `examples/cursor.vow`: refined struct fields with `inout`
 - `examples/wordfreq.vow`: string scanning, maps and options
 - `examples/shapes.vow`: enums, refinement aliases, exhaustive `match`

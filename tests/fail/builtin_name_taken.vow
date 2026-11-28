@@ -1,0 +1,8 @@
+// error: 'exp' is a built-in function
+// language: 0.9
+fn exp(base: Int, power: Int) -> Int do
+  return base * power
+end fn exp
+
+fn main() do
+end fn main

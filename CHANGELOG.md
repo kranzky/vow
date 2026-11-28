@@ -40,6 +40,43 @@
 - `begin_proof`, `prove_step` and `proof_result` in `compiler/pipeline.vow`:
   verification in steps, for a tool that has other work to do
   between them. `vowc` makes one step of everything, as before.
+- Seven more standard modules, verified like the rest and built into the compiler
+  (`docs/STDLIB.md` describes all nine):
+  - `std/list.vow`: `sort` (a merge sort, proved to return a sorted list of the same
+    length), `sort_by` and `sort_order` (stable sorts by a list of keys, which is how
+    records are sorted in a language without function values), `merge`,
+    `binary_search`, `is_sorted`, `reversed`, `filled`, `range`, `includes`,
+    `index_of`, `count_of`, `min_of`, `max_of`, `sum`;
+  - `std/math.vow`: `min`, `max`, `abs`, `sign`, `clamp`, `pow`, `gcd`, `isqrt`, all
+    of them usable in contracts;
+  - `std/path.vow`: `join_path`, `base_name`, `dir_name`, `extension`, `stem`,
+    `parts`, `normalize`, `is_absolute`;
+  - `std/flags.vow`: command-line options (`--name value`, `--name=value`, switches,
+    `--`), with errors for an unknown option or a missing value;
+  - `std/time.vow`: dates and times on the calendar from an instant in milliseconds.
+    That `to_ms(from_ms(t)) == t` for every instant is proved; `format` and `parse`
+    write and read ISO 8601;
+  - `std/random.vow`: a generator that starts from a seed and gives the same numbers
+    on every machine (`below`, `float`, `shuffled`);
+  - `std/csv.vow`: reading and writing RFC 4180 records; a record is a
+    `List<String> where len(it) > 0`, so `row[0]` needs no check.
+- `std/text.vow`: `pad_start` and `pad_end`, which fill a string out to a width (a
+  column of numbers flush right, a number with leading zeros).
+- Two new effects, `time` and `random`, with their built-ins: `now_ms()`,
+  `clock_ns()`, `sleep_ms(ms)` and `local_offset_ms(at)`; `random_below(n)` (the
+  verifier knows `0 <= result < n`) and `random_bytes(n)`, both from the operating
+  system's generator. Reading the clock or drawing a number is now something a
+  signature has to admit to.
+- More of the file system (`uses fs`): `append_file`, `is_file`, `is_dir`,
+  `file_size`, `modified_ms`, `remove_file`, `remove_dir`, `rename_path`. A path with a
+  zero byte in it now names no file, for these and for the older built-ins
+  (`read_file("a\0b")` read the file `a`).
+- Mathematical functions on floats: `exp`, `ln`, `sin`, `cos`, `tan`, `asin`, `acos`,
+  `atan`, `atan2(y: y, x: x)` and `pow_float(base: b, exp: e)`. A program may no longer
+  declare a function with one of these names, or with the name of another new
+  built-in.
+- `make bootstrap` with `-j` could run the seed compiler while another job was still
+  writing it.
 
 ## v0.9.11
 

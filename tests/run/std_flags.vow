@@ -1,0 +1,49 @@
+// language: 0.9
+// The standard command-line option library.
+import "std/flags.vow" as flags
+
+fn show(argv: List<String>) -> String do
+  match flags.parse(argv: argv, valued: ["output", "o", "n"], switches: ["verbose", "v"])
+  case Ok(value: p) then
+    var out: List<String> = []
+    for i in 0..len(p.names) do
+      set out = push(list: out, item: p.names[i] ++ "=" ++ p.values[i])
+    end for
+    return "{" ++ join(parts: out, sep: ", ") ++ "} [" ++ join(parts: p.rest, sep: ", ") ++ "]"
+  case Err(error: e) then
+    return "error: " ++ e
+  end match
+end fn show
+
+fn main() uses console do
+  print(show(["--output", "a.txt", "in.txt", "-v", "more"]) ++ "\n")
+  print(show(["-o=a.txt", "--n=3", "--verbose", "-", "--", "-v", "--x"]) ++ "\n")
+  print(show([]) ++ "\n")
+  print(show(["--output"]) ++ "\n")
+  print(show(["--verbose=yes"]) ++ "\n")
+  print(show(["x", "--colour", "y"]) ++ "\n")
+  print(show(["--output=", "-n", "-5", "-n", "7"]) ++ "\n")
+  match flags.parse(argv: ["-n", "3", "-n", "x", "a", "--verbose"], valued: ["n", "output"], switches: ["verbose"])
+  case Ok(value: p) then
+    // The field refinement of Parsed: a name's value is at the same index.
+    assert len(p.values) == len(p.names)
+    print(value_or(opt: flags.value(p: p, name: "n"), default: "?") ++ " " ++ value_or(opt: flags.value(p: p, name: "output"), default: "none") ++ " " ++ join(parts: flags.values(p: p, name: "n"), sep: "+") ++ " ")
+    if flags.given(p: p, name: "verbose") and not flags.given(p: p, name: "output") then
+      print("verbose ")
+    end if
+    match flags.int_value(p: p, name: "n", default: 1)
+    case Ok(value: n) then
+      print(int_to_str(n) ++ "\n")
+    case Err(error: e) then
+      print(e ++ "\n")
+    end match
+    match flags.int_value(p: p, name: "output", default: 80)
+    case Ok(value: n) then
+      print(int_to_str(n) ++ "\n")
+    case Err(error: e) then
+      print(e ++ "\n")
+    end match
+  case Err(error: e) then
+    print(e ++ "\n")
+  end match
+end fn main

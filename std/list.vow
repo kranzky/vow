@@ -1,0 +1,293 @@
+// std/list.vow: verified list utilities. Import with `import "std/list.vow"` (merging
+// every name), `import "std/list.vow" (sort, reversed)` or `import "std/list.vow" as list`.
+//
+// The functions are generic. One that compares elements asks for the bound it needs:
+// `Eq` (no Float inside) to test equality, `Ord` (Int, String) to order. A refinement
+// of the element type passes through them: `sort` of a `List<Nat>` is a `List<Nat>`.
+
+// ---- building ----
+
+// The elements of `xs`, last first.
+fn reversed<T>(xs: List<T>) -> List<T>
+  ensures len(result) == len(xs)
+do
+  var out: List<T> = []
+  var i = len(xs)
+  while i > 0
+    invariant (0 <= i) and (i <= len(xs))
+    invariant len(out) == (len(xs) - i)
+    decreases i
+  do
+    set i = i - 1
+    set out = push(list: out, item: xs[i])
+  end while
+  return out
+end fn reversed
+
+// A list of `count` elements, each of them `item` (empty when count is not positive).
+fn filled<T>(item: T, count: Int) -> List<T>
+  ensures (count <= 0) implies (len(result) == 0)
+  ensures (count >= 0) implies (len(result) == count)
+do
+  var out: List<T> = []
+  for i in 0..count invariant len(out) == i do
+    set out = push(list: out, item: item)
+  end for
+  return out
+end fn filled
+
+// from, from + 1, ..., to - 1 (empty when to is not above from).
+fn range(from: Int, to: Int) -> List<Int>
+  ensures (to <= from) implies (len(result) == 0)
+  ensures (to >= from) implies (len(result) == (to - from))
+  ensures forall i in 0..len(result): result[i] == (from + i)
+do
+  var out: List<Int> = []
+  for i in from..to
+    invariant len(out) == (i - from)
+    invariant forall k in 0..len(out): out[k] == (from + k)
+  do
+    set out = push(list: out, item: i)
+  end for
+  return out
+end fn range
+
+// ---- searching ----
+
+// Whether `x` is an element of `xs`. An expression function: the verifier sees through
+// it, so `if includes(xs: xs, x: x)` tells it that some element equals x.
+fn includes<T: Eq>(xs: List<T>, x: T) -> Bool do
+  return exists i in 0..len(xs): xs[i] == x
+end fn includes
+
+// The first index holding `x`, or -1.
+fn index_of<T: Eq>(xs: List<T>, x: T) -> Int
+  ensures (-1 <= result) and (result < len(xs))
+  ensures (result >= 0) implies (xs[result] == x)
+  ensures (result >= 0) implies (forall i in 0..result: xs[i] != x)
+  ensures (result == -1) implies (forall i in 0..len(xs): xs[i] != x)
+do
+  for i in 0..len(xs) invariant forall j in 0..i: xs[j] != x do
+    if xs[i] == x then
+      return i
+    end if
+  end for
+  return -1
+end fn index_of
+
+// How many elements equal `x`.
+fn count_of<T: Eq>(xs: List<T>, x: T) -> Int
+  ensures (0 <= result) and (result <= len(xs))
+  ensures (result == 0) implies (forall i in 0..len(xs): xs[i] != x)
+do
+  var n = 0
+  for i in 0..len(xs)
+    invariant (0 <= n) and (n <= i)
+    invariant (n == 0) implies (forall j in 0..i: xs[j] != x)
+  do
+    if xs[i] == x then
+      set n = n + 1
+    end if
+  end for
+  return n
+end fn count_of
+
+// The smallest element: an element of the list that none is below.
+fn min_of<T: Ord>(xs: List<T>) -> T
+  requires len(xs) > 0
+  ensures forall i in 0..len(xs): result <= xs[i]
+  ensures exists i in 0..len(xs): xs[i] == result
+do
+  var at = 0
+  for i in 1..len(xs)
+    invariant (0 <= at) and (at < len(xs))
+    invariant forall j in 0..i: xs[at] <= xs[j]
+  do
+    if xs[i] < xs[at] then
+      set at = i
+    end if
+  end for
+  return xs[at]
+end fn min_of
+
+// The largest element: an element of the list that none is above.
+fn max_of<T: Ord>(xs: List<T>) -> T
+  requires len(xs) > 0
+  ensures forall i in 0..len(xs): result >= xs[i]
+  ensures exists i in 0..len(xs): xs[i] == result
+do
+  var at = 0
+  for i in 1..len(xs)
+    invariant (0 <= at) and (at < len(xs))
+    invariant forall j in 0..i: xs[at] >= xs[j]
+  do
+    if xs[i] > xs[at] then
+      set at = i
+    end if
+  end for
+  return xs[at]
+end fn max_of
+
+// The sum of the elements (0 for an empty list).
+fn sum(xs: List<Int>) -> Int do
+  var total = 0
+  for x in xs do
+    set total = total + x
+  end for
+  return total
+end fn sum
+
+// ---- order ----
+
+// Whether no element is above a later one. An expression function, for contracts:
+// `requires is_sorted(xs)`.
+fn is_sorted<T: Ord>(xs: List<T>) -> Bool do
+  return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+end fn is_sorted
+
+// The elements of `xs` in ascending order (a merge sort: n log n comparisons).
+fn sort<T: Ord>(xs: List<T>) -> List<T>
+  ensures len(result) == len(xs)
+  ensures is_sorted(result)
+  decreases len(xs)
+do
+  if len(xs) < 2 then
+    return xs
+  end if
+  let mid = len(xs) / 2
+  let a = sort(slice(of: xs, from: 0, to: mid))
+  let b = sort(slice(of: xs, from: mid, to: len(xs)))
+  return merge(a: a, b: b)
+end fn sort
+
+// Two sorted lists as one.
+fn merge<T: Ord>(a: List<T>, b: List<T>) -> List<T>
+  requires is_sorted(a)
+  requires is_sorted(b)
+  ensures len(result) == (len(a) + len(b))
+  ensures is_sorted(result)
+do
+  var out: List<T> = []
+  var i = 0
+  var j = 0
+  while (i < len(a)) or (j < len(b))
+    invariant (0 <= i) and (i <= len(a)) and (0 <= j) and (j <= len(b))
+    invariant len(out) == (i + j)
+    invariant is_sorted(out)
+    invariant forall k in 0..len(out): forall p in i..len(a): out[k] <= a[p]
+    invariant forall k in 0..len(out): forall q in j..len(b): out[k] <= b[q]
+    decreases (len(a) - i) + (len(b) - j)
+  do
+    if (j >= len(b)) or ((i < len(a)) and (a[i] <= b[j])) then
+      set out = push(list: out, item: a[i])
+      set i = i + 1
+    else
+      set out = push(list: out, item: b[j])
+      set j = j + 1
+    end if
+  end while
+  return out
+end fn merge
+
+// Whether `order` holds indexes of `keys`, with the keys they name in ascending order.
+fn is_order_of<K: Ord>(order: List<Int>, keys: List<K>) -> Bool do
+  return (forall i in 0..len(order): (0 <= order[i]) and (order[i] < len(keys))) and (forall i in 0..len(order): forall j in i..len(order): keys[order[i]] <= keys[order[j]])
+end fn is_order_of
+
+// The indexes of `keys`, each once, in the order that sorts the keys: the index of the
+// smallest key first. Equal keys keep the order they have in `keys` (the sort is stable).
+fn sort_order<K: Ord>(keys: List<K>) -> List<Int>
+  ensures len(result) == len(keys)
+  ensures is_order_of(order: result, keys: keys)
+do
+  return order_between(keys: keys, lo: 0, hi: len(keys))
+end fn sort_order
+
+private fn order_between<K: Ord>(keys: List<K>, lo: Int, hi: Int) -> List<Int>
+  requires (0 <= lo) and (lo <= hi) and (hi <= len(keys))
+  ensures len(result) == (hi - lo)
+  ensures is_order_of(order: result, keys: keys)
+  decreases hi - lo
+do
+  if lo == hi then
+    return []
+  end if
+  if (hi - lo) == 1 then
+    return [lo]
+  end if
+  let mid = lo + ((hi - lo) / 2)
+  let a = order_between(keys: keys, lo: lo, hi: mid)
+  let b = order_between(keys: keys, lo: mid, hi: hi)
+  return merge_orders(keys: keys, a: a, b: b)
+end fn order_between
+
+private fn merge_orders<K: Ord>(keys: List<K>, a: List<Int>, b: List<Int>) -> List<Int>
+  requires is_order_of(order: a, keys: keys)
+  requires is_order_of(order: b, keys: keys)
+  ensures len(result) == (len(a) + len(b))
+  ensures is_order_of(order: result, keys: keys)
+do
+  var out: List<Int> = []
+  var i = 0
+  var j = 0
+  while (i < len(a)) or (j < len(b))
+    invariant (0 <= i) and (i <= len(a)) and (0 <= j) and (j <= len(b))
+    invariant len(out) == (i + j)
+    invariant is_order_of(order: out, keys: keys)
+    invariant forall k in 0..len(out): forall p in i..len(a): keys[out[k]] <= keys[a[p]]
+    invariant forall k in 0..len(out): forall q in j..len(b): keys[out[k]] <= keys[b[q]]
+    decreases (len(a) - i) + (len(b) - j)
+  do
+    // On a tie the index from a goes first: a holds the earlier indexes.
+    if (j >= len(b)) or ((i < len(a)) and (keys[a[i]] <= keys[b[j]])) then
+      set out = push(list: out, item: a[i])
+      set i = i + 1
+    else
+      set out = push(list: out, item: b[j])
+      set j = j + 1
+    end if
+  end while
+  return out
+end fn merge_orders
+
+// `xs` in ascending order of the key each element has in `keys` (keys[i] is the key
+// of xs[i]); elements with equal keys stay in the order they had. To sort records by
+// a field, collect the field into a list and pass it as the keys.
+fn sort_by<T, K: Ord>(xs: List<T>, keys: List<K>) -> List<T>
+  requires len(keys) == len(xs)
+  ensures len(result) == len(xs)
+do
+  let order = sort_order(keys)
+  var out: List<T> = []
+  for i in 0..len(order) invariant len(out) == i do
+    set out = push(list: out, item: xs[order[i]])
+  end for
+  return out
+end fn sort_by
+
+// An index of the sorted list `xs` holding `x`, or -1 when there is none.
+fn binary_search<T: Ord>(xs: List<T>, x: T) -> Int
+  requires is_sorted(xs)
+  ensures (-1 <= result) and (result < len(xs))
+  ensures (result >= 0) implies (xs[result] == x)
+  ensures (result == -1) implies (forall i in 0..len(xs): xs[i] != x)
+do
+  var lo = 0
+  var hi = len(xs)
+  while lo < hi
+    invariant (0 <= lo) and (lo <= hi) and (hi <= len(xs))
+    invariant forall i in 0..lo: xs[i] < x
+    invariant forall i in hi..len(xs): xs[i] > x
+    decreases hi - lo
+  do
+    let mid = lo + ((hi - lo) / 2)
+    if xs[mid] < x then
+      set lo = mid + 1
+    elif xs[mid] > x then
+      set hi = mid
+    else
+      return mid
+    end if
+  end while
+  return -1
+end fn binary_search

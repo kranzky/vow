@@ -16,8 +16,9 @@ SMT solver, and nothing depends on counting or on context far away.
    and loop `invariant`s are discharged by Z3 at compile time. Index bounds, division by
    zero and refinement subtyping are proof obligations. `check` is the one explicit
    runtime-checked escape hatch.
-5. **Effects are part of the signature.** A function is pure unless it declares
-   `uses console`, `uses fs` or `uses proc`. Callers must declare a superset.
+5. **Effects are part of the signature.** A function is pure unless it declares an
+   effect: `uses console`, `fs`, `proc`, `time` or `random`. Callers must declare a
+   superset.
 6. **Content-addressed verification.** Each function's verification result is cached
    under a hash of the queries its proof sends to Z3.
 
@@ -64,7 +65,7 @@ is reached: two paths to one file (through a symbolic link, or one absolute and 
 relative) are the same file. An import names a file as it is named on disk: one that
 differs in case is an error, also where file names ignore case. Paths
 beginning with `std/` name standard library modules built into the compiler, such as
-`std/text.vow`. There are three forms of import:
+`std/text.vow` (they are described in STDLIB.md). There are three forms of import:
 
 - `import "util.vow"` merges util.vow into the importing file's namespace. The main
   file and every file reached from it by merging imports share one global namespace,
@@ -245,7 +246,7 @@ generic type that contains itself (`Tree<Nat>`, for an `enum Tree<T>` whose node
 
 ```
 fn name(p1: T1, p2: T2) -> R
-  uses console, fs, proc       // optional effect list
+  uses console, fs             // optional effect list
   requires <bool expr>         // zero or more
   ensures <bool expr>          // zero or more; may mention `result`
   decreases <expr>, ...        // optional termination measure for recursion
@@ -518,6 +519,9 @@ SMT-LIB. The divisor must be provably non-zero.
 | `float_to_str(x) -> String` | the shortest text that reads back as `x`, as Python prints it (`0.1`, `300.0`, `1e+16`, `nan`, `inf`) |
 | `str_to_float(s) -> Option<Float>` | the whole string must be a number |
 | `floor(x)`, `ceil(x)`, `round(x)`, `sqrt(x)`, `abs_float(x)` | `Float -> Float`; `round` rounds halves away from zero |
+| `exp(x)`, `ln(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)` | `Float -> Float`, as the C library computes them (angles in radians; `ln` is the natural logarithm); outside a function's domain the result is a NaN |
+| `atan2(y: y, x: x) -> Float` | the angle of the point (x, y), from -pi to pi |
+| `pow_float(base: b, exp: e) -> Float` | `b` to the power `e` (for `Int`s, `pow` in `std/math.vow`) |
 | `is_nan(x) -> Bool` | |
 | `read_line() -> Option<String>` | `uses console`; the next line of standard input without its `\n`, or `None` at the end |
 | `read_bytes(n) -> String` | `uses console`; up to `n` bytes of standard input (fewer at the end) |
@@ -527,11 +531,24 @@ SMT-LIB. The divisor must be provably non-zero.
 | `make_dir(path) -> Bool` | `uses fs`; creates missing parents; true if the directory exists afterwards |
 | `list_dir(path) -> Option<List<String>>` | `uses fs`; sorted names, without `.` and `..` |
 | `real_path(path) -> Option<String>` | `uses fs`; the absolute path of a file or directory that exists, with symbolic links followed and `.` and `..` gone (where file names ignore case, spelled as on disk); `None` if there is none. Two paths name the same file exactly when their real paths are equal |
+| `append_file(path: p, contents: c) -> Bool` | `uses fs`; adds to the end of the file, creating it if there is none |
+| `is_file(path) -> Bool`, `is_dir(path) -> Bool` | `uses fs`; whether the path names a file (a directory), through symbolic links |
+| `file_size(path) -> Option<Int>` | `uses fs`; the size of a file in bytes (never negative); `None` if the path does not name a file |
+| `modified_ms(path) -> Option<Int>` | `uses fs`; when the file or directory was last changed, in milliseconds since 1970-01-01 UTC, as `now_ms()` counts them |
+| `remove_file(path) -> Bool` | `uses fs`; removes a file (or a symbolic link, not what it points to); false for a directory, or if nothing was removed |
+| `remove_dir(path) -> Bool` | `uses fs`; removes a directory that has nothing in it |
+| `rename_path(from: a, to: b) -> Bool` | `uses fs`; renames or moves a file or directory, replacing a file already at `b` |
 | `args() -> List<String>` | `uses proc`; excludes the program name |
 | `getenv(name) -> Option<String>` | `uses proc` |
 | `run(argv: List<String>, input: String) -> Output` | `uses proc`; runs the program `argv[0]` (found on `PATH`) with `input` as its standard input, and waits for it; `out` is what it wrote to standard output, `code` its exit status, 127 if the program was not found, and -1 if it could not be started or was ended by a signal |
 | `run_attached(argv: List<String>) -> Int` | `uses proc`; runs the program `argv[0]` with this program's own standard input, output and error (an editor, a pager, a build whose output should be seen as it comes), waits for it, and gives its exit status, with 127 and -1 as for `run`. While it waits, this program ignores the interrupt and quit signals, so Ctrl-C ends the command and not the program that is waiting to clean up after it |
 | `exit(code)` | `uses proc`; never returns |
+| `now_ms() -> Int` | `uses time`; the time now, in milliseconds since 1970-01-01 00:00:00 UTC (`std/time.vow` turns it into a date) |
+| `clock_ns() -> Int where it >= 0` | `uses time`; nanoseconds on a clock that only goes forward and is never set, counted from the first call: for measuring how long something takes |
+| `sleep_ms(ms)` | `uses time`; waits that many milliseconds (not at all if `ms` is below 1), after writing out what was printed |
+| `local_offset_ms(at) -> Int` | `uses time`; what the clocks of the local time zone show at the instant `at` (as `now_ms()` counts) less what UTC's show, in milliseconds: 28800000 where it is eight hours later than UTC |
+| `random_below(n) -> Int` | `uses random`; requires `n > 0`; a number from 0 to `n - 1`, each as likely as the others and none predictable (from the operating system's generator). The verifier knows `0 <= result < n` |
+| `random_bytes(n) -> String` | `uses random`; requires `n >= 0`; `n` bytes from the same generator, for a key or a token; `len(result) == n` |
 | `value_or(opt: o, default: d) -> T` | the `Some` value, or `d` |
 | `is_some(o) -> Bool`, `is_none(o) -> Bool` | |
 
@@ -675,8 +692,23 @@ length.
 
 ## Effects
 
-`console`, `fs` and `proc`. Built-ins carry the effects listed above. A call is allowed
-only if the caller declares every effect the callee uses. `main` may declare any.
+There are five effects, and a built-in function has at most one of them:
+
+| Effect | What a function that declares it may do |
+|---|---|
+| `console` | read standard input, write standard output and standard error |
+| `fs` | read and change files and directories |
+| `proc` | read the program's arguments and environment, run other programs, end the program |
+| `time` | read the clock, and wait |
+| `random` | take random numbers from the operating system |
+
+Built-ins carry the effects listed above. A call is allowed only if the caller declares
+every effect the callee uses. `main` may declare any. A function without `uses` is pure:
+given the same arguments it returns the same result, which is why `time` and `random`
+are effects though they change nothing.
+
+A path with a zero byte in it names no file: the `fs` built-ins fail on it (the
+operating system would take the part before that byte for the whole path).
 
 ## Content addressing
 
@@ -780,8 +812,9 @@ The generated C carries `#line` directives, so C compiler messages and debuggers
 to `.vow` lines (`--no-line-directives` leaves them out). A runtime failure prints
 `vow: panic at <file>:<line>: <message>` to stderr and exits with status 101: integer
 overflow, `panic(msg)`, a failed `check`, and, in programs built with `--no-verify`,
-out-of-bounds indexes, slices and `set_at`, division by zero and `char` codes out of
-range (verified programs cannot fail these, so the checks are compiled out). A program
+out-of-bounds indexes, slices and `set_at`, division by zero, `char` codes out of
+range, a `random_below` bound that is not above zero and a negative `random_bytes`
+length (verified programs cannot fail these, so the checks are compiled out). A program
 that cannot write its standard output (it is closed, or the disk is full) fails the
 same way, when `print` finds out or when the program ends: `vow: panic: cannot write to
 standard output`. Running out of stack or memory is a failure of the same kind:

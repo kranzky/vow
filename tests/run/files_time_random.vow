@@ -1,0 +1,68 @@
+// language: 0.9
+// The built-ins of the fs effect that came after make_dir, and those of the time and
+// random effects.
+fn show(b: Bool) -> String do
+  if b then
+    return "yes "
+  end if
+  return "no "
+end fn show
+
+fn hex(s: String) -> String do
+  var out = ""
+  for i in 0..len(s) do
+    set out = out ++ slice(of: "0123456789abcdef", from: s[i] / 16, to: (s[i] / 16) + 1) ++ slice(of: "0123456789abcdef", from: s[i] % 16, to: (s[i] % 16) + 1)
+  end for
+  return out
+end fn hex
+
+fn files(dir: String) -> String uses fs, time do
+  let f = dir ++ "/a.txt"
+  var out = show(is_dir(dir)) ++ show(is_file(dir)) ++ show(is_file(f)) ++ show(is_none(file_size(f))) ++ "\n"
+  set out = out ++ show(append_file(path: f, contents: "one\n")) ++ show(append_file(path: f, contents: "two\n")) ++ value_or(opt: read_file(f), default: "?")
+  set out = out ++ int_to_str(value_or(opt: file_size(f), default: -1)) ++ " " ++ show(is_file(f)) ++ show(is_dir(f)) ++ show(is_none(file_size(dir))) ++ "\n"
+  let now = now_ms()
+  match modified_ms(f)
+  case Some(value: m) then
+    set out = out ++ show(((now - m) < 60000) and ((m - now) < 60000))
+  case None then
+    set out = out ++ "no time "
+  end match
+  set out = out ++ show(is_some(modified_ms(dir))) ++ show(is_none(modified_ms(dir ++ "/none"))) ++ "\n"
+  let g = dir ++ "/b.txt"
+  set out = out ++ show(rename_path(from: f, to: g)) ++ show(is_file(f)) ++ show(is_file(g)) ++ show(rename_path(from: f, to: g)) ++ "\n"
+  // A file is not removed as a directory, nor a directory as a file, nor either twice.
+  set out = out ++ show(remove_dir(g)) ++ show(remove_file(dir)) ++ show(remove_file(g)) ++ show(remove_file(g)) ++ show(remove_dir(dir ++ "/none")) ++ "\n"
+  // A zero byte ends a path for the system, so no path with one names a file.
+  set out = out ++ show(write_file(path: g, contents: "x")) ++ show(is_file(g ++ "\0x")) ++ show(is_none(read_file(g ++ "\0x"))) ++ show(append_file(path: g ++ "\0x", contents: "y")) ++ show(remove_file(g)) ++ "\n"
+  return out ++ show(remove_dir(dir)) ++ show(is_dir(dir)) ++ "\n"
+end fn files
+
+fn main() uses console, fs, time, random do
+  let dir = "/tmp/vow-test-" ++ hex(random_bytes(8))
+  if not make_dir(dir) then
+    print("cannot make " ++ dir ++ "\n")
+    return
+  end if
+  print(files(dir))
+  let t0 = clock_ns()
+  sleep_ms(30)
+  sleep_ms(-5)
+  let t1 = clock_ns()
+  print(show(((t1 - t0) >= 30000000) and ((t1 - t0) < 5000000000)) ++ show(now_ms() > 1700000000000) ++ show((local_offset_ms(now_ms()) % 60000) == 0) ++ "\n")
+  var counts = [0, 0, 0, 0, 0, 0]
+  for i in 0..6000 invariant len(counts) == 6 do
+    // random_below(6) is known to be an index of counts.
+    let r = random_below(6)
+    set counts = set_at(list: counts, at: r, value: counts[r] + 1)
+  end for
+  var fair = true
+  for c in counts do
+    if (c < 800) or (c > 1200) then
+      set fair = false
+    end if
+  end for
+  let b = random_bytes(16)
+  assert len(b) == 16
+  print(show(fair) ++ show(b != random_bytes(16)) ++ int_to_str(len(random_bytes(0))) ++ " " ++ int_to_str(len(random_bytes(1000))) ++ " " ++ int_to_str(random_below(1)) ++ "\n")
+end fn main

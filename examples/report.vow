@@ -1,0 +1,127 @@
+// language: 0.9
+// A command-line tool built on the standard library: it reads a CSV file of sales
+// (name, amount, date), keeps those on or after a date, and prints the largest first.
+//
+//   vowc run examples/report.vow -- sales.csv --since 2026-01-01 --top 3
+//
+// The effects are in main alone. Reading the rows, choosing and ordering them and
+// writing the report are pure functions, proved against their contracts.
+import "std/csv.vow" as csv
+import "std/flags.vow" as flags
+import "std/time.vow" as time
+import "std/list.vow" (sort_by, reversed)
+import "std/math.vow" (min)
+import "std/path.vow" (base_name)
+import "std/text.vow" (pad_start)
+
+struct Sale
+  name: String,
+  amount: Int where it >= 0,
+  day: Int,
+end struct Sale
+
+// One record of the file as a sale, or what is wrong with it.
+fn sale_of(row: csv.Row) -> Result<Sale, String> do
+  if len(row) != 3 then
+    return Result.Err(error: "expected name, amount and date, found " ++ int_to_str(len(row)) ++ " fields")
+  end if
+  match str_to_int(row[1])
+  case Some(value: amount) then
+    if amount < 0 then
+      return Result.Err(error: "the amount " ++ row[1] ++ " is negative")
+    end if
+    match time.parse(row[2])
+    case Some(value: at) then
+      return Result.Ok(value: Sale(name: row[0], amount: amount, day: at))
+    case None then
+      return Result.Err(error: "'" ++ row[2] ++ "' is not a date")
+    end match
+  case None then
+    return Result.Err(error: "'" ++ row[1] ++ "' is not an amount")
+  end match
+end fn sale_of
+
+// The sales in the text of a file, whose first line names the columns.
+fn sales_of(text: String) -> Result<List<Sale>, String> do
+  let rows = try csv.parse(s: text, sep: ',')
+  var out: List<Sale> = []
+  for i in 1..len(rows) do
+    match sale_of(rows[i])
+    case Ok(value: s) then
+      set out = push(list: out, item: s)
+    case Err(error: e) then
+      return Result.Err(error: "record " ++ int_to_str(i + 1) ++ ": " ++ e)
+    end match
+  end for
+  return Result.Ok(value: out)
+end fn sales_of
+
+// The sales made at or after `since`, the largest first, and at most `top` of them.
+fn chosen(sales: List<Sale>, since: Int, top: Int where it >= 0) -> List<Sale>
+  ensures len(result) <= top
+  ensures len(result) <= len(sales)
+do
+  var kept: List<Sale> = []
+  var amounts: List<Int> = []
+  for i in 0..len(sales)
+    invariant len(amounts) == len(kept)
+    invariant len(kept) <= i
+  do
+    if sales[i].day >= since then
+      set kept = push(list: kept, item: sales[i])
+      set amounts = push(list: amounts, item: sales[i].amount)
+    end if
+  end for
+  let ordered = reversed(sort_by(xs: kept, keys: amounts))
+  return slice(of: ordered, from: 0, to: min(a: top, b: len(ordered)))
+end fn chosen
+
+fn report(sales: List<Sale>) -> String do
+  var out = ""
+  var total = 0
+  for s in sales invariant total >= 0 do
+    set out = out ++ time.date_text(time.from_ms(s.day)) ++ "  " ++ pad_start(s: int_to_str(s.amount), width: 8, fill: ' ') ++ "  " ++ s.name ++ "\n"
+    set total = total + s.amount
+  end for
+  return out ++ "total       " ++ pad_start(s: int_to_str(total), width: 8, fill: ' ') ++ "\n"
+end fn report
+
+fn fail(msg: String) uses console, proc do
+  eprint("report: " ++ msg ++ "\n")
+  exit(2)
+end fn fail
+
+fn main() uses console, fs, proc do
+  match flags.parse(argv: args(), valued: ["since", "top"], switches: [])
+  case Ok(value: p) then
+    if len(p.rest) != 1 then
+      fail("usage: report <sales.csv> [--since YYYY-MM-DD] [--top N]")
+      return
+    end if
+    let since = value_or(opt: time.parse(value_or(opt: flags.value(p: p, name: "since"), default: "0001-01-01")), default: 0)
+    var top = 10
+    match flags.int_value(p: p, name: "top", default: 10)
+    case Ok(value: n) then
+      set top = n
+    case Err(error: e) then
+      fail(e)
+    end match
+    if top < 0 then
+      fail("--top needs a number that is not negative")
+      return
+    end if
+    match read_file(p.rest[0])
+    case Some(value: text) then
+      match sales_of(text)
+      case Ok(value: sales) then
+        print(report(chosen(sales: sales, since: since, top: top)))
+      case Err(error: e) then
+        fail(base_name(p.rest[0]) ++ ": " ++ e)
+      end match
+    case None then
+      fail("cannot read " ++ p.rest[0])
+    end match
+  case Err(error: e) then
+    fail(e)
+  end match
+end fn main

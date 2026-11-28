@@ -52,7 +52,8 @@ BENCH = {"bench/binarytrees/binarytrees.vow": ["8"], "bench/fannkuch/fannkuch.vo
 COMPILER_INPUTS = ["tests/run/features.vow", "tests/run/modules.vow", "examples/calc.vow",
                    "examples/bsearch.vow", "tests/run/termination.vow"]
 # Generated from other files: mutating them would only mutate a string.
-GENERATED = {"compiler/runtime_h.vow", "compiler/std_text.vow", "compiler/std_json.vow"}
+GENERATED = {"compiler/runtime_h.vow"} | {"compiler/std_%s.vow" % m for m in
+             ("text", "json", "list", "math", "path", "flags", "time", "random", "csv")}
 
 # Panics that a verified program can never reach: reaching one is a soundness bug.
 BUG_MESSAGES = [

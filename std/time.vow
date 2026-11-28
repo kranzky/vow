@@ -1,0 +1,297 @@
+// std/time.vow: verified calendar arithmetic. Import it as a module:
+// `import "std/time.vow" as time`.
+//
+// An instant is an Int: milliseconds since 1970-01-01 00:00:00 UTC, as the built-in
+// `now_ms()` gives it (leap seconds are not counted, as on every clock that reports
+// such a number). A `DateTime` is that instant on the calendar: the proleptic Gregorian
+// calendar, with year 0 before year 1.
+//
+//   let now = now_ms()
+//   print(time.format(now) ++ "\n")                        // 2026-11-28T09:30:00Z
+//   let here = time.from_ms(now + local_offset_ms(now))    // local date and time
+//   let due = time.parse("2026-12-24T18:00:00+08:00")      // Option<Int>
+//
+// A day is 86,400,000 ms, an hour 3,600,000, a minute 60,000: to move an instant by
+// some days, add that many times 86400000.
+//
+// Nothing here reads a clock: these functions are pure. `now_ms` and
+// `local_offset_ms` are built-ins that declare `uses time`.
+
+import "std/text.vow" (is_digit, pad_start)
+
+struct DateTime
+  year: Int,
+  month: Int where (1 <= it) and (it <= 12),
+  day: Int where (1 <= it) and (it <= 31),
+  hour: Int where (0 <= it) and (it <= 23),
+  minute: Int where (0 <= it) and (it <= 59),
+  second: Int where (0 <= it) and (it <= 59),
+  ms: Int where (0 <= it) and (it <= 999),
+end struct DateTime
+
+fn is_leap_year(year: Int) -> Bool do
+  return ((year % 4) == 0) and (((year % 100) != 0) or ((year % 400) == 0))
+end fn is_leap_year
+
+fn days_in_month(year: Int, month: Int where (1 <= it) and (it <= 12)) -> Int
+  ensures (28 <= result) and (result <= 31)
+do
+  if month == 2 then
+    if is_leap_year(year) then
+      return 29
+    end if
+    return 28
+  end if
+  if (month == 4) or (month == 6) or (month == 9) or (month == 11) then
+    return 30
+  end if
+  return 31
+end fn days_in_month
+
+// Whether the date is one the calendar has (the 30th of February is not).
+fn is_date(year: Int, month: Int, day: Int) -> Bool
+  ensures result implies ((1 <= month) and (month <= 12) and (1 <= day) and (day <= 31))
+do
+  if (month < 1) or (month > 12) or (day < 1) then
+    return false
+  end if
+  return day <= days_in_month(year: year, month: month)
+end fn is_date
+
+// The number of days from 1970-01-01 to the date (negative before it). A day beyond
+// the end of its month counts on into the next: the 31st of April is the 1st of May.
+fn days_from_date(year: Int, month: Int where (1 <= it) and (it <= 12), day: Int) -> Int do
+  // Years begin in March here, so that the leap day is the last day of one.
+  if month <= 2 then
+    return days_from_march(year: year - 1, mp: month + 9, day: day)
+  end if
+  return days_from_march(year: year, mp: month - 3, day: day)
+end fn days_from_date
+
+// The same for a year that begins in March: mp is 0 for March to 11 for February.
+// 146097 is the number of days in the calendar's cycle of 400 years, and 719468 the
+// number from the 1st of March of year 0 to 1970-01-01.
+private fn days_from_march(year: Int, mp: Int where (0 <= it) and (it <= 11), day: Int) -> Int do
+  return ((((year / 400) * 146097) + days_before_year(year % 400)) + (days_before_month(mp) + (day - 1))) - 719468
+end fn days_from_march
+
+// The days of a cycle before its year `yoe` (0 to 399), and the days of a year
+// before its month `mp`, for years that begin in March.
+private fn days_before_year(yoe: Int) -> Int do
+  return ((365 * yoe) + (yoe / 4)) - (yoe / 100)
+end fn days_before_year
+
+private fn days_before_month(mp: Int) -> Int do
+  return ((153 * mp) + 2) / 5
+end fn days_before_month
+
+// The year of a cycle that its day `doe` is in. A cycle is four centuries of 36524
+// days, the last of them a day longer; a century is groups of four years of 1461 days,
+// the last group a day shorter (but for that one day of the cycle); and a group is
+// four years of 365 days, the last a day longer.
+private fn year_of_cycle(doe: Int where (0 <= it) and (it <= 146096)) -> Int
+  ensures (0 <= result) and (result <= 399)
+  ensures (days_before_year(result) <= doe) and (doe <= (days_before_year(result) + 365))
+do
+  var century = doe / 36524
+  if century > 3 then
+    set century = 3
+  end if
+  let in_century = doe - (century * 36524)
+  let group = in_century / 1461
+  let in_group = in_century % 1461
+  var year = in_group / 365
+  if year > 3 then
+    set year = 3
+  end if
+  let yoe = ((century * 100) + (group * 4)) + year
+  assert (yoe / 4) == ((century * 25) + group)
+  assert (yoe / 100) == century
+  return yoe
+end fn year_of_cycle
+
+// The month of a year that its day `doy` is in.
+private fn month_of_year(doy: Int where (0 <= it) and (it <= 365)) -> Int
+  ensures (0 <= result) and (result <= 11)
+  ensures (days_before_month(result) <= doy) and (doy <= (days_before_month(result) + 30))
+do
+  let mp = ((5 * doy) + 2) / 153
+  return mp
+end fn month_of_year
+
+// The instant a DateTime names, taking it as UTC.
+fn to_ms(t: DateTime) -> Int do
+  let days = days_from_date(year: t.year, month: t.month, day: t.day)
+  return (days * 86400000) + (((((t.hour * 60) + t.minute) * 60) + t.second) * 1000) + t.ms
+end fn to_ms
+
+// The date and time of an instant, in UTC. For local time, add the zone's offset
+// first: `from_ms(t + local_offset_ms(t))`. It is the DateTime that to_ms takes back
+// to the instant.
+fn from_ms(ms: Int) -> DateTime
+  ensures to_ms(result) == ms
+do
+  let days = ms / 86400000
+  let in_day = ms % 86400000
+  let seconds = in_day / 1000
+  let minutes = seconds / 60
+  let hour = minutes / 60
+  let z = days + 719468
+  let era = z / 146097
+  let doe = z % 146097
+  let yoe = year_of_cycle(doe)
+  let doy = doe - days_before_year(yoe)
+  let mp = month_of_year(doy)
+  let day = (doy - days_before_month(mp)) + 1
+  // Steps of the proof that to_ms undoes what was done here.
+  let year = yoe + (era * 400)
+  assert ((year / 400) == era) and ((year % 400) == yoe)
+  assert days_from_march(year: year, mp: mp, day: day) == days
+  assert ((((((hour * 60) + (minutes % 60)) * 60) + (seconds % 60)) * 1000) + (in_day % 1000)) == in_day
+  if mp >= 10 then
+    // January and February are in the next year of the calendar.
+    let next = year + 1
+    assert (((next - 1) / 400) == era) and (((next - 1) % 400) == yoe)
+    return DateTime(year: next, month: mp - 9, day: day, hour: hour, minute: minutes % 60, second: seconds % 60, ms: in_day % 1000)
+  end if
+  return DateTime(year: year, month: mp + 3, day: day, hour: hour, minute: minutes % 60, second: seconds % 60, ms: in_day % 1000)
+end fn from_ms
+
+// The day of the week of an instant, in UTC: 1 for Monday to 7 for Sunday.
+fn weekday(ms: Int) -> Int
+  ensures (1 <= result) and (result <= 7)
+do
+  // 1970-01-01 was a Thursday.
+  return (((ms / 86400000) + 3) % 7) + 1
+end fn weekday
+
+// ---- text ----
+
+// `n` in decimal with zeros before it to make `width` digits: 7 at width 2 is "07".
+// A number with more digits, or a negative one, is written as it is.
+private fn padded(n: Int, width: Int) -> String do
+  if n < 0 then
+    return int_to_str(n)
+  end if
+  return pad_start(s: int_to_str(n), width: width, fill: '0')
+end fn padded
+
+// The date as ISO 8601 writes it: "2026-11-28".
+fn date_text(t: DateTime) -> String do
+  return padded(n: t.year, width: 4) ++ "-" ++ padded(n: t.month, width: 2) ++ "-" ++ padded(n: t.day, width: 2)
+end fn date_text
+
+// The time of day: "09:30:05".
+fn clock_text(t: DateTime) -> String do
+  return padded(n: t.hour, width: 2) ++ ":" ++ padded(n: t.minute, width: 2) ++ ":" ++ padded(n: t.second, width: 2)
+end fn clock_text
+
+// An instant as ISO 8601 (and RFC 3339) write it, in UTC: "2026-11-28T09:30:05Z",
+// or "2026-11-28T09:30:05.250Z" when it is not a whole second.
+fn format(ms: Int) -> String do
+  let t = from_ms(ms)
+  var fraction = ""
+  if t.ms != 0 then
+    set fraction = "." ++ padded(n: t.ms, width: 3)
+  end if
+  return date_text(t) ++ "T" ++ clock_text(t) ++ fraction ++ "Z"
+end fn format
+
+// The number written in the `count` digits of `s` that start at `at`, or -1 if they
+// are not all digits (or are not all there).
+private fn digits(s: String, at: Int, count: Int where (0 <= it) and (it <= 9)) -> Int
+  ensures result >= -1
+  ensures (result >= 0) implies ((0 <= at) and ((at + count) <= len(s)))
+do
+  if (at < 0) or ((at + count) > len(s)) then
+    return -1
+  end if
+  var n = 0
+  for i in 0..count invariant n >= 0 do
+    let c = s[at + i]
+    if not is_digit(c) then
+      return -1
+    end if
+    set n = (n * 10) + (c - '0')
+  end for
+  return n
+end fn digits
+
+// Reads a date and time in the ISO 8601 form `format` writes, and the common
+// variations on it: "2026-11-28", "2026-11-28T09:30", "2026-11-28 09:30:05",
+// "2026-11-28T09:30:05.25Z", "2026-11-28T17:30:05+08:00". The year has four digits.
+// Without a zone the time is taken as UTC, and a date alone is its first instant.
+// None for anything else, a date the calendar does not have (2026-02-30) or a time
+// the clock does not show (24:00, a 61st second).
+fn parse(s: String) -> Option<Int> do
+  let year = digits(s: s, at: 0, count: 4)
+  let month = digits(s: s, at: 5, count: 2)
+  let day = digits(s: s, at: 8, count: 2)
+  if (year < 0) or (month < 0) or (day < 0) or (s[4] != '-') or (s[7] != '-') then
+    return Option.None
+  end if
+  if not is_date(year: year, month: month, day: day) then
+    return Option.None
+  end if
+  let date = days_from_date(year: year, month: month, day: day) * 86400000
+  if len(s) == 10 then
+    return Option.Some(value: date)
+  end if
+  if (s[10] != 'T') and (s[10] != ' ') then
+    return Option.None
+  end if
+  let hour = digits(s: s, at: 11, count: 2)
+  let minute = digits(s: s, at: 14, count: 2)
+  if (hour < 0) or (hour > 23) or (minute < 0) or (minute > 59) or (s[13] != ':') then
+    return Option.None
+  end if
+  var at = 16
+  var second = 0
+  var milli = 0
+  if (at < len(s)) and (s[at] == ':') then
+    set second = digits(s: s, at: 17, count: 2)
+    if (second < 0) or (second > 59) then
+      return Option.None
+    end if
+    set at = 19
+    if (at < len(s)) and (s[at] == '.') then
+      // Digits after the third are dropped: an instant is a whole number of ms.
+      var scale = 100
+      set at = at + 1
+      let first = at
+      while (at < len(s)) and is_digit(s[at])
+        invariant (first <= at) and (at <= len(s))
+        invariant (milli >= 0) and (scale >= 0)
+        decreases len(s) - at
+      do
+        set milli = milli + ((s[at] - '0') * scale)
+        set scale = scale / 10
+        set at = at + 1
+      end while
+      if at == first then
+        return Option.None
+      end if
+    end if
+  end if
+  let instant = date + (((((hour * 60) + minute) * 60) + second) * 1000) + milli
+  if at == len(s) then
+    return Option.Some(value: instant)
+  end if
+  if (s[at] == 'Z') and ((at + 1) == len(s)) then
+    return Option.Some(value: instant)
+  end if
+  // A zone: the clock there is ahead of UTC by +HH:MM (or behind it by -HH:MM).
+  if ((s[at] != '+') and (s[at] != '-')) or ((at + 6) != len(s)) then
+    return Option.None
+  end if
+  let zone_hour = digits(s: s, at: at + 1, count: 2)
+  let zone_minute = digits(s: s, at: at + 4, count: 2)
+  if (zone_hour < 0) or (zone_hour > 23) or (zone_minute < 0) or (zone_minute > 59) or (s[at + 3] != ':') then
+    return Option.None
+  end if
+  let offset = ((zone_hour * 60) + zone_minute) * 60000
+  if s[at] == '+' then
+    return Option.Some(value: instant - offset)
+  end if
+  return Option.Some(value: instant + offset)
+end fn parse

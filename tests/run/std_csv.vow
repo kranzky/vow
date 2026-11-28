@@ -1,0 +1,50 @@
+// language: 0.9
+// The standard CSV library.
+import "std/csv.vow" as csv
+
+fn show(s: String, sep: csv.Separator) -> String do
+  match csv.parse(s: s, sep: sep)
+  case Ok(value: rows) then
+    var lines: List<String> = []
+    for row in rows do
+      var fields: List<String> = []
+      for f in row do
+        set fields = push(list: fields, item: "[" ++ f ++ "]")
+      end for
+      set lines = push(list: lines, item: join(parts: fields, sep: ""))
+    end for
+    return int_to_str(len(rows)) ++ ": " ++ join(parts: lines, sep: " / ")
+  case Err(error: e) then
+    return "error: " ++ e
+  end match
+end fn show
+
+// The first field of every record: Row says there is one.
+fn firsts(rows: List<csv.Row>) -> List<String> do
+  var out: List<String> = []
+  for row in rows do
+    set out = push(list: out, item: row[0])
+  end for
+  return out
+end fn firsts
+
+fn main() uses console do
+  print(show(s: "name,age\nAda,36\nBob,25\n", sep: ',') ++ "\n")
+  print(show(s: "a,b\r\nc,d", sep: ',') ++ "\n")
+  print(show(s: "\"a \"\"b\"\", c\",\"line\none\",plain\r\n\"\",x,\n", sep: ',') ++ "\n")
+  print(show(s: "", sep: ',') ++ " | " ++ show(s: "\n", sep: ',') ++ " | " ++ show(s: ",", sep: ',') ++ " | " ++ show(s: "a\n\nb", sep: ',') ++ "\n")
+  print(show(s: "x\ty z\t\"q\tr\"\n1\t2\t3", sep: '\t') ++ "\n")
+  print(show(s: "a,\"b", sep: ',') ++ " | " ++ show(s: "\"a\"b,c", sep: ',') ++ " | " ++ show(s: "a\"b,c", sep: ',') ++ " | " ++ show(s: "\"a\"\r\n\"b\"\rc", sep: ',') ++ "\n")
+  let rows: List<csv.Row> = [["name", "note"], ["Ada", "said \"hi\", left"], ["Bob", "two\nlines"], [""], ["x", ""]]
+  let written = csv.text(rows: rows, sep: ',')
+  print(written)
+  match csv.parse(s: written, sep: ',')
+  case Ok(value: back) then
+    if back == rows then
+      print("the same records " ++ join(parts: firsts(back), sep: "+") ++ "\n")
+    end if
+  case Err(error: e) then
+    print(e ++ "\n")
+  end match
+  print(csv.row_text(row: ["a;b", "c"], sep: ';') ++ " " ++ csv.field_text(field: "plain", sep: ',') ++ "\n")
+end fn main

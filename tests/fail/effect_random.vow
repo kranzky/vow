@@ -1,0 +1,14 @@
+// error: 'roll' uses 'random', but the enclosing function does not declare it
+// language: 0.9
+// An effect is declared by every caller, up to main.
+fn roll() -> Int uses random do
+  return random_below(6) + 1
+end fn roll
+
+fn twice() -> Int do
+  return roll() + roll()
+end fn twice
+
+fn main() uses console, random do
+  print(int_to_str(twice()) ++ "\n")
+end fn main

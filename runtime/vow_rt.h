@@ -37,9 +37,11 @@
 #include <string.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/random.h>
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef uint64_t V;
@@ -565,6 +567,16 @@ static inline V vround(V x) { return DV(round(VD(x))); }
 static inline V vsqrt(V x) { return DV(sqrt(VD(x))); }
 static inline V vabs_float(V x) { return DV(fabs(VD(x))); }
 static inline V vis_nan(V x) { return (V)(isnan(VD(x)) != 0); }
+static inline V vexp(V x) { return DV(exp(VD(x))); }
+static inline V vln(V x) { return DV(log(VD(x))); }
+static inline V vsin(V x) { return DV(sin(VD(x))); }
+static inline V vcos(V x) { return DV(cos(VD(x))); }
+static inline V vtan(V x) { return DV(tan(VD(x))); }
+static inline V vasin(V x) { return DV(asin(VD(x))); }
+static inline V vacos(V x) { return DV(acos(VD(x))); }
+static inline V vatan(V x) { return DV(atan(VD(x))); }
+static inline V vatan2(V y, V x) { return DV(atan2(VD(y), VD(x))); }
+static inline V vpow_float(V base, V e) { return DV(pow(VD(base), VD(e))); }
 
 // ---- strings (all functions borrow their arguments) ----
 
@@ -1440,10 +1452,17 @@ static V veprint(V s) {
     return 0;
 }
 
+// A path as C takes it, or NULL for one with a zero byte in it: C would take the part
+// before that byte for the whole path.
+static const char *vow_cpath(V s) {
+    return strlen(VS(s)->data) == (size_t)VS(s)->len ? VS(s)->data : NULL;
+}
+
 // None for a directory, or when opening or reading fails. Reads to the end of the
 // stream: a pipe or a device has no size, and a file's size is only a first guess.
 static V vread_file(V path) {
-    FILE *f = fopen(VS(path)->data, "rb");
+    const char *p = vow_cpath(path);
+    FILE *f = p ? fopen(p, "rb") : NULL;
     if (!f) return vnone();
     struct stat st;
     if (fstat(fileno(f), &st) != 0 || S_ISDIR(st.st_mode)) {
@@ -1477,7 +1496,8 @@ static V vread_file(V path) {
 }
 
 static V vwrite_file(V path, V contents) {
-    FILE *f = fopen(VS(path)->data, "wb");
+    const char *p = vow_cpath(path);
+    FILE *f = p ? fopen(p, "wb") : NULL;
     if (!f) return 0;
     size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);
     int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;
@@ -1487,7 +1507,7 @@ static V vwrite_file(V path, V contents) {
 // make_dir(path): create the directory and any missing parents, like `mkdir -p`.
 static V vmake_dir(V path) {
     int64_t n = VS(path)->len;
-    if (n == 0) return 0;
+    if (n == 0 || !vow_cpath(path)) return 0;
     char *p = (char *)vow_xmalloc((size_t)n + 1);
     memcpy(p, VS(path)->data, (size_t)n + 1);
     for (int64_t i = 1; i < n; i++) {
@@ -1508,7 +1528,8 @@ static V vmake_dir(V path) {
 // links followed and "." and ".." gone; where file names ignore case, in the case the
 // names have on disk.
 static V vreal_path(V path) {
-    char *r = realpath(VS(path)->data, 0);
+    const char *p = vow_cpath(path);
+    char *r = p ? realpath(p, 0) : NULL;
     if (!r) return vnone();
     V s = vstr_new(r, (int64_t)strlen(r));
     free(r);
@@ -1519,7 +1540,8 @@ static int vow_name_cmp(const void *a, const void *b) { return vstr_cmp(*(const 
 
 // list_dir(path): the names in a directory, sorted, without "." and "..".
 static V vlist_dir(V path) {
-    DIR *d = opendir(VS(path)->data);
+    const char *p = vow_cpath(path);
+    DIR *d = p ? opendir(p) : NULL;
     if (!d) return vnone();
     int64_t cap = 16, n = 0;
     V *names = (V *)vow_xmalloc(sizeof(V) * (size_t)cap);
@@ -1536,6 +1558,176 @@ static V vlist_dir(V path) {
     free(names);
     return vsome(l, 1);
 }
+
+// is_file(path), is_dir(path): what the path names, through symbolic links.
+static V vis_file(V path) {
+    struct stat st;
+    const char *p = vow_cpath(path);
+    return (V)(p && stat(p, &st) == 0 && S_ISREG(st.st_mode));
+}
+
+static V vis_dir(V path) {
+    struct stat st;
+    const char *p = vow_cpath(path);
+    return (V)(p && stat(p, &st) == 0 && S_ISDIR(st.st_mode));
+}
+
+// file_size(path): the size in bytes of a regular file.
+static V vfile_size(V path) {
+    struct stat st;
+    const char *p = vow_cpath(path);
+    if (!p || stat(p, &st) != 0 || !S_ISREG(st.st_mode)) return vnone();
+    return vsome((V)(int64_t)st.st_size, 0);
+}
+
+// modified_ms(path): when a file or directory was last changed, in milliseconds since
+// the Unix epoch.
+static V vmodified_ms(V path) {
+    struct stat st;
+    const char *p = vow_cpath(path);
+    if (!p || stat(p, &st) != 0) return vnone();
+#ifdef __APPLE__
+    struct timespec ts = st.st_mtimespec;
+#else
+    struct timespec ts = st.st_mtim;
+#endif
+    return vsome((V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000)), 0);
+}
+
+static V vappend_file(V path, V contents) {
+    const char *p = vow_cpath(path);
+    if (!p) return 0;
+    FILE *f = fopen(p, "ab");
+    if (!f) return 0;
+    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);
+    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;
+    return (V)ok;
+}
+
+// remove_file(path): a file, or a symbolic link itself; never a directory (unlink on a
+// directory is refused, or on some systems allowed to the superuser, hence the check).
+static V vremove_file(V path) {
+    struct stat st;
+    const char *p = vow_cpath(path);
+    if (!p || lstat(p, &st) != 0 || S_ISDIR(st.st_mode)) return 0;
+    return (V)(unlink(p) == 0);
+}
+
+// remove_dir(path): a directory with nothing in it.
+static V vremove_dir(V path) {
+    const char *p = vow_cpath(path);
+    return (V)(p && rmdir(p) == 0);
+}
+
+static V vrename_path(V from, V to) {
+    const char *a = vow_cpath(from), *b = vow_cpath(to);
+    return (V)(a && b && rename(a, b) == 0);
+}
+
+// ---- time ----
+
+static V vnow_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000));
+}
+
+// clock_ns(): a clock that never goes back and is not set, for measuring how long
+// something takes. Counted from the first call, so it starts at 0.
+static V vclock_ns(void) {
+    static int started = 0;
+    static struct timespec t0;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (!started) {
+        started = 1;
+        t0 = ts;
+    }
+    return (V)(((int64_t)ts.tv_sec - (int64_t)t0.tv_sec) * 1000000000 + ((int64_t)ts.tv_nsec - (int64_t)t0.tv_nsec));
+}
+
+// sleep_ms(ms): what was printed is seen before the wait. A time below zero is no wait.
+static V vsleep_ms(V ms) {
+    vow_flush_stdout();
+    if (VI(ms) <= 0) return 0;
+    struct timespec ts;
+    ts.tv_sec = (time_t)(VI(ms) / 1000);
+    ts.tv_nsec = (long)((VI(ms) % 1000) * 1000000);
+    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
+    }
+    return 0;
+}
+
+// local_offset_ms(at): what the local time zone's clocks show at the instant at, less
+// what UTC's show, in milliseconds (0 if the system cannot say).
+static V vlocal_offset_ms(V at) {
+    int64_t ms = VI(at);
+    int64_t secs = ms / 1000 - (ms % 1000 < 0 ? 1 : 0);
+    time_t t = (time_t)secs;
+    struct tm tm;
+    if ((int64_t)t != secs || !localtime_r(&t, &tm)) return 0;
+    return (V)((int64_t)tm.tm_gmtoff * 1000);
+}
+
+// ---- random numbers ----
+
+// Bytes from the system's generator, which no one can predict.
+static void vow_random_fill(unsigned char *out, size_t n) {
+    size_t done = 0;
+    while (done < n) {
+        size_t k = n - done < 256 ? n - done : 256;
+        if (getentropy(out + done, k) != 0) break;
+        done += k;
+    }
+    if (done == n) return;
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (!f || fread(out + done, 1, n - done, f) != n - done) vow_panic("no source of random numbers");
+    fclose(f);
+}
+
+static unsigned char vow_random_buf[256];
+static size_t vow_random_pos = sizeof vow_random_buf;
+
+static uint64_t vow_random_u64(void) {
+    if (vow_random_pos + 8 > sizeof vow_random_buf) {
+        vow_random_fill(vow_random_buf, sizeof vow_random_buf);
+        vow_random_pos = 0;
+    }
+    uint64_t r;
+    memcpy(&r, vow_random_buf + vow_random_pos, 8);
+    // A number is given out once: it does not stay in memory.
+    memset(vow_random_buf + vow_random_pos, 0, 8);
+    vow_random_pos += 8;
+    return r;
+}
+
+// random_below(n): each of 0 .. n-1 equally likely.
+static V vrandom_below_at(V n, VOW_AT) {
+    VOW_REQUIRE(VI(n) > 0, "random_below bound not above zero");
+    uint64_t bound = (uint64_t)VI(n);
+    if (bound == 0) return 0;
+    // Numbers below the threshold are left out, so that what remains is a whole number
+    // of ranges of size bound.
+    uint64_t threshold = (0 - bound) % bound;
+    for (;;) {
+        uint64_t r = vow_random_u64();
+        if (r >= threshold) return (V)(r % bound);
+    }
+}
+
+#define vrandom_below(n) vrandom_below_at((n), __FILE__, __LINE__)
+
+static V vrandom_bytes_at(V n, VOW_AT) {
+    VOW_REQUIRE(VI(n) >= 0, "random_bytes length negative");
+    int64_t len = VI(n) > 0 ? VI(n) : 0;
+    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)len + 1);
+    VS(s)->len = len;
+    vow_random_fill((unsigned char *)VS(s)->data, (size_t)len);
+    VS(s)->data[len] = 0;
+    return s;
+}
+
+#define vrandom_bytes(n) vrandom_bytes_at((n), __FILE__, __LINE__)
 
 static V vargs(void) {
     V l = vlist_empty(1);

@@ -1,0 +1,11 @@
+// error: 'now_ms' uses 'time', but the enclosing function does not declare it
+// language: 0.9
+// Reading the clock is an effect: a function without `uses time` gives the same
+// result for the same arguments.
+fn stamp(name: String) -> String do
+  return name ++ "-" ++ int_to_str(now_ms())
+end fn stamp
+
+fn main() uses console do
+  print(stamp("log") ++ "\n")
+end fn main

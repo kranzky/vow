@@ -1,0 +1,9 @@
+{output=a.txt, v=} [in.txt, more]
+{o=a.txt, n=3, verbose=} [-, -v, --x]
+{} []
+error: option --output needs a value
+error: option --verbose takes no value
+error: unknown option --colour
+{output=, n=-5, n=7} []
+x none 3+x verbose option --n needs a number, not 'x'
+80

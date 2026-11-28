@@ -3005,6 +3005,54 @@ fn gen_builtin(g: inout Gen, e: Expr, name: String, p: List<Val>, pe: List<Expr>
     return owned_tmp(g: inout g, rhs: "vread_bytes(" ++ v0.c ++ ")", heap: true)
   case "input_ready" then
     return plain_val(bind(g: inout g, rhs: "vinput_ready(" ++ v0.c ++ ")"))
+  case "is_file" then
+    return plain_val(bind(g: inout g, rhs: "vis_file(" ++ v0.c ++ ")"))
+  case "is_dir" then
+    return plain_val(bind(g: inout g, rhs: "vis_dir(" ++ v0.c ++ ")"))
+  case "remove_file" then
+    return plain_val(bind(g: inout g, rhs: "vremove_file(" ++ v0.c ++ ")"))
+  case "remove_dir" then
+    return plain_val(bind(g: inout g, rhs: "vremove_dir(" ++ v0.c ++ ")"))
+  case "sleep_ms" then
+    return plain_val(bind(g: inout g, rhs: "vsleep_ms(" ++ v0.c ++ ")"))
+  case "local_offset_ms" then
+    return plain_val(bind(g: inout g, rhs: "vlocal_offset_ms(" ++ v0.c ++ ")"))
+  case "random_below" then
+    return plain_val(bind(g: inout g, rhs: "vrandom_below(" ++ v0.c ++ ")"))
+  case "exp" then
+    return plain_val(bind(g: inout g, rhs: "vexp(" ++ v0.c ++ ")"))
+  case "ln" then
+    return plain_val(bind(g: inout g, rhs: "vln(" ++ v0.c ++ ")"))
+  case "sin" then
+    return plain_val(bind(g: inout g, rhs: "vsin(" ++ v0.c ++ ")"))
+  case "cos" then
+    return plain_val(bind(g: inout g, rhs: "vcos(" ++ v0.c ++ ")"))
+  case "tan" then
+    return plain_val(bind(g: inout g, rhs: "vtan(" ++ v0.c ++ ")"))
+  case "asin" then
+    return plain_val(bind(g: inout g, rhs: "vasin(" ++ v0.c ++ ")"))
+  case "acos" then
+    return plain_val(bind(g: inout g, rhs: "vacos(" ++ v0.c ++ ")"))
+  case "atan" then
+    return plain_val(bind(g: inout g, rhs: "vatan(" ++ v0.c ++ ")"))
+  case "append_file" then
+    return plain_val(bind(g: inout g, rhs: "vappend_file(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
+  case "rename_path" then
+    return plain_val(bind(g: inout g, rhs: "vrename_path(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
+  case "atan2" then
+    return plain_val(bind(g: inout g, rhs: "vatan2(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
+  case "pow_float" then
+    return plain_val(bind(g: inout g, rhs: "vpow_float(" ++ v0.c ++ ", " ++ v1.c ++ ")"))
+  case "now_ms" then
+    return plain_val(bind(g: inout g, rhs: "vnow_ms()"))
+  case "clock_ns" then
+    return plain_val(bind(g: inout g, rhs: "vclock_ns()"))
+  case "file_size" then
+    return owned_tmp(g: inout g, rhs: "vfile_size(" ++ v0.c ++ ")", heap: true)
+  case "modified_ms" then
+    return owned_tmp(g: inout g, rhs: "vmodified_ms(" ++ v0.c ++ ")", heap: true)
+  case "random_bytes" then
+    return owned_tmp(g: inout g, rhs: "vrandom_bytes(" ++ v0.c ++ ")", heap: true)
   case "run" then
     return owned_tmp(g: inout g, rhs: "vrun(" ++ v0.c ++ ", " ++ v1.c ++ ")", heap: true)
   case "run_attached" then
