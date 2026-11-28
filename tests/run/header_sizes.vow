@@ -1,0 +1,512 @@
+// language: 0.9
+// Objects on both sides of what an 8-byte header holds: a struct or variant of up to
+// 16 words keeps its layout in the header, a larger one has a word before it, and one
+// of more than 63 words points to a bitmap. Each is built, shared, updated with `with`
+// (which copies a shared object) and compared; the debug runtime checks that every
+// field is released once. (Generated: the fields alternate between Int and String.)
+
+struct S1
+  f0: Int,
+end struct S1
+
+struct S2
+  f0: Int,
+  f1: String,
+end struct S2
+
+struct S15
+  f0: Int,
+  f1: String,
+  f2: Int,
+  f3: String,
+  f4: Int,
+  f5: String,
+  f6: Int,
+  f7: String,
+  f8: Int,
+  f9: String,
+  f10: Int,
+  f11: String,
+  f12: Int,
+  f13: String,
+  f14: Int,
+end struct S15
+
+struct S16
+  f0: Int,
+  f1: String,
+  f2: Int,
+  f3: String,
+  f4: Int,
+  f5: String,
+  f6: Int,
+  f7: String,
+  f8: Int,
+  f9: String,
+  f10: Int,
+  f11: String,
+  f12: Int,
+  f13: String,
+  f14: Int,
+  f15: String,
+end struct S16
+
+struct S17
+  f0: Int,
+  f1: String,
+  f2: Int,
+  f3: String,
+  f4: Int,
+  f5: String,
+  f6: Int,
+  f7: String,
+  f8: Int,
+  f9: String,
+  f10: Int,
+  f11: String,
+  f12: Int,
+  f13: String,
+  f14: Int,
+  f15: String,
+  f16: Int,
+end struct S17
+
+struct S62
+  f0: Int,
+  f1: String,
+  f2: Int,
+  f3: String,
+  f4: Int,
+  f5: String,
+  f6: Int,
+  f7: String,
+  f8: Int,
+  f9: String,
+  f10: Int,
+  f11: String,
+  f12: Int,
+  f13: String,
+  f14: Int,
+  f15: String,
+  f16: Int,
+  f17: String,
+  f18: Int,
+  f19: String,
+  f20: Int,
+  f21: String,
+  f22: Int,
+  f23: String,
+  f24: Int,
+  f25: String,
+  f26: Int,
+  f27: String,
+  f28: Int,
+  f29: String,
+  f30: Int,
+  f31: String,
+  f32: Int,
+  f33: String,
+  f34: Int,
+  f35: String,
+  f36: Int,
+  f37: String,
+  f38: Int,
+  f39: String,
+  f40: Int,
+  f41: String,
+  f42: Int,
+  f43: String,
+  f44: Int,
+  f45: String,
+  f46: Int,
+  f47: String,
+  f48: Int,
+  f49: String,
+  f50: Int,
+  f51: String,
+  f52: Int,
+  f53: String,
+  f54: Int,
+  f55: String,
+  f56: Int,
+  f57: String,
+  f58: Int,
+  f59: String,
+  f60: Int,
+  f61: String,
+end struct S62
+
+struct S63
+  f0: Int,
+  f1: String,
+  f2: Int,
+  f3: String,
+  f4: Int,
+  f5: String,
+  f6: Int,
+  f7: String,
+  f8: Int,
+  f9: String,
+  f10: Int,
+  f11: String,
+  f12: Int,
+  f13: String,
+  f14: Int,
+  f15: String,
+  f16: Int,
+  f17: String,
+  f18: Int,
+  f19: String,
+  f20: Int,
+  f21: String,
+  f22: Int,
+  f23: String,
+  f24: Int,
+  f25: String,
+  f26: Int,
+  f27: String,
+  f28: Int,
+  f29: String,
+  f30: Int,
+  f31: String,
+  f32: Int,
+  f33: String,
+  f34: Int,
+  f35: String,
+  f36: Int,
+  f37: String,
+  f38: Int,
+  f39: String,
+  f40: Int,
+  f41: String,
+  f42: Int,
+  f43: String,
+  f44: Int,
+  f45: String,
+  f46: Int,
+  f47: String,
+  f48: Int,
+  f49: String,
+  f50: Int,
+  f51: String,
+  f52: Int,
+  f53: String,
+  f54: Int,
+  f55: String,
+  f56: Int,
+  f57: String,
+  f58: Int,
+  f59: String,
+  f60: Int,
+  f61: String,
+  f62: Int,
+end struct S63
+
+struct S64
+  f0: Int,
+  f1: String,
+  f2: Int,
+  f3: String,
+  f4: Int,
+  f5: String,
+  f6: Int,
+  f7: String,
+  f8: Int,
+  f9: String,
+  f10: Int,
+  f11: String,
+  f12: Int,
+  f13: String,
+  f14: Int,
+  f15: String,
+  f16: Int,
+  f17: String,
+  f18: Int,
+  f19: String,
+  f20: Int,
+  f21: String,
+  f22: Int,
+  f23: String,
+  f24: Int,
+  f25: String,
+  f26: Int,
+  f27: String,
+  f28: Int,
+  f29: String,
+  f30: Int,
+  f31: String,
+  f32: Int,
+  f33: String,
+  f34: Int,
+  f35: String,
+  f36: Int,
+  f37: String,
+  f38: Int,
+  f39: String,
+  f40: Int,
+  f41: String,
+  f42: Int,
+  f43: String,
+  f44: Int,
+  f45: String,
+  f46: Int,
+  f47: String,
+  f48: Int,
+  f49: String,
+  f50: Int,
+  f51: String,
+  f52: Int,
+  f53: String,
+  f54: Int,
+  f55: String,
+  f56: Int,
+  f57: String,
+  f58: Int,
+  f59: String,
+  f60: Int,
+  f61: String,
+  f62: Int,
+  f63: String,
+end struct S64
+
+struct S65
+  f0: Int,
+  f1: String,
+  f2: Int,
+  f3: String,
+  f4: Int,
+  f5: String,
+  f6: Int,
+  f7: String,
+  f8: Int,
+  f9: String,
+  f10: Int,
+  f11: String,
+  f12: Int,
+  f13: String,
+  f14: Int,
+  f15: String,
+  f16: Int,
+  f17: String,
+  f18: Int,
+  f19: String,
+  f20: Int,
+  f21: String,
+  f22: Int,
+  f23: String,
+  f24: Int,
+  f25: String,
+  f26: Int,
+  f27: String,
+  f28: Int,
+  f29: String,
+  f30: Int,
+  f31: String,
+  f32: Int,
+  f33: String,
+  f34: Int,
+  f35: String,
+  f36: Int,
+  f37: String,
+  f38: Int,
+  f39: String,
+  f40: Int,
+  f41: String,
+  f42: Int,
+  f43: String,
+  f44: Int,
+  f45: String,
+  f46: Int,
+  f47: String,
+  f48: Int,
+  f49: String,
+  f50: Int,
+  f51: String,
+  f52: Int,
+  f53: String,
+  f54: Int,
+  f55: String,
+  f56: Int,
+  f57: String,
+  f58: Int,
+  f59: String,
+  f60: Int,
+  f61: String,
+  f62: Int,
+  f63: String,
+  f64: Int,
+end struct S65
+
+enum E
+  V15(g0: String, g1: Int, g2: String, g3: Int, g4: String, g5: Int, g6: String, g7: Int, g8: String, g9: Int, g10: String, g11: Int, g12: String, g13: Int, g14: String),
+  V16(g0: String, g1: Int, g2: String, g3: Int, g4: String, g5: Int, g6: String, g7: Int, g8: String, g9: Int, g10: String, g11: Int, g12: String, g13: Int, g14: String, g15: Int),
+  V17(g0: String, g1: Int, g2: String, g3: Int, g4: String, g5: Int, g6: String, g7: Int, g8: String, g9: Int, g10: String, g11: Int, g12: String, g13: Int, g14: String, g15: Int, g16: String),
+  None0,
+end enum E
+
+fn try1() -> String do
+  let a = S1(f0: 0)
+  let b = a
+  let c = a with (f0: 5)
+  var same = "differs"
+  if (a == b) and (a != c) and (c.f0 == 5) then
+    set same = "ok"
+  end if
+  return "1 " ++ same
+end fn try1
+
+fn try2() -> String do
+  let a = S2(f0: 0, f1: "s1_0")
+  let b = a
+  let c = a with (f1: "changed")
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "2 " ++ same ++ " " ++ d.f1 ++ " " ++ d.f1
+end fn try2
+
+fn try15() -> String do
+  let a = S15(f0: 0, f1: "s1_0", f2: 20, f3: "s3_0", f4: 40, f5: "s5_0", f6: 60, f7: "s7_0", f8: 80, f9: "s9_0", f10: 100, f11: "s11_0", f12: 120, f13: "s13_0", f14: 140)
+  let b = a
+  let c = a with (f1: "changed", f14: -7)
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "15 " ++ same ++ " " ++ d.f1 ++ " " ++ int_to_str(d.f14)
+end fn try15
+
+fn try16() -> String do
+  let a = S16(f0: 0, f1: "s1_0", f2: 20, f3: "s3_0", f4: 40, f5: "s5_0", f6: 60, f7: "s7_0", f8: 80, f9: "s9_0", f10: 100, f11: "s11_0", f12: 120, f13: "s13_0", f14: 140, f15: "s15_0")
+  let b = a
+  let c = a with (f1: "changed", f15: "end")
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "16 " ++ same ++ " " ++ d.f1 ++ " " ++ d.f15
+end fn try16
+
+fn try17() -> String do
+  let a = S17(f0: 0, f1: "s1_0", f2: 20, f3: "s3_0", f4: 40, f5: "s5_0", f6: 60, f7: "s7_0", f8: 80, f9: "s9_0", f10: 100, f11: "s11_0", f12: 120, f13: "s13_0", f14: 140, f15: "s15_0", f16: 160)
+  let b = a
+  let c = a with (f1: "changed", f16: -7)
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "17 " ++ same ++ " " ++ d.f1 ++ " " ++ int_to_str(d.f16)
+end fn try17
+
+fn try62() -> String do
+  let a = S62(f0: 0, f1: "s1_0", f2: 20, f3: "s3_0", f4: 40, f5: "s5_0", f6: 60, f7: "s7_0", f8: 80, f9: "s9_0", f10: 100, f11: "s11_0", f12: 120, f13: "s13_0", f14: 140, f15: "s15_0", f16: 160, f17: "s17_0", f18: 180, f19: "s19_0", f20: 200, f21: "s21_0", f22: 220, f23: "s23_0", f24: 240, f25: "s25_0", f26: 260, f27: "s27_0", f28: 280, f29: "s29_0", f30: 300, f31: "s31_0", f32: 320, f33: "s33_0", f34: 340, f35: "s35_0", f36: 360, f37: "s37_0", f38: 380, f39: "s39_0", f40: 400, f41: "s41_0", f42: 420, f43: "s43_0", f44: 440, f45: "s45_0", f46: 460, f47: "s47_0", f48: 480, f49: "s49_0", f50: 500, f51: "s51_0", f52: 520, f53: "s53_0", f54: 540, f55: "s55_0", f56: 560, f57: "s57_0", f58: 580, f59: "s59_0", f60: 600, f61: "s61_0")
+  let b = a
+  let c = a with (f1: "changed", f61: "end")
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "62 " ++ same ++ " " ++ d.f1 ++ " " ++ d.f61
+end fn try62
+
+fn try63() -> String do
+  let a = S63(f0: 0, f1: "s1_0", f2: 20, f3: "s3_0", f4: 40, f5: "s5_0", f6: 60, f7: "s7_0", f8: 80, f9: "s9_0", f10: 100, f11: "s11_0", f12: 120, f13: "s13_0", f14: 140, f15: "s15_0", f16: 160, f17: "s17_0", f18: 180, f19: "s19_0", f20: 200, f21: "s21_0", f22: 220, f23: "s23_0", f24: 240, f25: "s25_0", f26: 260, f27: "s27_0", f28: 280, f29: "s29_0", f30: 300, f31: "s31_0", f32: 320, f33: "s33_0", f34: 340, f35: "s35_0", f36: 360, f37: "s37_0", f38: 380, f39: "s39_0", f40: 400, f41: "s41_0", f42: 420, f43: "s43_0", f44: 440, f45: "s45_0", f46: 460, f47: "s47_0", f48: 480, f49: "s49_0", f50: 500, f51: "s51_0", f52: 520, f53: "s53_0", f54: 540, f55: "s55_0", f56: 560, f57: "s57_0", f58: 580, f59: "s59_0", f60: 600, f61: "s61_0", f62: 620)
+  let b = a
+  let c = a with (f1: "changed", f62: -7)
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "63 " ++ same ++ " " ++ d.f1 ++ " " ++ int_to_str(d.f62)
+end fn try63
+
+fn try64() -> String do
+  let a = S64(f0: 0, f1: "s1_0", f2: 20, f3: "s3_0", f4: 40, f5: "s5_0", f6: 60, f7: "s7_0", f8: 80, f9: "s9_0", f10: 100, f11: "s11_0", f12: 120, f13: "s13_0", f14: 140, f15: "s15_0", f16: 160, f17: "s17_0", f18: 180, f19: "s19_0", f20: 200, f21: "s21_0", f22: 220, f23: "s23_0", f24: 240, f25: "s25_0", f26: 260, f27: "s27_0", f28: 280, f29: "s29_0", f30: 300, f31: "s31_0", f32: 320, f33: "s33_0", f34: 340, f35: "s35_0", f36: 360, f37: "s37_0", f38: 380, f39: "s39_0", f40: 400, f41: "s41_0", f42: 420, f43: "s43_0", f44: 440, f45: "s45_0", f46: 460, f47: "s47_0", f48: 480, f49: "s49_0", f50: 500, f51: "s51_0", f52: 520, f53: "s53_0", f54: 540, f55: "s55_0", f56: 560, f57: "s57_0", f58: 580, f59: "s59_0", f60: 600, f61: "s61_0", f62: 620, f63: "s63_0")
+  let b = a
+  let c = a with (f1: "changed", f63: "end")
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "64 " ++ same ++ " " ++ d.f1 ++ " " ++ d.f63
+end fn try64
+
+fn try65() -> String do
+  let a = S65(f0: 0, f1: "s1_0", f2: 20, f3: "s3_0", f4: 40, f5: "s5_0", f6: 60, f7: "s7_0", f8: 80, f9: "s9_0", f10: 100, f11: "s11_0", f12: 120, f13: "s13_0", f14: 140, f15: "s15_0", f16: 160, f17: "s17_0", f18: 180, f19: "s19_0", f20: 200, f21: "s21_0", f22: 220, f23: "s23_0", f24: 240, f25: "s25_0", f26: 260, f27: "s27_0", f28: 280, f29: "s29_0", f30: 300, f31: "s31_0", f32: 320, f33: "s33_0", f34: 340, f35: "s35_0", f36: 360, f37: "s37_0", f38: 380, f39: "s39_0", f40: 400, f41: "s41_0", f42: 420, f43: "s43_0", f44: 440, f45: "s45_0", f46: 460, f47: "s47_0", f48: 480, f49: "s49_0", f50: 500, f51: "s51_0", f52: 520, f53: "s53_0", f54: 540, f55: "s55_0", f56: 560, f57: "s57_0", f58: 580, f59: "s59_0", f60: 600, f61: "s61_0", f62: 620, f63: "s63_0", f64: 640)
+  let b = a
+  let c = a with (f1: "changed", f64: -7)
+  var d = c
+  set d = d with (f0: 99)
+  var same = "differs"
+  if (a == b) and (a != c) and (c != d) and (d.f0 == 99) and (a.f0 == 0) and (c.f1 == "changed") and (a.f1 == "s1_0") then
+    set same = "ok"
+  end if
+  return "65 " ++ same ++ " " ++ d.f1 ++ " " ++ int_to_str(d.f64)
+end fn try65
+
+fn show(e: E) -> String do
+  match e
+  case V15(g0: x0, g1: x1, g2: x2, g3: x3, g4: x4, g5: x5, g6: x6, g7: x7, g8: x8, g9: x9, g10: x10, g11: x11, g12: x12, g13: x13, g14: x14) then
+    return "V15 " ++ x0 ++ " " ++ x14
+  case V16(g0: x0, g1: x1, g2: x2, g3: x3, g4: x4, g5: x5, g6: x6, g7: x7, g8: x8, g9: x9, g10: x10, g11: x11, g12: x12, g13: x13, g14: x14, g15: x15) then
+    return "V16 " ++ x0 ++ " " ++ x14
+  case V17(g0: x0, g1: x1, g2: x2, g3: x3, g4: x4, g5: x5, g6: x6, g7: x7, g8: x8, g9: x9, g10: x10, g11: x11, g12: x12, g13: x13, g14: x14, g15: x15, g16: x16) then
+    return "V17 " ++ x0 ++ " " ++ x16
+  case None0 then
+    return "None0"
+  end match
+end fn show
+
+fn main() uses console do
+  print(try1() ++ "\n")
+  print(try2() ++ "\n")
+  print(try15() ++ "\n")
+  print(try16() ++ "\n")
+  print(try17() ++ "\n")
+  print(try62() ++ "\n")
+  print(try63() ++ "\n")
+  print(try64() ++ "\n")
+  print(try65() ++ "\n")
+  let v15 = E.V15(g0: "s1_15", g1: 35, g2: "s3_15", g3: 55, g4: "s5_15", g5: 75, g6: "s7_15", g7: 95, g8: "s9_15", g9: 115, g10: "s11_15", g11: 135, g12: "s13_15", g13: 155, g14: "s15_15")
+  let w15 = v15
+  if v15 == w15 then
+    print(show(w15) ++ "\n")
+  end if
+  let v16 = E.V16(g0: "s1_16", g1: 36, g2: "s3_16", g3: 56, g4: "s5_16", g5: 76, g6: "s7_16", g7: 96, g8: "s9_16", g9: 116, g10: "s11_16", g11: 136, g12: "s13_16", g13: 156, g14: "s15_16", g15: 176)
+  let w16 = v16
+  if v16 == w16 then
+    print(show(w16) ++ "\n")
+  end if
+  let v17 = E.V17(g0: "s1_17", g1: 37, g2: "s3_17", g3: 57, g4: "s5_17", g5: 77, g6: "s7_17", g7: 97, g8: "s9_17", g9: 117, g10: "s11_17", g11: 137, g12: "s13_17", g13: 157, g14: "s15_17", g15: 177, g16: "s17_17")
+  let w17 = v17
+  if v17 == w17 then
+    print(show(w17) ++ "\n")
+  end if
+  print(show(E.None0) ++ "\n")
+  // A string that grows where it is, then outgrows its block twice.
+  var s = "seed"
+  let kept = s
+  for i in 0..2000 invariant len(s) == (4 + i) do
+    set s = s ++ "x"
+  end for
+  let mid = s
+  for i in 0..3000 invariant len(s) == (2004 + (2 * i)) do
+    set s = s ++ "yz"
+  end for
+  print(kept ++ " " ++ int_to_str(len(mid)) ++ " " ++ int_to_str(len(s)) ++ " " ++ slice(of: s, from: 2002, to: 2008) ++ "\n")
+end fn main

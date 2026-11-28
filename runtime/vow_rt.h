@@ -1,7 +1,7 @@
 // Vow runtime, reference counted.
 //
 // Every Vow value is one 64-bit word (V). Integers and booleans are unboxed; everything
-// else is a pointer to a heap object, preceded by a 16-byte header holding its
+// else is a pointer to a heap object, preceded by an 8-byte header holding its
 // reference count and layout. Objects are freed when their count reaches zero, and an
 // object with a count of one is updated in place by `with`, `push`, `set_at` and
 // `insert`, which preserves value semantics because nothing else can see it.
@@ -97,37 +97,54 @@ static void *vow_xrealloc(void *old, size_t n) {
 
 enum { VK_FIELDS, VK_STR, VK_LIST, VK_BUF, VK_NODE, VK_HASH };
 
+// The header is 8 bytes. What does not fit in it goes in one more word before it,
+// which only the objects that need it have (VF_PREFIX): a struct or variant of more
+// than 16 words, and a string that has been given room to grow.
 typedef struct {
     int32_t rc;     // reference count; -1 for immortal objects (literals, None)
     uint8_t kind;   // VK_*
     uint8_t flags;  // lists and buffers: elements are heap values; nodes: see below;
-                    // VK_FIELDS: the object is wide (more than 63 words)
-    uint16_t words; // VK_FIELDS: number of payload words
-    uint64_t mask;  // VK_FIELDS: bit i set when payload word i is a heap value; for a
-                    // wide object, a pointer to a static array of such masks instead.
-                    // VK_STR: the bytes there is room for, once the string has been
-                    // appended to (vstr_append_n); 0 while that is its length
+                    // VK_FIELDS without VF_PREFIX: the number of payload words (0 to 16);
+                    // with it: VF_WIDE if the object has more than 63 words
+                    // VK_STR: VF_PREFIX, VF_GREW
+    uint16_t info;  // VK_FIELDS without VF_PREFIX: bit i set when payload word i is a
+                    // heap value; with it: the number of payload words
 } VHdr;
 
+#define VF_PREFIX 0x80 // a word precedes the header: for VK_FIELDS the mask of heap
+                       // words (or, with VF_WIDE, a pointer to a static array of such
+                       // masks); for VK_STR the bytes there is room for
+#define VF_WIDE 0x40
+#define VF_GREW 0x20 // VK_STR: appended to where it was, so the next block is roomier
+#define VOW_SMALL_WORDS 16
+
 #define VH(x) ((VHdr *)((char *)(uintptr_t)(x) - sizeof(VHdr)))
+#define VOW_PREFIX(h) (((uint64_t *)(h))[-1])
+
+// The number of payload words of a VK_FIELDS object.
+static inline int vow_words(const VHdr *h) { return (h->flags & VF_PREFIX) ? h->info : h->flags; }
 
 // Whether payload word i of a VK_FIELDS object holds a heap value: bit i % 64 of
-// vow_bitmap(h)[i / 64].
-static inline const uint64_t *vow_bitmap(const VHdr *h) {
-    return h->flags ? (const uint64_t *)(uintptr_t)h->mask : &h->mask;
+// vow_bitmap(h, &tmp)[i / 64]. (tmp is where the mask of a small object is put.)
+static inline const uint64_t *vow_bitmap(const VHdr *h, uint64_t *tmp) {
+    if (!(h->flags & VF_PREFIX)) {
+        *tmp = h->info;
+        return tmp;
+    }
+    return (h->flags & VF_WIDE) ? (const uint64_t *)(uintptr_t)VOW_PREFIX(h) : &VOW_PREFIX(h);
 }
 #define VOW_HEAP_WORD(m, i) (((m)[(i) >> 6] >> ((i) & 63)) & 1)
 
-// ---- allocation: size classes of 16 bytes with free lists, carved from chunks ----
+// ---- allocation: size classes of 8 bytes with free lists, carved from chunks ----
 
-#define VOW_CLASSES 64
+#define VOW_CLASSES 128
 static void *vow_freelist[VOW_CLASSES + 1];
 static char *vow_chunk;
 static size_t vow_chunk_left;
 static int64_t vow_live, vow_immortals;
 
 static void *vow_raw_alloc(size_t n) {
-    size_t c = n / 16;
+    size_t c = n / 8;
     if (c <= VOW_CLASSES) {
         void *p = vow_freelist[c];
         if (p) {
@@ -149,13 +166,16 @@ static void *vow_raw_alloc(size_t n) {
     return p;
 }
 
-static void vow_raw_free(void *p, size_t n) {
+// Frees the block of n bytes that the object with header h is in (the block begins at
+// the header, or at the word before it).
+static void vow_raw_free(VHdr *h, size_t n) {
+    void *p = (h->flags & VF_PREFIX) ? (void *)((uint64_t *)h - 1) : (void *)h;
 #ifdef VOW_RC_DEBUG
-    VHdr *h = (VHdr *)p;
-    memset((char *)p + sizeof(VHdr), 0xdd, n - sizeof(VHdr));
+    char *payload = (char *)h + sizeof(VHdr);
+    memset(payload, 0xdd, n - (size_t)(payload - (char *)p));
     h->rc = 0; // a freed object: any later use panics
 #else
-    size_t c = n / 16;
+    size_t c = n / 8;
     if (c <= VOW_CLASSES) {
         *(void **)p = vow_freelist[c];
         vow_freelist[c] = p;
@@ -165,15 +185,19 @@ static void vow_raw_free(void *p, size_t n) {
 #endif
 }
 
-static inline size_t vow_round(size_t n) { return (n + 15) & ~(size_t)15; }
+static inline size_t vow_round(size_t n) { return (n + 7) & ~(size_t)7; }
 
-static V vow_obj(uint8_t kind, uint8_t flags, uint16_t words, uint64_t mask, size_t payload) {
-    VHdr *h = (VHdr *)vow_raw_alloc(vow_round(sizeof(VHdr) + payload));
+// A new object of the kind with room for payload bytes; with VF_PREFIX in flags, the
+// word before its header is prefix.
+static V vow_obj(uint8_t kind, uint8_t flags, uint16_t info, uint64_t prefix, size_t payload) {
+    size_t before = (flags & VF_PREFIX) ? sizeof(uint64_t) : 0;
+    char *p = (char *)vow_raw_alloc(vow_round(before + sizeof(VHdr) + payload));
+    VHdr *h = (VHdr *)(p + before);
+    if (before) VOW_PREFIX(h) = prefix;
     h->rc = 1;
     h->kind = kind;
     h->flags = flags;
-    h->words = words;
-    h->mask = mask;
+    h->info = info;
     vow_live++;
     return (V)(uintptr_t)((char *)h + sizeof(VHdr));
 }
@@ -262,10 +286,20 @@ static inline uint64_t *vhm_hashes(V h) { return (uint64_t *)((char *)(uintptr_t
 static inline V *vhm_keyarr(V h) { return (V *)(vhm_hashes(h) + VHM(h)->cap); }
 static inline V *vhm_valarr(V h) { return vhm_keyarr(h) + VHM(h)->cap; }
 
+// The bytes a string has room for: what it was given to grow in, or else its length.
+static inline int64_t vow_str_room(const VHdr *h, V x) {
+    return (h->flags & VF_PREFIX) ? (int64_t)VOW_PREFIX(h) : VS(x)->len;
+}
+
+// The size of the block an object is in.
 static size_t vow_size(VHdr *h, V x) {
+    size_t before = (h->flags & VF_PREFIX) ? sizeof(uint64_t) : 0;
     switch (h->kind) {
-    case VK_FIELDS: return vow_round(sizeof(VHdr) + (size_t)(h->words > 0 ? h->words : 1) * sizeof(V));
-    case VK_STR: return vow_round(sizeof(VHdr) + sizeof(VStr) + (size_t)(h->mask ? (int64_t)h->mask : VS(x)->len) + 1);
+    case VK_FIELDS: {
+        int w = vow_words(h);
+        return vow_round(before + sizeof(VHdr) + (size_t)(w > 0 ? w : 1) * sizeof(V));
+    }
+    case VK_STR: return vow_round(before + sizeof(VHdr) + sizeof(VStr) + (size_t)vow_str_room(h, x) + 1);
     case VK_LIST: return vow_round(sizeof(VHdr) + sizeof(VList));
     case VK_BUF: return vow_round(sizeof(VHdr) + sizeof(VBuf) + (size_t)VB(x)->cap * sizeof(V));
     case VK_HASH: return vow_round(sizeof(VHdr) + sizeof(VHash) + (size_t)VHM(x)->cap * 3 * sizeof(V));
@@ -308,8 +342,10 @@ static void vow_destroy(V x) {
         VHdr *h = VH(y);
         switch (h->kind) {
         case VK_FIELDS: {
-            const uint64_t *m = vow_bitmap(h);
-            for (int i = 0; i < h->words; i++)
+            uint64_t small;
+            const uint64_t *m = vow_bitmap(h, &small);
+            int words = vow_words(h);
+            for (int i = 0; i < words; i++)
                 if (VOW_HEAP_WORD(m, i)) vow_release(VP(y)[i]);
             break;
         }
@@ -614,14 +650,19 @@ static V vstr_append_n(V a, int64_t k, const V *parts) {
     VHdr *h = VH(a);
     V s = a;
     if (h->rc == 1) {
-        size_t fixed = sizeof(VHdr) + sizeof(VStr) + 1;
-        int64_t room = (int64_t)(vow_round(fixed + (size_t)(h->mask ? (int64_t)h->mask : la)) - fixed);
+        // What the block holds besides the bytes; the block is a whole number of words,
+        // so there is usually room for a few bytes more than were asked for.
+        size_t fixed = ((h->flags & VF_PREFIX) ? sizeof(uint64_t) : 0) + sizeof(VHdr) + sizeof(VStr) + 1;
+        int64_t room = (int64_t)(vow_round(fixed + (size_t)vow_str_room(h, a)) - fixed);
         if (need <= room) {
-            h->mask = (uint64_t)room;
+            // A string with no stated room is as large as its length says, and the
+            // longer one is in the same block: nothing to record but that it grew.
+            h->flags |= VF_GREW;
         } else {
-            int64_t cap = h->mask ? need * 2 : need;
+            int64_t cap = (h->flags & (VF_PREFIX | VF_GREW)) ? need * 2 : need;
+            fixed = sizeof(uint64_t) + sizeof(VHdr) + sizeof(VStr) + 1;
             cap = (int64_t)(vow_round(fixed + (size_t)cap) - fixed);
-            s = vow_obj(VK_STR, 0, 0, (uint64_t)cap, sizeof(VStr) + (size_t)cap + 1);
+            s = vow_obj(VK_STR, VF_PREFIX, 0, (uint64_t)cap, sizeof(VStr) + (size_t)cap + 1);
             memcpy(VS(s)->data, VS(a)->data, (size_t)la);
         }
     } else {
@@ -744,9 +785,11 @@ static V vhash(V s) {
 
 // ---- structs, enums and options ----
 
+// An object of up to 63 words; bit i of mask says whether word i is a heap value.
 static V vow_fields(int64_t words, uint64_t mask) {
     size_t n = (size_t)(words > 0 ? words : 1) * sizeof(V);
-    V r = vow_obj(VK_FIELDS, 0, (uint16_t)words, mask, n);
+    V r = words <= VOW_SMALL_WORDS ? vow_obj(VK_FIELDS, (uint8_t)words, (uint16_t)mask, 0, n)
+                                   : vow_obj(VK_FIELDS, VF_PREFIX, (uint16_t)words, mask, n);
     memset(VP(r), 0, n);
     return r;
 }
@@ -755,7 +798,7 @@ static V vow_fields(int64_t words, uint64_t mask) {
 // outlives the object.
 static V vow_fields_wide(int64_t words, const uint64_t *bitmap) {
     size_t n = (size_t)words * sizeof(V);
-    V r = vow_obj(VK_FIELDS, 1, (uint16_t)words, (uint64_t)(uintptr_t)bitmap, n);
+    V r = vow_obj(VK_FIELDS, VF_PREFIX | VF_WIDE, (uint16_t)words, (uint64_t)(uintptr_t)bitmap, n);
     memset(VP(r), 0, n);
     return r;
 }
@@ -765,11 +808,12 @@ static V vow_fields_wide(int64_t words, const uint64_t *bitmap) {
 static V vow_with(V base) {
     VHdr *h = VH(base);
     if (h->rc == 1) return base;
-    V r = vow_fields(h->words, h->mask);
-    VH(r)->flags = h->flags;
-    memcpy(VP(r), VP(base), (size_t)h->words * sizeof(V));
-    const uint64_t *m = vow_bitmap(h);
-    for (int i = 0; i < h->words; i++)
+    uint64_t small;
+    const uint64_t *m = vow_bitmap(h, &small);
+    int words = vow_words(h);
+    V r = (h->flags & VF_WIDE) ? vow_fields_wide(words, m) : vow_fields(words, m[0]);
+    memcpy(VP(r), VP(base), (size_t)words * sizeof(V));
+    for (int i = 0; i < words; i++)
         if (VOW_HEAP_WORD(m, i)) vdup(VP(r)[i]);
     vdrop(base);
     return r;

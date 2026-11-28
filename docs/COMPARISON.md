@@ -116,12 +116,12 @@ on an Apple M1 Pro; memory is the peak footprint.
 
 | Benchmark | Vow | C | Rust | Go | JavaScript | Python |
 |---|---|---|---|---|---|---|
-| binary-trees, depth 18 (allocation) | **0.95 s**, 49 MB | 1.13 s, 17 MB | 1.20 s, 17 MB | 1.57 s, 43 MB | 0.60 s, 431 MB | 5.53 s, 38 MB |
-| fannkuch-redux, n = 10 (array updates) | 0.24 s, 1 MB | 0.18 s, 1 MB | 0.19 s, 1 MB | 0.17 s, 2 MB | 0.23 s, 13 MB | 4.45 s, 6 MB |
-| k-nucleotide, 500k bases (hash maps) | 0.18 s, 25 MB | 0.06 s, 18 MB | 0.10 s, 15 MB | 0.11 s, 31 MB | 0.31 s, 69 MB | 0.50 s, 23 MB |
-| n-body, 5M steps (floating point) | 0.45 s, 1 MB | 0.27 s, 1 MB | 0.15 s, 1 MB | 0.25 s, 2 MB | 0.37 s, 15 MB | 22.6 s, 6 MB |
-| spectral-norm, n = 2000 (floating-point loops) | 0.25 s, 1 MB | 0.16 s, 1 MB | 0.16 s, 1 MB | 0.16 s, 3 MB | 0.39 s, 15 MB | 20.6 s, 6 MB |
-| mandelbrot, 2000 x 2000 (floating point, binary output) | **0.25 s**, 2 MB | 0.25 s, 1 MB | 0.24 s, 2 MB | 0.24 s, 2 MB | 0.27 s, 15 MB | 25.6 s, 6 MB |
+| binary-trees, depth 18 (allocation) | **0.80 s**, 33 MB | 0.97 s, 17 MB | 1.01 s, 17 MB | 1.55 s, 41 MB | 0.58 s, 428 MB | 5.46 s, 38 MB |
+| fannkuch-redux, n = 10 (array updates) | 0.25 s, 1 MB | 0.17 s, 1 MB | 0.19 s, 1 MB | 0.17 s, 2 MB | 0.23 s, 13 MB | 4.42 s, 6 MB |
+| k-nucleotide, 500k bases (hash maps) | 0.13 s, 27 MB | 0.06 s, 18 MB | 0.10 s, 15 MB | 0.11 s, 31 MB | 0.30 s, 69 MB | 0.49 s, 23 MB |
+| n-body, 5M steps (floating point) | 0.44 s, 1 MB | 0.27 s, 1 MB | 0.15 s, 1 MB | 0.25 s, 3 MB | 0.37 s, 15 MB | 22.5 s, 6 MB |
+| spectral-norm, n = 2000 (floating-point loops) | 0.25 s, 1 MB | 0.16 s, 1 MB | 0.16 s, 1 MB | 0.16 s, 3 MB | 0.38 s, 15 MB | 20.5 s, 6 MB |
+| mandelbrot, 2000 x 2000 (floating point, binary output) | **0.24 s**, 2 MB | 0.24 s, 1 MB | 0.24 s, 2 MB | 0.24 s, 3 MB | 0.27 s, 15 MB | 26.6 s, 6 MB |
 
 Full results, toolchain versions and the programs are in
 [the benchmark results](../bench/RESULTS.md); `bench/run.py` reproduces them.
@@ -138,7 +138,7 @@ What the numbers say:
 - **Allocation is fast.** binary-trees, which allocates and frees millions of small
   objects, runs faster than C's `malloc`/`free`, thanks to a size-class allocator.
 - **Hash maps are competitive.** k-nucleotide, which counts substrings in a
-  `HashMap`, runs about three times as long as C, and faster than JavaScript and
+  `HashMap`, runs a little over twice as long as C, and faster than JavaScript and
   Python. The ordered `Map`, a persistent tree with cheap snapshots, took 1.04 s.
 - **Proofs remove bounds checks**, so verified indexing costs nothing at runtime.
 - **Floating-point code runs close to C.** A `Float` is an unboxed double, and its

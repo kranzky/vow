@@ -798,7 +798,7 @@ to the same tokens and has the same comments. `--check` reports instead of writi
 
 Every value is one 64-bit word. Integers and booleans are unboxed. Strings, lists,
 maps, structs and enums are pointers to immutable heap objects, each with a reference
-count. An object is freed as soon as nothing refers to it (cycles cannot occur, because
+count in a header of 8 bytes (a struct of three fields takes 32 bytes). An object is freed as soon as nothing refers to it (cycles cannot occur, because
 values are immutable). When an object has a single reference, `with`, `push`, `set_at`,
 `insert` and `++` update it in place instead of copying, and `slice` of a list from 0
 shortens it in place (`set xs = slice(of: xs, from: 0, to: len(xs) - 1)` takes the last

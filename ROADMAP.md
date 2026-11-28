@@ -213,8 +213,10 @@ Speed of the runtime and generated code:
       (binarytrees: 0.97 s to 0.78 s)
 - [x] P5: `value_or(opt: lookup(...), default: d)` without allocating an Option
 - [x] P6a: shared constants for variants without fields
-- [ ] P6b: an 8-byte object header with per-type descriptors (a three-word node goes
-      from 48 to 32 bytes; also removes the special case for wide objects in A3)
+- [x] P6b: an 8-byte object header (a struct or variant of up to 16 words keeps its
+      layout in the header itself; a larger one, and a string given room to grow, has
+      one more word before it), and blocks sized in steps of 8 bytes: a three-word node
+      goes from 48 to 32 bytes, binarytrees from 49 to 33 MB
 - [x] P7: `float_to_str` without 17 print-and-parse round trips
 
 Language server:

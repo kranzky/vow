@@ -80,6 +80,10 @@
   `atan`, `atan2(y: y, x: x)` and `pow_float(base: b, exp: e)`. A program may no longer
   declare a function with one of these names, or with the name of another new
   built-in.
+- Objects are smaller: the header of every heap object is 8 bytes, not 16, and blocks
+  are sized in steps of 8 bytes. A struct, variant or option is 8 or 16 bytes smaller
+  (a node of three words: 48 bytes to 32). binarytrees uses 33 MB where it used 49,
+  and the compiler compiling itself 38 MB where it used 45.
 - `make bootstrap` with `-j` could run the seed compiler while another job was still
   writing it.
 

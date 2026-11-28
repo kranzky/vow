@@ -750,10 +750,17 @@ soundness bug, and slowness limits what can be fuzzed.
   tag below 256 (a variant without fields is only its tag, so the object is shared by
   enums too). A tree benchmark with `Tree.Leaf` written where a leaf is wanted: 26 MB
   and 1.54 s, from 43 MB and 1.67 s. Test: `tests/run/variant_shared.vow`.
-- **Not done.** The 8-byte header. It changes the layout of every object the runtime
-  makes and every place that reads a header (`with`, release, equality, measures,
-  strings' capacity), and the generated C that makes objects. Its gain is memory for
-  objects with an even number of payload words; it is a task of its own (P6b).
+- **Done, the second part (P6b).** The header is 8 bytes: reference count, kind,
+  flags and 16 bits. A struct or variant of up to 16 words keeps its word count in the
+  flags and its mask of heap words in the 16 bits, so it needs nothing more. What does
+  not fit goes in one word before the header, which only these objects have: the mask
+  of a struct of 17 to 63 words, the pointer to the bitmap of a wider one, and the
+  capacity of a string that has outgrown its block. Blocks are sized in steps of 8
+  bytes, not 16, so every struct, variant and option is 8 or 16 bytes smaller. No
+  per-type descriptors were needed, and the generated C is unchanged (`vow_fields`
+  and `vow_fields_wide` take what they took). The special case for wide objects (A3)
+  stays, as one flag. binarytrees: 49.4 MB to 33.3 MB, and 0.83 s to 0.80 s; the
+  compiler compiling itself: 44.7 MB to 38.0 MB.
 
 ### P7. `float_to_str` makes up to 17 print-and-parse round trips (measured by one reviewer)
 

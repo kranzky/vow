@@ -4,7 +4,7 @@ fn runtime_header() -> String do
   return ("// Vow runtime, reference counted.\n" ++
     "//\n" ++
     "// Every Vow value is one 64-bit word (V). Integers and booleans are unboxed; everything\n" ++
-    "// else is a pointer to a heap object, preceded by a 16-byte header holding its\n" ++
+    "// else is a pointer to a heap object, preceded by an 8-byte header holding its\n" ++
     "// reference count and layout. Objects are freed when their count reaches zero, and an\n" ++
     "// object with a count of one is updated in place by `with`, `push`, `set_at` and\n" ++
     "// `insert`, which preserves value semantics because nothing else can see it.\n" ++
@@ -100,37 +100,54 @@ fn runtime_header() -> String do
     "\n" ++
     "enum { VK_FIELDS, VK_STR, VK_LIST, VK_BUF, VK_NODE, VK_HASH };\n" ++
     "\n" ++
+    "// The header is 8 bytes. What does not fit in it goes in one more word before it,\n" ++
+    "// which only the objects that need it have (VF_PREFIX): a struct or variant of more\n" ++
+    "// than 16 words, and a string that has been given room to grow.\n" ++
     "typedef struct {\n" ++
     "    int32_t rc;     // reference count; -1 for immortal objects (literals, None)\n" ++
     "    uint8_t kind;   // VK_*\n" ++
     "    uint8_t flags;  // lists and buffers: elements are heap values; nodes: see below;\n" ++
-    "                    // VK_FIELDS: the object is wide (more than 63 words)\n" ++
-    "    uint16_t words; // VK_FIELDS: number of payload words\n" ++
-    "    uint64_t mask;  // VK_FIELDS: bit i set when payload word i is a heap value; for a\n" ++
-    "                    // wide object, a pointer to a static array of such masks instead.\n" ++
-    "                    // VK_STR: the bytes there is room for, once the string has been\n" ++
-    "                    // appended to (vstr_append_n); 0 while that is its length\n" ++
+    "                    // VK_FIELDS without VF_PREFIX: the number of payload words (0 to 16);\n" ++
+    "                    // with it: VF_WIDE if the object has more than 63 words\n" ++
+    "                    // VK_STR: VF_PREFIX, VF_GREW\n" ++
+    "    uint16_t info;  // VK_FIELDS without VF_PREFIX: bit i set when payload word i is a\n" ++
+    "                    // heap value; with it: the number of payload words\n" ++
     "} VHdr;\n" ++
     "\n" ++
+    "#define VF_PREFIX 0x80 // a word precedes the header: for VK_FIELDS the mask of heap\n" ++
+    "                       // words (or, with VF_WIDE, a pointer to a static array of such\n" ++
+    "                       // masks); for VK_STR the bytes there is room for\n" ++
+    "#define VF_WIDE 0x40\n" ++
+    "#define VF_GREW 0x20 // VK_STR: appended to where it was, so the next block is roomier\n" ++
+    "#define VOW_SMALL_WORDS 16\n" ++
+    "\n" ++
     "#define VH(x) ((VHdr *)((char *)(uintptr_t)(x) - sizeof(VHdr)))\n" ++
+    "#define VOW_PREFIX(h) (((uint64_t *)(h))[-1])\n" ++
+    "\n" ++
+    "// The number of payload words of a VK_FIELDS object.\n" ++
+    "static inline int vow_words(const VHdr *h) { return (h->flags & VF_PREFIX) ? h->info : h->flags; }\n" ++
     "\n" ++
     "// Whether payload word i of a VK_FIELDS object holds a heap value: bit i % 64 of\n" ++
-    "// vow_bitmap(h)[i / 64].\n" ++
-    "static inline const uint64_t *vow_bitmap(const VHdr *h) {\n" ++
-    "    return h->flags ? (const uint64_t *)(uintptr_t)h->mask : &h->mask;\n" ++
+    "// vow_bitmap(h, &tmp)[i / 64]. (tmp is where the mask of a small object is put.)\n" ++
+    "static inline const uint64_t *vow_bitmap(const VHdr *h, uint64_t *tmp) {\n" ++
+    "    if (!(h->flags & VF_PREFIX)) {\n" ++
+    "        *tmp = h->info;\n" ++
+    "        return tmp;\n" ++
+    "    }\n" ++
+    "    return (h->flags & VF_WIDE) ? (const uint64_t *)(uintptr_t)VOW_PREFIX(h) : &VOW_PREFIX(h);\n" ++
     "}\n" ++
     "#define VOW_HEAP_WORD(m, i) (((m)[(i) >> 6] >> ((i) & 63)) & 1)\n" ++
     "\n" ++
-    "// ---- allocation: size classes of 16 bytes with free lists, carved from chunks ----\n" ++
+    "// ---- allocation: size classes of 8 bytes with free lists, carved from chunks ----\n" ++
     "\n" ++
-    "#define VOW_CLASSES 64\n" ++
+    "#define VOW_CLASSES 128\n" ++
     "static void *vow_freelist[VOW_CLASSES + 1];\n" ++
     "static char *vow_chunk;\n" ++
     "static size_t vow_chunk_left;\n" ++
     "static int64_t vow_live, vow_immortals;\n" ++
     "\n" ++
     "static void *vow_raw_alloc(size_t n) {\n" ++
-    "    size_t c = n / 16;\n" ++
+    "    size_t c = n / 8;\n" ++
     "    if (c <= VOW_CLASSES) {\n" ++
     "        void *p = vow_freelist[c];\n" ++
     "        if (p) {\n" ++
@@ -152,13 +169,16 @@ fn runtime_header() -> String do
     "    return p;\n" ++
     "}\n" ++
     "\n" ++
-    "static void vow_raw_free(void *p, size_t n) {\n" ++
+    "// Frees the block of n bytes that the object with header h is in (the block begins at\n" ++
+    "// the header, or at the word before it).\n" ++
+    "static void vow_raw_free(VHdr *h, size_t n) {\n" ++
+    "    void *p = (h->flags & VF_PREFIX) ? (void *)((uint64_t *)h - 1) : (void *)h;\n" ++
     "#ifdef VOW_RC_DEBUG\n" ++
-    "    VHdr *h = (VHdr *)p;\n" ++
-    "    memset((char *)p + sizeof(VHdr), 0xdd, n - sizeof(VHdr));\n" ++
+    "    char *payload = (char *)h + sizeof(VHdr);\n" ++
+    "    memset(payload, 0xdd, n - (size_t)(payload - (char *)p));\n" ++
     "    h->rc = 0; // a freed object: any later use panics\n" ++
     "#else\n" ++
-    "    size_t c = n / 16;\n" ++
+    "    size_t c = n / 8;\n" ++
     "    if (c <= VOW_CLASSES) {\n" ++
     "        *(void **)p = vow_freelist[c];\n" ++
     "        vow_freelist[c] = p;\n" ++
@@ -168,16 +188,20 @@ fn runtime_header() -> String do
     "#endif\n" ++
     "}\n" ++
     "\n" ++
-    "static inline size_t vow_round(size_t n) { return (n + 15) & ~(size_t)15; }\n" ++
+    "static inline size_t vow_round(size_t n) { return (n + 7) & ~(size_t)7; }\n" ++
     "\n" ++
-    "static V vow_obj(uint8_t kind, uint8_t flags, uint16_t words, uint64_t mask, size_t payload) {\n" ++
-    "    VHdr *h = (VHdr *)vow_raw_alloc(vow_round(sizeof(VHdr) + payload));\n" ++
+    "// A new object of the kind with room for payload bytes; with VF_PREFIX in flags, the\n" ++
+    "// word before its header is prefix.\n" ++
+    "static V vow_obj(uint8_t kind, uint8_t flags, uint16_t info, uint64_t prefix, size_t payload) {\n" ++
+    "    size_t before = (flags & VF_PREFIX) ? sizeof(uint64_t) : 0;\n" ++
+    "    char *p = (char *)vow_raw_alloc(vow_round(before + sizeof(VHdr) + payload));\n" ++
+    "    VHdr *h = (VHdr *)(p + before);\n" ++
+    "    if (before) VOW_PREFIX(h) = prefix;\n" ++
     "    h->rc = 1;\n" ++
     "    h->kind = kind;\n" ++
     "    h->flags = flags;\n" ++
-    "    h->words = words;\n" ++
-    "    h->mask = mask;\n" ++
-    "    vow_live++;\n" ++
+    "    h->info = info;\n") ++
+    ("    vow_live++;\n" ++
     "    return (V)(uintptr_t)((char *)h + sizeof(VHdr));\n" ++
     "}\n" ++
     "\n" ++
@@ -200,8 +224,8 @@ fn runtime_header() -> String do
     "    if (x) {\n" ++
     "        VHdr *h = VH(x);\n" ++
     "        VOW_ALIVE(h);\n" ++
-    "        if (h->rc > 0) h->rc++;\n") ++
-    ("    }\n" ++
+    "        if (h->rc > 0) h->rc++;\n" ++
+    "    }\n" ++
     "    return x;\n" ++
     "}\n" ++
     "\n" ++
@@ -265,10 +289,20 @@ fn runtime_header() -> String do
     "static inline V *vhm_keyarr(V h) { return (V *)(vhm_hashes(h) + VHM(h)->cap); }\n" ++
     "static inline V *vhm_valarr(V h) { return vhm_keyarr(h) + VHM(h)->cap; }\n" ++
     "\n" ++
+    "// The bytes a string has room for: what it was given to grow in, or else its length.\n" ++
+    "static inline int64_t vow_str_room(const VHdr *h, V x) {\n" ++
+    "    return (h->flags & VF_PREFIX) ? (int64_t)VOW_PREFIX(h) : VS(x)->len;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// The size of the block an object is in.\n" ++
     "static size_t vow_size(VHdr *h, V x) {\n" ++
+    "    size_t before = (h->flags & VF_PREFIX) ? sizeof(uint64_t) : 0;\n" ++
     "    switch (h->kind) {\n" ++
-    "    case VK_FIELDS: return vow_round(sizeof(VHdr) + (size_t)(h->words > 0 ? h->words : 1) * sizeof(V));\n" ++
-    "    case VK_STR: return vow_round(sizeof(VHdr) + sizeof(VStr) + (size_t)(h->mask ? (int64_t)h->mask : VS(x)->len) + 1);\n" ++
+    "    case VK_FIELDS: {\n" ++
+    "        int w = vow_words(h);\n" ++
+    "        return vow_round(before + sizeof(VHdr) + (size_t)(w > 0 ? w : 1) * sizeof(V));\n" ++
+    "    }\n" ++
+    "    case VK_STR: return vow_round(before + sizeof(VHdr) + sizeof(VStr) + (size_t)vow_str_room(h, x) + 1);\n" ++
     "    case VK_LIST: return vow_round(sizeof(VHdr) + sizeof(VList));\n" ++
     "    case VK_BUF: return vow_round(sizeof(VHdr) + sizeof(VBuf) + (size_t)VB(x)->cap * sizeof(V));\n" ++
     "    case VK_HASH: return vow_round(sizeof(VHdr) + sizeof(VHash) + (size_t)VHM(x)->cap * 3 * sizeof(V));\n" ++
@@ -311,8 +345,10 @@ fn runtime_header() -> String do
     "        VHdr *h = VH(y);\n" ++
     "        switch (h->kind) {\n" ++
     "        case VK_FIELDS: {\n" ++
-    "            const uint64_t *m = vow_bitmap(h);\n" ++
-    "            for (int i = 0; i < h->words; i++)\n" ++
+    "            uint64_t small;\n" ++
+    "            const uint64_t *m = vow_bitmap(h, &small);\n" ++
+    "            int words = vow_words(h);\n" ++
+    "            for (int i = 0; i < words; i++)\n" ++
     "                if (VOW_HEAP_WORD(m, i)) vow_release(VP(y)[i]);\n" ++
     "            break;\n" ++
     "        }\n" ++
@@ -364,8 +400,8 @@ fn runtime_header() -> String do
     "        vow_work = (VFrame *)realloc(vow_work, vow_wcap * sizeof(VFrame));\n" ++
     "        if (!vow_work) vow_panic(\"out of memory\");\n" ++
     "    }\n" ++
-    "    vow_work[vow_wlen].step = step;\n" ++
-    "    vow_work[vow_wlen].a = a;\n" ++
+    "    vow_work[vow_wlen].step = step;\n") ++
+    ("    vow_work[vow_wlen].a = a;\n" ++
     "    vow_work[vow_wlen].b = b;\n" ++
     "    vow_wlen++;\n" ++
     "}\n" ++
@@ -400,8 +436,8 @@ fn runtime_header() -> String do
     "static inline void vow_rank_meet(V a, V d) {\n" ++
     "    if (a != vow_rank_seek || vow_rank_found) return;\n" ++
     "    // Below an enum or a list: smaller. Reached only through structs that each have\n" ++
-    "    // one field with a rank: the same.\n") ++
-    ("    if (VI(d) >= 2) vow_rank_found = 1;\n" ++
+    "    // one field with a rank: the same.\n" ++
+    "    if (VI(d) >= 2) vow_rank_found = 1;\n" ++
     "    else if (VI(d) == 0) vow_rank_found = 2;\n" ++
     "}\n" ++
     "\n" ++
@@ -564,8 +600,8 @@ fn runtime_header() -> String do
     "static inline V vfadd(V a, V b) { return DV(VD(a) + VD(b)); }\n" ++
     "static inline V vfsub(V a, V b) { return DV(VD(a) - VD(b)); }\n" ++
     "static inline V vfmul(V a, V b) { return DV(VD(a) * VD(b)); }\n" ++
-    "static inline V vfdiv(V a, V b) { return DV(VD(a) / VD(b)); }\n" ++
-    "static inline V vfneg(V a) { return DV(-VD(a)); }\n" ++
+    "static inline V vfdiv(V a, V b) { return DV(VD(a) / VD(b)); }\n") ++
+    ("static inline V vfneg(V a) { return DV(-VD(a)); }\n" ++
     "static inline V vint_to_float(V n) { return DV((double)VI(n)); }\n" ++
     "static inline V vfloor(V x) { return DV(floor(VD(x))); }\n" ++
     "static inline V vceil(V x) { return DV(ceil(VD(x))); }\n" ++
@@ -600,8 +636,8 @@ fn runtime_header() -> String do
     "    int64_t n = VS(a)->len + VS(b)->len;\n" ++
     "    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)n + 1);\n" ++
     "    VS(s)->len = n;\n" ++
-    "    memcpy(VS(s)->data, VS(a)->data, (size_t)VS(a)->len);\n") ++
-    ("    memcpy(VS(s)->data + VS(a)->len, VS(b)->data, (size_t)VS(b)->len);\n" ++
+    "    memcpy(VS(s)->data, VS(a)->data, (size_t)VS(a)->len);\n" ++
+    "    memcpy(VS(s)->data + VS(a)->len, VS(b)->data, (size_t)VS(b)->len);\n" ++
     "    VS(s)->data[n] = 0;\n" ++
     "    return s;\n" ++
     "}\n" ++
@@ -617,14 +653,19 @@ fn runtime_header() -> String do
     "    VHdr *h = VH(a);\n" ++
     "    V s = a;\n" ++
     "    if (h->rc == 1) {\n" ++
-    "        size_t fixed = sizeof(VHdr) + sizeof(VStr) + 1;\n" ++
-    "        int64_t room = (int64_t)(vow_round(fixed + (size_t)(h->mask ? (int64_t)h->mask : la)) - fixed);\n" ++
+    "        // What the block holds besides the bytes; the block is a whole number of words,\n" ++
+    "        // so there is usually room for a few bytes more than were asked for.\n" ++
+    "        size_t fixed = ((h->flags & VF_PREFIX) ? sizeof(uint64_t) : 0) + sizeof(VHdr) + sizeof(VStr) + 1;\n" ++
+    "        int64_t room = (int64_t)(vow_round(fixed + (size_t)vow_str_room(h, a)) - fixed);\n" ++
     "        if (need <= room) {\n" ++
-    "            h->mask = (uint64_t)room;\n" ++
+    "            // A string with no stated room is as large as its length says, and the\n" ++
+    "            // longer one is in the same block: nothing to record but that it grew.\n" ++
+    "            h->flags |= VF_GREW;\n" ++
     "        } else {\n" ++
-    "            int64_t cap = h->mask ? need * 2 : need;\n" ++
+    "            int64_t cap = (h->flags & (VF_PREFIX | VF_GREW)) ? need * 2 : need;\n" ++
+    "            fixed = sizeof(uint64_t) + sizeof(VHdr) + sizeof(VStr) + 1;\n" ++
     "            cap = (int64_t)(vow_round(fixed + (size_t)cap) - fixed);\n" ++
-    "            s = vow_obj(VK_STR, 0, 0, (uint64_t)cap, sizeof(VStr) + (size_t)cap + 1);\n" ++
+    "            s = vow_obj(VK_STR, VF_PREFIX, 0, (uint64_t)cap, sizeof(VStr) + (size_t)cap + 1);\n" ++
     "            memcpy(VS(s)->data, VS(a)->data, (size_t)la);\n" ++
     "        }\n" ++
     "    } else {\n" ++
@@ -747,9 +788,11 @@ fn runtime_header() -> String do
     "\n" ++
     "// ---- structs, enums and options ----\n" ++
     "\n" ++
+    "// An object of up to 63 words; bit i of mask says whether word i is a heap value.\n" ++
     "static V vow_fields(int64_t words, uint64_t mask) {\n" ++
     "    size_t n = (size_t)(words > 0 ? words : 1) * sizeof(V);\n" ++
-    "    V r = vow_obj(VK_FIELDS, 0, (uint16_t)words, mask, n);\n" ++
+    "    V r = words <= VOW_SMALL_WORDS ? vow_obj(VK_FIELDS, (uint8_t)words, (uint16_t)mask, 0, n)\n" ++
+    "                                   : vow_obj(VK_FIELDS, VF_PREFIX, (uint16_t)words, mask, n);\n" ++
     "    memset(VP(r), 0, n);\n" ++
     "    return r;\n" ++
     "}\n" ++
@@ -757,8 +800,8 @@ fn runtime_header() -> String do
     "// An object of more than 63 words: bitmap has one mask for each 64 of them, and\n" ++
     "// outlives the object.\n" ++
     "static V vow_fields_wide(int64_t words, const uint64_t *bitmap) {\n" ++
-    "    size_t n = (size_t)words * sizeof(V);\n" ++
-    "    V r = vow_obj(VK_FIELDS, 1, (uint16_t)words, (uint64_t)(uintptr_t)bitmap, n);\n" ++
+    "    size_t n = (size_t)words * sizeof(V);\n") ++
+    ("    V r = vow_obj(VK_FIELDS, VF_PREFIX | VF_WIDE, (uint16_t)words, (uint64_t)(uintptr_t)bitmap, n);\n" ++
     "    memset(VP(r), 0, n);\n" ++
     "    return r;\n" ++
     "}\n" ++
@@ -768,11 +811,12 @@ fn runtime_header() -> String do
     "static V vow_with(V base) {\n" ++
     "    VHdr *h = VH(base);\n" ++
     "    if (h->rc == 1) return base;\n" ++
-    "    V r = vow_fields(h->words, h->mask);\n" ++
-    "    VH(r)->flags = h->flags;\n" ++
-    "    memcpy(VP(r), VP(base), (size_t)h->words * sizeof(V));\n" ++
-    "    const uint64_t *m = vow_bitmap(h);\n" ++
-    "    for (int i = 0; i < h->words; i++)\n" ++
+    "    uint64_t small;\n" ++
+    "    const uint64_t *m = vow_bitmap(h, &small);\n" ++
+    "    int words = vow_words(h);\n" ++
+    "    V r = (h->flags & VF_WIDE) ? vow_fields_wide(words, m) : vow_fields(words, m[0]);\n" ++
+    "    memcpy(VP(r), VP(base), (size_t)words * sizeof(V));\n" ++
+    "    for (int i = 0; i < words; i++)\n" ++
     "        if (VOW_HEAP_WORD(m, i)) vdup(VP(r)[i]);\n" ++
     "    vdrop(base);\n" ++
     "    return r;\n" ++
@@ -800,8 +844,8 @@ fn runtime_header() -> String do
     "        if (!vow_variant0_obj[tag]) {\n" ++
     "            V r = vow_immortal(vow_fields(1, 0));\n" ++
     "            VP(r)[0] = (V)tag;\n" ++
-    "            vow_variant0_obj[tag] = r;\n") ++
-    ("        }\n" ++
+    "            vow_variant0_obj[tag] = r;\n" ++
+    "        }\n" ++
     "        return vow_variant0_obj[tag];\n" ++
     "    }\n" ++
     "    V r = vow_fields(1, 0);\n" ++
@@ -956,8 +1000,8 @@ fn runtime_header() -> String do
     "        }\n" ++
     "    }\n" ++
     "    VB(nb)->items[n] = x;\n" ++
-    "    VB(nb)->used = n + 1;\n" ++
-    "    if (VH(l)->rc == 1) {\n" ++
+    "    VB(nb)->used = n + 1;\n") ++
+    ("    if (VH(l)->rc == 1) {\n" ++
     "        vdrop(L->buf);\n" ++
     "        L->buf = nb;\n" ++
     "        L->len = n + 1;\n" ++
@@ -1000,8 +1044,8 @@ fn runtime_header() -> String do
     "    return vlist_set_at_copy(l, i, x);\n" ++
     "}\n" ++
     "\n" ++
-    "#define vlist_set_at(l, i, x) vlist_set_at_at((l), (i), (x), __FILE__, __LINE__)\n") ++
-    ("\n" ++
+    "#define vlist_set_at(l, i, x) vlist_set_at_at((l), (i), (x), __FILE__, __LINE__)\n" ++
+    "\n" ++
     "// Takes element i out of l for an update that set_at then writes back (`set ps =\n" ++
     "// set_at(list: ps, at: i, value: ps[i] with (...))`): when l and its buffer are\n" ++
     "// unshared the element is moved out and its slot left empty, so that the update can be\n" ++
@@ -1156,8 +1200,8 @@ fn runtime_header() -> String do
     "}\n" ++
     "\n" ++
     "static V vn_rebalance(V n) {\n" ++
-    "    VNode *x = VN(n);\n" ++
-    "    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\n" ++
+    "    VNode *x = VN(n);\n") ++
+    ("    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\n" ++
     "    if (hl > hr + 1) {\n" ++
     "        if (vn_h(VN(x->left)->left) < vn_h(VN(x->left)->right)) x->left = vn_rot_left(vn_unshare(x->left));\n" ++
     "        return vn_rot_right(n);\n" ++
@@ -1200,8 +1244,8 @@ fn runtime_header() -> String do
     "    V n = m;\n" ++
     "    while (n) {\n" ++
     "        int c = vkey_cmp(k, VN(n)->key, flags);\n" ++
-    "        if (c == 0) return n;\n") ++
-    ("        n = c < 0 ? VN(n)->left : VN(n)->right;\n" ++
+    "        if (c == 0) return n;\n" ++
+    "        n = c < 0 ? VN(n)->left : VN(n)->right;\n" ++
     "    }\n" ++
     "    return 0;\n" ++
     "}\n" ++
@@ -1356,8 +1400,8 @@ fn runtime_header() -> String do
     "    if (flags & VN_VAL_HEAP) {\n" ++
     "        vdup(v);\n" ++
     "        vdrop(d);\n" ++
-    "    }\n" ++
-    "    return v;\n" ++
+    "    }\n") ++
+    ("    return v;\n" ++
     "}\n" ++
     "static inline V vhm_len(V h) { return h ? (V)VHM(h)->count : 0; }\n" ++
     "\n" ++
@@ -1400,8 +1444,8 @@ fn runtime_header() -> String do
     "static void vow_on_fault(int sig, siginfo_t *si, void *context) {\n" ++
     "    (void)context;\n" ++
     "    char *at = (char *)si->si_addr;\n" ++
-    "    size_t reach = vow_stack_limit + ((size_t)1 << 20);\n") ++
-    ("    if (at <= vow_stack_top && (size_t)(vow_stack_top - at) <= reach) {\n" ++
+    "    size_t reach = vow_stack_limit + ((size_t)1 << 20);\n" ++
+    "    if (at <= vow_stack_top && (size_t)(vow_stack_top - at) <= reach) {\n" ++
     "        static const char msg[] = \"vow: panic: stack overflow (recursion too deep)\\n\";\n" ++
     "        if (!vow_stdout_busy) fflush(stdout);\n" ++
     "        if (write(2, msg, sizeof msg - 1) < 0) _exit(101);\n" ++
@@ -1556,8 +1600,8 @@ fn runtime_header() -> String do
     "        if (strcmp(e->d_name, \".\") == 0 || strcmp(e->d_name, \"..\") == 0) continue;\n" ++
     "        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\n" ++
     "        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\n" ++
-    "    }\n" ++
-    "    closedir(d);\n" ++
+    "    }\n") ++
+    ("    closedir(d);\n" ++
     "    qsort(names, (size_t)n, sizeof(V), vow_name_cmp);\n" ++
     "    V l = vlist_empty(1);\n" ++
     "    for (int64_t i = 0; i < n; i++) l = vlist_push(l, names[i]);\n" ++
@@ -1600,8 +1644,8 @@ fn runtime_header() -> String do
     "    return vsome((V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000)), 0);\n" ++
     "}\n" ++
     "\n" ++
-    "static V vappend_file(V path, V contents) {\n") ++
-    ("    const char *p = vow_cpath(path);\n" ++
+    "static V vappend_file(V path, V contents) {\n" ++
+    "    const char *p = vow_cpath(path);\n" ++
     "    if (!p) return 0;\n" ++
     "    FILE *f = fopen(p, \"ab\");\n" ++
     "    if (!f) return 0;\n" ++
@@ -1756,8 +1800,8 @@ fn runtime_header() -> String do
     "    if (at == vow_sockets_len) {\n" ++
     "        int64_t n = vow_sockets_len ? vow_sockets_len * 2 : 16;\n" ++
     "        vow_sockets = (VowSocket *)vow_xrealloc(vow_sockets, sizeof(VowSocket) * (size_t)n);\n" ++
-    "        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));\n" ++
-    "        vow_sockets_len = n;\n" ++
+    "        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));\n") ++
+    ("        vow_sockets_len = n;\n" ++
     "    }\n" ++
     "    vow_sockets[at].fd = fd;\n" ++
     "    vow_sockets[at].kind = kind;\n" ++
@@ -1800,8 +1844,8 @@ fn runtime_header() -> String do
     "    char service[8];\n" ++
     "    snprintf(service, sizeof service, \"%d\", (int)VI(port));\n" ++
     "    struct addrinfo hints, *found = NULL;\n" ++
-    "    memset(&hints, 0, sizeof hints);\n") ++
-    ("    hints.ai_family = AF_UNSPEC;\n" ++
+    "    memset(&hints, 0, sizeof hints);\n" ++
+    "    hints.ai_family = AF_UNSPEC;\n" ++
     "    hints.ai_socktype = SOCK_STREAM;\n" ++
     "    hints.ai_flags = passive ? AI_PASSIVE : 0;\n" ++
     "    const char *name = VS(host)->len > 0 ? VS(host)->data : NULL;\n" ++
@@ -1956,8 +2000,8 @@ fn runtime_header() -> String do
     "static V vargs(void) {\n" ++
     "    V l = vlist_empty(1);\n" ++
     "    for (int i = 1; i < vow_argc; i++) l = vlist_push(l, vstr_new(vow_argv[i], (int64_t)strlen(vow_argv[i])));\n" ++
-    "    return l;\n" ++
-    "}\n" ++
+    "    return l;\n") ++
+    ("}\n" ++
     "\n" ++
     "// Standard input is read through this buffer and not stdio's, so that input_ready can\n" ++
     "// tell whether bytes already read from the descriptor are waiting.\n" ++
@@ -2000,8 +2044,8 @@ fn runtime_header() -> String do
     "        char *from = vow_in_buf + vow_in_pos;\n" ++
     "        char *nl = have > seen ? (char *)memchr(from + seen, '\\n', have - seen) : NULL;\n" ++
     "        if (nl) {\n" ++
-    "            V s = vstr_new(from, (int64_t)(nl - from));\n") ++
-    ("            vow_in_pos += (size_t)(nl - from) + 1;\n" ++
+    "            V s = vstr_new(from, (int64_t)(nl - from));\n" ++
+    "            vow_in_pos += (size_t)(nl - from) + 1;\n" ++
     "            return vsome(s, 1);\n" ++
     "        }\n" ++
     "        seen = have;\n" ++
@@ -2156,8 +2200,8 @@ fn runtime_header() -> String do
     "    if (n == 0) return (V)(int64_t)-1;\n" ++
     "    char **av = (char **)vow_xmalloc(sizeof(char *) * (size_t)(n + 1));\n" ++
     "    for (int64_t i = 0; i < n; i++) av[i] = VS(VB(VL(argv)->buf)->items[i])->data;\n" ++
-    "    av[n] = 0;\n" ++
-    "    fflush(stdout);\n" ++
+    "    av[n] = 0;\n") ++
+    ("    fflush(stdout);\n" ++
     "    struct sigaction ignore, old_int, old_quit;\n" ++
     "    memset(&ignore, 0, sizeof ignore);\n" ++
     "    ignore.sa_handler = SIG_IGN;\n" ++
