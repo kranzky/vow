@@ -196,7 +196,13 @@ Emacs (Eglot):
 
 ## Status
 
-The current release is **v0.9.11**, which completes the fixes from five independent
+The current release is **v0.9.12**, which adds a standard library (seven more verified
+modules: lists and sorting, integer arithmetic, paths, command-line options, dates,
+seeded random numbers and CSV), three effects (`time`, `random` and `net`, with TCP
+connections), more built-ins for files and floating-point mathematics, a language
+server that keeps each document's diagnostics and answers while it proves, and
+smaller objects (binarytrees uses a third less memory).
+v0.9.11 completed the fixes from five independent
 reviews of v0.9.9: limits and plain errors where extreme programs crashed the compiler,
 proofs run in several Z3 processes at once (the compiler checks itself in 0.6 s, from
 1.9 s), counterexamples that show `old(x)` and point at a missing loop invariant,

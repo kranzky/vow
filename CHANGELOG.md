@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.9.12
 
 - The language server (`vow-lsp`):
   - each open document has its own diagnostics. Opening a second file cleared those
