@@ -1,0 +1,12 @@
+ok
+ok ok 6
+cannot read 'DIR/none.txt': No such file or directory
+cannot write 'DIR/none/c.txt': No such file or directory
+cannot read 'DIR': Is a directory
+a.txt b.txt in
+ok cannot move 'DIR/b.txt' to 'DIR/x': No such file or directory
+cannot remove 'DIR/in': Directory not empty
+ok cannot remove 'DIR/in': Is a directory ok
+ok cannot remove 'DIR/a.txt': No such file or directory
+ok cannot read 'DIR': No such file or directory
+the path has a zero byte in it

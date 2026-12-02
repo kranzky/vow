@@ -3415,6 +3415,26 @@ fn vbuiltin(v: inout Verifier, e: Expr, name: String, p: List<String>, pe: List<
     let r = fresh(v: inout v, sort: "Val")
     add_def(v: inout v, d: "(assert (>= (len " ++ r ++ ") 1))")
     return r
+  case "to_str" then
+    var at = Ty.TUnknown
+    if len(pe) >= 1 then
+      set at = type_of(info: v.info, e: pe[0])
+    end if
+    match at
+    case TStr then
+      // A string is its own text.
+      return a0
+    case TBool then
+      let r = fresh(v: inout v, sort: "Val")
+      add_def(v: inout v, d: "(assert (= (len " ++ r ++ ") (ite " ++ a0 ++ " 4 5)))")
+      return r
+    case TInt then
+      let r = fresh(v: inout v, sort: "Val")
+      add_def(v: inout v, d: "(assert (>= (len " ++ r ++ ") 1))")
+      return r
+    else
+      return fresh(v: inout v, sort: "Val")
+    end match
   case "hash" then
     let r = fresh(v: inout v, sort: "Val")
     add_def(v: inout v, d: "(assert (= (len " ++ r ++ ") 16))")

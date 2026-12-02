@@ -1,0 +1,8 @@
+// error: 'last_error' tells why a file or network operation failed, but the enclosing function declares neither 'fs' nor 'net'
+// language: 0.9
+fn why() -> String do
+  return last_error()
+end fn why
+
+fn main() do
+end fn main

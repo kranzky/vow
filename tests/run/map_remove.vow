@@ -1,0 +1,104 @@
+// language: 0.9
+// remove(map: m, key: k) on both kinds of map: the key is gone and every other key
+// keeps its value; a map without the key is unchanged; a shared map is not changed
+// for the other variable. A long run of inserts and removals is checked against a
+// list of pairs kept alongside.
+import "std/random.vow" as random
+
+fn show(m: Map<String, Int>) -> String do
+  var parts: List<String> = []
+  for k in keys(m) do
+    set parts = push(list: parts, item: k ++ "=" ++ int_to_str(value_or(opt: lookup(map: m, key: k), default: -1)))
+  end for
+  return "{" ++ join(parts: parts, sep: " ") ++ "}"
+end fn show
+
+// What the pairs say the map should hold for key k: the last value put, unless it
+// was removed since (-1).
+fn expected(ks: List<Int>, vs: List<Int>, k: Int) -> Int do
+  var out = -1
+  for i in 0..len(ks) do
+    if (ks[i] == k) and (i < len(vs)) then
+      set out = vs[i]
+    end if
+  end for
+  return out
+end fn expected
+
+// Thousands of inserts and removals of keys below `span`, in a tree map and a hash
+// map at once; the number of disagreements with the pairs.
+fn churn(seed: Int, span: Int where it > 0, steps: Int) -> Int do
+  var r = random.seeded(seed)
+  var tree: Map<Int, Int> = {}
+  var table: HashMap<Int, Int> = {}
+  var ks: List<Int> = []
+  var vs: List<Int> = []
+  var wrong = 0
+  for step in 0..steps do
+    let k = random.below(r: inout r, n: span)
+    if random.below(r: inout r, n: 3) == 0 then
+      set tree = remove(map: tree, key: k)
+      set table = remove(map: table, key: k)
+      set ks = push(list: ks, item: k)
+      set vs = push(list: vs, item: -1)
+    else
+      set tree = insert(map: tree, key: k, value: step)
+      set table = insert(map: table, key: k, value: step)
+      set ks = push(list: ks, item: k)
+      set vs = push(list: vs, item: step)
+    end if
+    if (step % 97) == 0 then
+      // Every key, in both maps, against the pairs; and the two maps' sizes and keys.
+      var live = 0
+      for q in 0..span do
+        let want = expected(ks: ks, vs: vs, k: q)
+        if want >= 0 then
+          set live = live + 1
+        end if
+        if (value_or(opt: lookup(map: tree, key: q), default: -1) != want) or (value_or(opt: lookup(map: table, key: q), default: -1) != want) then
+          set wrong = wrong + 1
+        end if
+        if (has(map: tree, key: q) != (want >= 0)) or (has(map: table, key: q) != (want >= 0)) then
+          set wrong = wrong + 1
+        end if
+      end for
+      if (len(tree) != live) or (len(table) != live) or (keys(tree) != keys(table)) then
+        set wrong = wrong + 1
+      end if
+    end if
+  end for
+  return wrong
+end fn churn
+
+fn main() uses console do
+  var m: Map<String, Int> = {}
+  for w in ["d", "b", "f", "a", "c", "e", "g"] do
+    set m = insert(map: m, key: w, value: len(m))
+  end for
+  let kept = m
+  set m = remove(map: m, key: "d")
+  set m = remove(map: m, key: "a")
+  set m = remove(map: m, key: "zz")
+  print(show(kept) ++ "\n" ++ show(m) ++ " " ++ int_to_str(len(m)) ++ "\n")
+  // Down to nothing, and up again.
+  for w in keys(m) do
+    set m = remove(map: m, key: w)
+  end for
+  set m = remove(map: m, key: "a")
+  print(show(m) ++ int_to_str(len(m)))
+  set m = insert(map: m, key: "again", value: 1)
+  print(show(m) ++ "\n")
+  // Values that are strings, in a hash map: the removed ones are released.
+  var names: HashMap<String, String> = {}
+  for i in 0..200 do
+    set names = insert(map: names, key: "k" ++ int_to_str(i), value: "v" ++ int_to_str(i))
+  end for
+  let before = names
+  for i in 0..200 do
+    if (i % 3) != 0 then
+      set names = remove(map: names, key: "k" ++ int_to_str(i))
+    end if
+  end for
+  print(int_to_str(len(before)) ++ " " ++ int_to_str(len(names)) ++ " " ++ value_or(opt: lookup(map: names, key: "k99"), default: "none") ++ " " ++ value_or(opt: lookup(map: names, key: "k100"), default: "none") ++ " " ++ value_or(opt: lookup(map: before, key: "k100"), default: "none") ++ "\n")
+  print(int_to_str(churn(seed: 1, span: 12, steps: 3000)) ++ " " ++ int_to_str(churn(seed: 2, span: 300, steps: 4000)) ++ " " ++ int_to_str(churn(seed: 3, span: 2000, steps: 6000)) ++ "\n")
+end fn main

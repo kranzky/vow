@@ -12,6 +12,8 @@ import "std_flags.vow"
 import "std_time.vow"
 import "std_random.vow"
 import "std_csv.vow"
+import "std_sets.vow"
+import "std_fs.vow"
 
 // Standard library modules, embedded in the compiler. `import "std/text.vow"` names
 // the module "<std>/text.vow", wherever the importing file is.
@@ -34,6 +36,10 @@ fn std_source(name: String) -> Option<String> do
     return Option.Some(value: std_random())
   elif name == "csv.vow" then
     return Option.Some(value: std_csv())
+  elif name == "sets.vow" then
+    return Option.Some(value: std_sets())
+  elif name == "fs.vow" then
+    return Option.Some(value: std_fs())
   end if
   return Option.None
 end fn std_source

@@ -540,7 +540,7 @@ fn consumes_first(g: Gen, name: String, first: Expr) -> Bool do
   if name == "slice" then
     return starts_with(s: ty_show(type_of(info: g.info, e: first)), p: "List<")
   end if
-  return contains_str(xs: ["push", "set_at", "insert"], x: name)
+  return contains_str(xs: ["push", "set_at", "insert", "remove"], x: name)
 end fn consumes_first
 
 // In `set name = value`, the variable read that value's top-level operation consumes,
@@ -3695,6 +3695,21 @@ fn gen_builtin(g: inout Gen, e: Expr, name: String, p: List<Val>, pe: List<Expr>
     return owned_tmp(g: inout g, rhs: "vjoin(" ++ v0.c ++ ", " ++ v1.c ++ ")", heap: true)
   case "int_to_str" then
     return owned_tmp(g: inout g, rhs: "vint_to_str(" ++ v0.c ++ ")", heap: true)
+  case "to_str" then
+    match t0
+    case TInt then
+      return owned_tmp(g: inout g, rhs: "vint_to_str(" ++ v0.c ++ ")", heap: true)
+    case TFloat then
+      return owned_tmp(g: inout g, rhs: "vfloat_to_str(" ++ v0.c ++ ")", heap: true)
+    case TBool then
+      let yes = str_lit(g: inout g, s: "true")
+      let no = str_lit(g: inout g, s: "false")
+      return plain_val(bind(g: inout g, rhs: "(" ++ v0.c ++ " ? " ++ yes ++ " : " ++ no ++ ")"))
+    else
+      return v0
+    end match
+  case "last_error" then
+    return owned_tmp(g: inout g, rhs: "vlast_error()", heap: true)
   case "str_to_int" then
     return owned_tmp(g: inout g, rhs: "vstr_to_int(" ++ v0.c ++ ")", heap: true)
   case "char" then
@@ -3718,6 +3733,9 @@ fn gen_builtin(g: inout Gen, e: Expr, name: String, p: List<Val>, pe: List<Expr>
     let k = take(g: inout g, v: v1, heap: kh)
     let x = take(g: inout g, v: v2, heap: vh)
     return owned_tmp(g: inout g, rhs: map_ops(t0) ++ "_insert(" ++ m ++ ", " ++ k ++ ", " ++ x ++ ", " ++ f ++ ")", heap: true)
+  case "remove" then
+    let m = take(g: inout g, v: v0, heap: true)
+    return owned_tmp(g: inout g, rhs: map_ops(t0) ++ "_remove(" ++ m ++ ", " ++ v1.c ++ ", " ++ map_flags(t0) ++ ")", heap: true)
   case "lookup" then
     return owned_tmp(g: inout g, rhs: map_ops(t0) ++ "_lookup(" ++ v0.c ++ ", " ++ v1.c ++ ", " ++ map_flags(t0) ++ ")", heap: true)
   case "has" then

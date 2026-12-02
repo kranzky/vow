@@ -1,0 +1,97 @@
+// std/fs.vow: the file built-ins, with the reason when one fails. Import it as a
+// module: `import "std/fs.vow" as fs`.
+//
+// The built-ins say only that they failed (`read_file` gives `None`). These give a
+// `Result` whose error is a message fit to show: "cannot read 'notes.txt': No such
+// file or directory". In a function that returns a `Result<_, String>`, `try` passes
+// the failure on:
+//
+//   fn copy(from: String, to: String) -> Result<Unit, String> uses fs do
+//     let text = try fs.read(from)
+//     try fs.write(path: to, contents: text)
+//     return Result.Ok
+//   end fn copy
+//
+// Every function here declares `uses fs`.
+
+private fn failure(doing: String, path: String) -> String uses fs do
+  return "cannot " ++ doing ++ " '" ++ path ++ "': " ++ last_error()
+end fn failure
+
+// The whole file.
+fn read(path: String) -> Result<String, String> uses fs do
+  match read_file(path)
+  case Some(value: text) then
+    return Result.Ok(value: text)
+  case None then
+    return Result.Err(error: failure(doing: "read", path: path))
+  end match
+end fn read
+
+// Makes the file, or replaces what was in it.
+fn write(path: String, contents: String) -> Result<Unit, String> uses fs do
+  if write_file(path: path, contents: contents) then
+    return Result.Ok
+  end if
+  return Result.Err(error: failure(doing: "write", path: path))
+end fn write
+
+// Adds to the end of the file, making it if there is none.
+fn append(path: String, contents: String) -> Result<Unit, String> uses fs do
+  if append_file(path: path, contents: contents) then
+    return Result.Ok
+  end if
+  return Result.Err(error: failure(doing: "write", path: path))
+end fn append
+
+// The names in a directory, sorted.
+fn list(path: String) -> Result<List<String>, String> uses fs do
+  match list_dir(path)
+  case Some(value: names) then
+    return Result.Ok(value: names)
+  case None then
+    return Result.Err(error: failure(doing: "list", path: path))
+  end match
+end fn list
+
+// Makes the directory, and those above it that are missing.
+fn create_dir(path: String) -> Result<Unit, String> uses fs do
+  if make_dir(path) then
+    return Result.Ok
+  end if
+  return Result.Err(error: failure(doing: "create", path: path))
+end fn create_dir
+
+// Removes a file (not a directory).
+fn delete(path: String) -> Result<Unit, String> uses fs do
+  if remove_file(path) then
+    return Result.Ok
+  end if
+  return Result.Err(error: failure(doing: "remove", path: path))
+end fn delete
+
+// Removes a directory that has nothing in it.
+fn delete_dir(path: String) -> Result<Unit, String> uses fs do
+  if remove_dir(path) then
+    return Result.Ok
+  end if
+  return Result.Err(error: failure(doing: "remove", path: path))
+end fn delete_dir
+
+// Renames or moves a file or directory.
+fn move(from: String, to: String) -> Result<Unit, String> uses fs do
+  if rename_path(from: from, to: to) then
+    return Result.Ok
+  end if
+  return Result.Err(error: "cannot move '" ++ from ++ "' to '" ++ to ++ "': " ++ last_error())
+end fn move
+
+// The size of a file in bytes.
+fn size(path: String) -> Result<Int, String> uses fs do
+  match file_size(path)
+  case Some(value: n) then
+    return Result.Ok(value: n)
+  case None then
+    return Result.Err(error: failure(doing: "read", path: path))
+  end match
+end fn size

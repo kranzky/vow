@@ -1,0 +1,48 @@
+// language: 0.9
+// The standard set library.
+import "std/sets.vow" as sets
+
+fn show(s: sets.Set<Int>) -> String do
+  var parts: List<String> = []
+  for x in sets.members(s) do
+    set parts = push(list: parts, item: int_to_str(x))
+  end for
+  return "{" ++ join(parts: parts, sep: " ") ++ "}"
+end fn show
+
+// The words of a list, each once, in order: a set as the record of what was seen.
+fn distinct(words: List<String>) -> List<String> do
+  var seen: sets.Set<String> = sets.empty()
+  var out: List<String> = []
+  for w in words do
+    if not sets.contains(s: seen, item: w) then
+      sets.add(s: inout seen, item: w)
+      set out = push(list: out, item: w)
+    end if
+  end for
+  return out
+end fn distinct
+
+fn main() uses console do
+  var a: sets.Set<Int> = sets.empty()
+  // empty's contract.
+  assert sets.size(a) == 0
+  for i in 0..10 do
+    sets.add(s: inout a, item: (i * 3) % 7)
+  end for
+  let b = sets.of([2, 3, 5, 7, 11])
+  print(show(a) ++ " " ++ show(b) ++ " " ++ int_to_str(sets.size(a)) ++ "\n")
+  print(show(sets.union(a: a, b: b)) ++ " " ++ show(sets.intersection(a: a, b: b)) ++ " " ++ show(sets.difference(a: a, b: b)) ++ " " ++ show(sets.difference(a: b, b: a)) ++ "\n")
+  // A set is a value: the copy keeps its members.
+  let before = a
+  sets.discard(s: inout a, item: 3)
+  sets.discard(s: inout a, item: 99)
+  sets.add(s: inout a, item: 100)
+  if sets.contains(s: before, item: 3) and (not sets.contains(s: a, item: 3)) and sets.contains(s: a, item: 100) then
+    print(show(before) ++ " " ++ show(a) ++ "\n")
+  end if
+  // members' contract: as many as the size.
+  let ms = sets.members(a)
+  assert len(ms) == sets.size(a)
+  print(join(parts: distinct(["to", "be", "or", "not", "to", "be"]), sep: " ") ++ " " ++ join(parts: sets.members(sets.of(["pear", "fig", "pear", "apple"])), sep: ",") ++ "\n")
+end fn main

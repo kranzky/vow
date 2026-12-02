@@ -177,15 +177,15 @@ fn main() uses console do
 end fn main
 ```
 
-Built-ins: `len push set_at slice join int_to_str str_to_int char insert lookup has keys
-hash panic value_or is_some is_none`; floats: `int_to_float float_to_int float_to_str
+Built-ins: `len push set_at slice join to_str int_to_str str_to_int char insert lookup
+remove has keys hash panic value_or is_some is_none`; floats: `int_to_float float_to_int float_to_str
 float_to_fixed str_to_float floor ceil round sqrt abs_float is_nan exp ln sin cos tan
 asin acos atan atan2 pow_float`; and those with an effect:
 
 | Effect | Built-ins |
 |---|---|
 | `console` | `print eprint read_line read_bytes input_ready` |
-| `fs` | `read_file write_file append_file is_file is_dir file_size modified_ms list_dir make_dir remove_file remove_dir rename_path real_path` |
+| `fs` | `read_file write_file append_file is_file is_dir file_size modified_ms list_dir make_dir remove_file remove_dir rename_path real_path last_error` |
 | `proc` | `args getenv run run_attached exit` |
 | `time` | `now_ms clock_ns sleep_ms local_offset_ms` |
 | `random` | `random_below random_bytes` |
@@ -195,7 +195,7 @@ Signatures are in the spec. `print` adds no newline.
 
 ### The standard library
 
-Nine verified modules are built into the compiler: `import "std/text.vow"` works from
+Eleven verified modules are built into the compiler: `import "std/text.vow"` works from
 any file. Every function carries a contract, so use them rather than writing your own
 helpers. The full reference, with each contract, is STDLIB.md (the "Library" page of
 the site); what follows is what to reach for.
@@ -211,11 +211,13 @@ the site); what follows is what to reach for.
 | `std/flags.vow` | `as flags` | `flags.parse flags.given flags.value flags.values flags.int_value`, `flags.Parsed` |
 | `std/time.vow` | `as time` | `time.from_ms time.to_ms time.format time.parse time.weekday time.days_in_month time.is_date`, `time.DateTime` |
 | `std/random.vow` | `as random` | `random.seeded random.below random.float random.shuffled` |
+| `std/sets.vow` | `as sets` | `sets.empty sets.of sets.add sets.discard sets.contains sets.size sets.members sets.union sets.intersection sets.difference`, `sets.Set` |
+| `std/fs.vow` | `as fs` | `fs.read fs.write fs.append fs.list fs.create_dir fs.delete fs.delete_dir fs.move fs.size`: each a `Result` whose error says why |
 
 Import what you use, as in `import "std/text.vow" (split, trim)`, or the whole module
 with `import "std/text.vow" as text` (then `text.split(...)`). A plain
 `import "std/text.vow"` merges every name, so then don't define your own `trim`. The
-first four modules share no name and can all be merged; import the other five `as` a
+first four modules share no name and can all be merged; import the others `as` a
 module, since their names (`parse`, `text`, `value`) are too general to merge.
 
 The contracts you will lean on most, from `std/text.vow`:
@@ -825,6 +827,16 @@ fn parse_line(line: String) -> Option<Entry> do
 ```
 
 `for line in lines(text)` handles both `\n` and `\r\n` line endings.
+
+**Text of a value.** `to_str(x)` is the text of an `Int`, a `Float`, a `Bool` or a
+`String`: `print(name ++ ": " ++ to_str(count) ++ " " ++ to_str(ratio) ++ "\n")`.
+(`int_to_str` and `float_to_str` remain; `float_to_fixed(x: x, digits: 2)` gives a
+fixed number of decimals.)
+
+**Files that may be missing.** In a function that returns `Result<_, String>`, read
+with `let text = try fs.read(path)` (`import "std/fs.vow" as fs`): the error is a
+message to show, such as `cannot read 'notes.txt': No such file or directory`. The
+built-in `read_file` gives only `None`; `last_error()` says why, straight after.
 
 **Errors without exceptions.** Return an `Option`, a struct with an `error: String`
 field (empty means success), or record diagnostics in an `inout` state. The

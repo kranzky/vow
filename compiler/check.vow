@@ -209,6 +209,11 @@ fn builtin_params(name: String) -> Option<List<String>> do
     return Option.Some(value: ["parts", "sep"])
   case "int_to_str" then
     return Option.Some(value: ["n"])
+  case "to_str" then
+    return Option.Some(value: ["x"])
+  case "last_error" then
+    let none: List<String> = []
+    return Option.Some(value: none)
   case "str_to_int" then
     return Option.Some(value: ["s"])
   case "char" then
@@ -216,6 +221,8 @@ fn builtin_params(name: String) -> Option<List<String>> do
   case "insert" then
     return Option.Some(value: ["map", "key", "value"])
   case "lookup" then
+    return Option.Some(value: ["map", "key"])
+  case "remove" then
     return Option.Some(value: ["map", "key"])
   case "has" then
     return Option.Some(value: ["map", "key"])
@@ -4043,6 +4050,12 @@ fn check_call(c: inout Checker, e: Expr, callee: Expr, args: List<Arg>, expected
     if len(eff) > 0 then
       need_effect(c: inout c, pos: e.pos, eff: eff, what: "'" ++ name ++ "'")
     end if
+    if (name == "last_error") and (not contains_str(xs: c.effects, x: "fs")) and not contains_str(xs: c.effects, x: "net") then
+      // It says why a file or network built-in failed: a function that uses neither
+      // has no failure to ask about.
+      let d = diag(pos: e.pos, msg: "'last_error' tells why a file or network operation failed, but the enclosing function declares neither 'fs' nor 'net'")
+      err_d(c: inout c, d: with_note(d: d, note: "add 'uses fs' or 'uses net' to the function signature"))
+    end if
     match match_args(c: inout c, pos: e.pos, what: "'" ++ name ++ "'", params: params, args: args)
     case None then
       return Ty.TUnknown
@@ -4063,6 +4076,8 @@ fn check_call(c: inout Checker, e: Expr, callee: Expr, args: List<Arg>, expected
           return Ty.TOpt(inner: Ty.TStr)
         elif (name == "now_ms") or (name == "clock_ns") then
           return Ty.TInt
+        elif name == "last_error" then
+          return Ty.TStr
         end if
         return Ty.TList(elem: Ty.TStr)
       end if
@@ -4535,6 +4550,14 @@ fn builtin_call(c: inout Checker, e: Expr, name: String, a: List<Expr> where len
   case "int_to_str" then
     want(c: inout c, x: a[0], t: Ty.TInt, what: "the argument")
     return Ty.TStr
+  case "to_str" then
+    // The text of a value of one of the types that have one way to be written.
+    let t = check_expr(c: inout c, e: a[0], expected: Option.None)
+    let shown = ty_show(t)
+    if not contains_str(xs: ["Int", "Float", "Bool", "String", "?"], x: shown) then
+      err(c: inout c, pos: a[0].pos, msg: "'to_str' takes an Int, a Float, a Bool or a String, not " ++ shown)
+    end if
+    return Ty.TStr
   case "str_to_int" then
     want(c: inout c, x: a[0], t: Ty.TStr, what: "the argument")
     return Ty.TOpt(inner: Ty.TInt)
@@ -4770,7 +4793,7 @@ end fn option_test
 
 fn map_builtin(c: inout Checker, e: Expr, name: String, a: List<Expr> where len(it) > 0, expected: Option<Ty>) -> Ty do
   var mt = Ty.TUnknown
-  if name == "insert" then
+  if (name == "insert") or (name == "remove") then
     set mt = check_expr(c: inout c, e: a[0], expected: expected)
   else
     set mt = check_expr(c: inout c, e: a[0], expected: Option.None)
@@ -4804,6 +4827,8 @@ fn map_builtin(c: inout Checker, e: Expr, name: String, a: List<Expr> where len(
     return mt
   case "lookup" then
     return Ty.TOpt(inner: v)
+  case "remove" then
+    return mt
   case "has" then
     return Ty.TBool
   else

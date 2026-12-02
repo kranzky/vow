@@ -1,0 +1,8 @@
+// error: the key must be String, but this is Int
+// language: 0.9
+fn drop(m: Map<String, Int>) -> Map<String, Int> do
+  return remove(map: m, key: 3)
+end fn drop
+
+fn main() do
+end fn main

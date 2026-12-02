@@ -509,10 +509,12 @@ SMT-LIB. The divisor must be provably non-zero.
 | `slice(of: x, from: a, to: b)` | List or String; requires `0 <= a <= b <= len(x)`; of a list from 0, in place when the list is unshared, and sharing its buffer when it is at least half of it |
 | `join(parts: List<String>, sep: String) -> String` | |
 | `int_to_str(n) -> String` | |
+| `to_str(x) -> String` | the text of an `Int` (as `int_to_str`), a `Float` (as `float_to_str`), a `Bool` (`true` or `false`) or a `String` (itself) |
 | `str_to_int(s) -> Option<Int>` | |
 | `char(code) -> String` | requires `0 <= code < 256` |
 | `insert(map: m, key: k, value: v) -> M` | `M` is `Map<K, V>` or `HashMap<K, V>`, as `m` |
 | `lookup(map: m, key: k) -> Option<V>` | |
+| `remove(map: m, key: k) -> M` | `m` without the key `k` (`m` itself if it has no such key); in place when `m` is unshared |
 | `has(map: m, key: k) -> Bool` | |
 | `keys(m) -> List<K>` | ascending order, for both map types |
 | `hash(s) -> String` | FNV-1a 64-bit, 16 hex digits |
@@ -543,6 +545,7 @@ SMT-LIB. The divisor must be provably non-zero.
 | `remove_file(path) -> Bool` | `uses fs`; removes a file (or a symbolic link, not what it points to); false for a directory, or if nothing was removed |
 | `remove_dir(path) -> Bool` | `uses fs`; removes a directory that has nothing in it |
 | `rename_path(from: a, to: b) -> Bool` | `uses fs`; renames or moves a file or directory, replacing a file already at `b` |
+| `last_error() -> String` | in a function that uses `fs` or `net`: why the last file or network built-in that failed did so, in the system's words (`No such file or directory`, `Connection refused`, `timed out`); `""` if none has failed. Ask straight after the failure: a later one replaces it, and a success does not clear it |
 | `args() -> List<String>` | `uses proc`; excludes the program name |
 | `getenv(name) -> Option<String>` | `uses proc` |
 | `run(argv: List<String>, input: String) -> Output` | `uses proc`; runs the program `argv[0]` (found on `PATH`) with `input` as its standard input, and waits for it; `out` is what it wrote to standard output, `code` its exit status, 127 if the program was not found, and -1 if it could not be started or was ended by a signal |

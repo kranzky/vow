@@ -1291,10 +1291,58 @@ static V vn_insert(V n, V k, V v, int flags) {
     return vn_rebalance(n);
 }
 
+// Takes the smallest key of n out of it: consumes n, gives the key and its value to
+// the caller, and returns the rest.
+static V vn_take_min(V n, V *k, V *v) {
+    n = vn_unshare(n);
+    VNode *x = VN(n);
+    if (!x->left) {
+        V r = x->right;
+        *k = x->key;
+        *v = x->val;
+        vow_free_shell(n);
+        return r;
+    }
+    x->left = vn_take_min(x->left, k, v);
+    return vn_rebalance(n);
+}
+
+// Consumes n, borrows k, which is in n. Unshared nodes on the path are changed in
+// place; shared ones are copied first.
+static V vn_remove(V n, V k, int flags) {
+    int c = vkey_cmp(k, VN(n)->key, flags);
+    n = vn_unshare(n);
+    VNode *x = VN(n);
+    if (c < 0) {
+        x->left = vn_remove(x->left, k, flags);
+    } else if (c > 0) {
+        x->right = vn_remove(x->right, k, flags);
+    } else {
+        V l = x->left, r = x->right;
+        if (flags & VN_KEY_HEAP) vdrop(x->key);
+        if (flags & VN_VAL_HEAP) vdrop(x->val);
+        if (!l || !r) {
+            vow_free_shell(n);
+            return l ? l : r;
+        }
+        // The next key in order takes this one's place.
+        x->right = vn_take_min(r, &x->key, &x->val);
+    }
+    return vn_rebalance(n);
+}
+
 static V vmap_empty(void) { return 0; }
 static inline V vmap_len(V m) { return (V)vn_s(m); }
 
 static V vmap_insert(V m, V k, V v, int flags) { return vn_insert(m, k, v, flags); }
+
+static V vn_find(V m, V k, int flags);
+
+// remove(map, key): consumes m, borrows k. A map without the key is returned as it is.
+static V vmap_remove(V m, V k, int flags) {
+    if (!vn_find(m, k, flags)) return m;
+    return vn_remove(m, k, flags);
+}
 
 static V vn_find(V m, V k, int flags) {
     V n = m;
@@ -1402,6 +1450,23 @@ static V vhm_grow(V h, int64_t cap, int flags) {
     return n;
 }
 
+// Consumes h; returns a table with the same contents that the caller owns exclusively:
+// h itself when unshared, otherwise a copy with every key and value in the same place.
+static V vhm_unshare(V h, int flags) {
+    if (VH(h)->rc == 1) return h;
+    int64_t cap = VHM(h)->cap;
+    V c = vhm_new(cap, flags);
+    memcpy(vhm_hashes(c), vhm_hashes(h), (size_t)cap * 3 * sizeof(V));
+    VHM(c)->count = VHM(h)->count;
+    for (int64_t i = 0; i < cap; i++) {
+        if (!vhm_hashes(c)[i]) continue;
+        if (flags & VN_KEY_HEAP) vdup(vhm_keyarr(c)[i]);
+        if (flags & VN_VAL_HEAP) vdup(vhm_valarr(c)[i]);
+    }
+    vdrop(h);
+    return c;
+}
+
 // Consumes h, k and v. An unshared table is updated in place; a shared one is copied
 // first (so value semantics hold).
 static V vhm_insert(V h, V k, V v, int flags) {
@@ -1423,18 +1488,8 @@ static V vhm_insert(V h, V k, V v, int flags) {
     uint64_t hh = vhm_hash(k, flags);
     if (!h) {
         h = vhm_new(8, flags);
-    } else if (VH(h)->rc != 1) {
-        int64_t cap = VHM(h)->cap;
-        V c = vhm_new(cap, flags);
-        memcpy(vhm_hashes(c), vhm_hashes(h), (size_t)cap * 3 * sizeof(V));
-        VHM(c)->count = VHM(h)->count;
-        for (int64_t i = 0; i < cap; i++) {
-            if (!vhm_hashes(c)[i]) continue;
-            if (flags & VN_KEY_HEAP) vdup(vhm_keyarr(c)[i]);
-            if (flags & VN_VAL_HEAP) vdup(vhm_valarr(c)[i]);
-        }
-        vdrop(h);
-        h = c;
+    } else {
+        h = vhm_unshare(h, flags);
     }
     if ((VHM(h)->count + 1) * 4 > VHM(h)->cap * 3) h = vhm_grow(h, VHM(h)->cap * 2, flags);
     vhm_place(h, hh, k, v, flags);
@@ -1454,6 +1509,36 @@ static int64_t vhm_find(V h, V k, int flags) {
         i = (i + 1) & (cap - 1);
     }
     return -1;
+}
+
+// remove(map, key): consumes h, borrows k. A table without the key is returned as it
+// is. The entries after the one removed that were put off by it move back, so that
+// every key is still found from the place its hash gives.
+static V vhm_remove(V h, V k, int flags) {
+    int64_t i = vhm_find(h, k, flags);
+    vow_hm_last = 0;
+    if (i < 0) return h;
+    h = vhm_unshare(h, flags);
+    uint64_t *hs = vhm_hashes(h);
+    V *ks = vhm_keyarr(h), *vs = vhm_valarr(h);
+    uint64_t mask = (uint64_t)(VHM(h)->cap - 1);
+    if (flags & VN_KEY_HEAP) vdrop(ks[i]);
+    if (flags & VN_VAL_HEAP) vdrop(vs[i]);
+    uint64_t hole = (uint64_t)i, j = hole;
+    for (;;) {
+        j = (j + 1) & mask;
+        if (!hs[j]) break;
+        // The entry at j may fill the hole unless its own place lies after the hole.
+        if (((j - hs[j]) & mask) >= ((j - hole) & mask)) {
+            hs[hole] = hs[j];
+            ks[hole] = ks[j];
+            vs[hole] = vs[j];
+            hole = j;
+        }
+    }
+    hs[hole] = 0;
+    VHM(h)->count--;
+    return h;
 }
 
 // Borrows h and k; the result owns a reference to the value.
@@ -1577,20 +1662,38 @@ static V veprint(V s) {
     return 0;
 }
 
+// Why the last file, network or process built-in that failed did so, for last_error():
+// the system's words for it, or the runtime's own.
+static char vow_last_error[256];
+
+static void vow_fail(const char *why) { snprintf(vow_last_error, sizeof vow_last_error, "%s", why); }
+
+// For a failure the system has just reported in errno.
+static void vow_fail_errno(void) { vow_fail(strerror(errno)); }
+
+static V vlast_error(void) { return vstr_new(vow_last_error, (int64_t)strlen(vow_last_error)); }
+
 // A path as C takes it, or NULL for one with a zero byte in it: C would take the part
 // before that byte for the whole path.
 static const char *vow_cpath(V s) {
-    return strlen(VS(s)->data) == (size_t)VS(s)->len ? VS(s)->data : NULL;
+    if (strlen(VS(s)->data) == (size_t)VS(s)->len) return VS(s)->data;
+    vow_fail("the path has a zero byte in it");
+    return NULL;
 }
 
 // None for a directory, or when opening or reading fails. Reads to the end of the
 // stream: a pipe or a device has no size, and a file's size is only a first guess.
 static V vread_file(V path) {
     const char *p = vow_cpath(path);
-    FILE *f = p ? fopen(p, "rb") : NULL;
-    if (!f) return vnone();
+    if (!p) return vnone();
+    FILE *f = fopen(p, "rb");
+    if (!f) {
+        vow_fail_errno();
+        return vnone();
+    }
     struct stat st;
     if (fstat(fileno(f), &st) != 0 || S_ISDIR(st.st_mode)) {
+        vow_fail("Is a directory");
         fclose(f);
         return vnone();
     }
@@ -1607,6 +1710,7 @@ static V vread_file(V path) {
         }
     }
     int failed = ferror(f);
+    if (failed) vow_fail_errno();
     fclose(f);
     if (failed) {
         free(buf);
@@ -1622,16 +1726,26 @@ static V vread_file(V path) {
 
 static V vwrite_file(V path, V contents) {
     const char *p = vow_cpath(path);
-    FILE *f = p ? fopen(p, "wb") : NULL;
-    if (!f) return 0;
+    if (!p) return 0;
+    FILE *f = fopen(p, "wb");
+    if (!f) {
+        vow_fail_errno();
+        return 0;
+    }
     size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);
-    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;
+    int ok = w == (size_t)VS(contents)->len;
+    if (!ok) vow_fail_errno();
+    if (fclose(f) != 0) {
+        if (ok) vow_fail_errno();
+        ok = 0;
+    }
     return (V)ok;
 }
 
 // make_dir(path): create the directory and any missing parents, like `mkdir -p`.
 static V vmake_dir(V path) {
     int64_t n = VS(path)->len;
+    if (n == 0) vow_fail("the path is empty");
     if (n == 0 || !vow_cpath(path)) return 0;
     char *p = (char *)vow_xmalloc((size_t)n + 1);
     memcpy(p, VS(path)->data, (size_t)n + 1);
@@ -1642,9 +1756,11 @@ static V vmake_dir(V path) {
             p[i] = '/';
         }
     }
-    mkdir(p, 0777);
+    int made = mkdir(p, 0777);
+    int why = errno;
     struct stat st;
     int ok = stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+    if (!ok) vow_fail(strerror(made != 0 ? why : ENOTDIR));
     free(p);
     return (V)ok;
 }
@@ -1654,8 +1770,12 @@ static V vmake_dir(V path) {
 // names have on disk.
 static V vreal_path(V path) {
     const char *p = vow_cpath(path);
-    char *r = p ? realpath(p, 0) : NULL;
-    if (!r) return vnone();
+    if (!p) return vnone();
+    char *r = realpath(p, 0);
+    if (!r) {
+        vow_fail_errno();
+        return vnone();
+    }
     V s = vstr_new(r, (int64_t)strlen(r));
     free(r);
     return vsome(s, 1);
@@ -1666,8 +1786,12 @@ static int vow_name_cmp(const void *a, const void *b) { return vstr_cmp(*(const 
 // list_dir(path): the names in a directory, sorted, without "." and "..".
 static V vlist_dir(V path) {
     const char *p = vow_cpath(path);
-    DIR *d = p ? opendir(p) : NULL;
-    if (!d) return vnone();
+    if (!p) return vnone();
+    DIR *d = opendir(p);
+    if (!d) {
+        vow_fail_errno();
+        return vnone();
+    }
     int64_t cap = 16, n = 0;
     V *names = (V *)vow_xmalloc(sizeof(V) * (size_t)cap);
     struct dirent *e;
@@ -1701,7 +1825,15 @@ static V vis_dir(V path) {
 static V vfile_size(V path) {
     struct stat st;
     const char *p = vow_cpath(path);
-    if (!p || stat(p, &st) != 0 || !S_ISREG(st.st_mode)) return vnone();
+    if (!p) return vnone();
+    if (stat(p, &st) != 0) {
+        vow_fail_errno();
+        return vnone();
+    }
+    if (!S_ISREG(st.st_mode)) {
+        vow_fail("Not a regular file");
+        return vnone();
+    }
     return vsome((V)(int64_t)st.st_size, 0);
 }
 
@@ -1710,7 +1842,11 @@ static V vfile_size(V path) {
 static V vmodified_ms(V path) {
     struct stat st;
     const char *p = vow_cpath(path);
-    if (!p || stat(p, &st) != 0) return vnone();
+    if (!p) return vnone();
+    if (stat(p, &st) != 0) {
+        vow_fail_errno();
+        return vnone();
+    }
 #ifdef __APPLE__
     struct timespec ts = st.st_mtimespec;
 #else
@@ -1723,9 +1859,17 @@ static V vappend_file(V path, V contents) {
     const char *p = vow_cpath(path);
     if (!p) return 0;
     FILE *f = fopen(p, "ab");
-    if (!f) return 0;
+    if (!f) {
+        vow_fail_errno();
+        return 0;
+    }
     size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);
-    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;
+    int ok = w == (size_t)VS(contents)->len;
+    if (!ok) vow_fail_errno();
+    if (fclose(f) != 0) {
+        if (ok) vow_fail_errno();
+        ok = 0;
+    }
     return (V)ok;
 }
 
@@ -1734,19 +1878,41 @@ static V vappend_file(V path, V contents) {
 static V vremove_file(V path) {
     struct stat st;
     const char *p = vow_cpath(path);
-    if (!p || lstat(p, &st) != 0 || S_ISDIR(st.st_mode)) return 0;
-    return (V)(unlink(p) == 0);
+    if (!p) return 0;
+    if (lstat(p, &st) != 0) {
+        vow_fail_errno();
+        return 0;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        vow_fail("Is a directory");
+        return 0;
+    }
+    if (unlink(p) != 0) {
+        vow_fail_errno();
+        return 0;
+    }
+    return 1;
 }
 
 // remove_dir(path): a directory with nothing in it.
 static V vremove_dir(V path) {
     const char *p = vow_cpath(path);
-    return (V)(p && rmdir(p) == 0);
+    if (!p) return 0;
+    if (rmdir(p) != 0) {
+        vow_fail_errno();
+        return 0;
+    }
+    return 1;
 }
 
 static V vrename_path(V from, V to) {
     const char *a = vow_cpath(from), *b = vow_cpath(to);
-    return (V)(a && b && rename(a, b) == 0);
+    if (!a || !b) return 0;
+    if (rename(a, b) != 0) {
+        vow_fail_errno();
+        return 0;
+    }
+    return 1;
 }
 
 // ---- time ----
@@ -1915,7 +2081,14 @@ static int vow_fd_ready(int fd, int out, int64_t ms) {
 
 // The addresses of a host and port, for connecting or (passive) for listening.
 static struct addrinfo *vow_addresses(V host, V port, int passive) {
-    if (VI(port) < 0 || VI(port) > 65535 || !vow_cpath(host)) return NULL;
+    if (VI(port) < 0 || VI(port) > 65535) {
+        vow_fail("the port is not between 0 and 65535");
+        return NULL;
+    }
+    if (!vow_cpath(host)) {
+        vow_fail("the host name has a zero byte in it");
+        return NULL;
+    }
     char service[8];
     snprintf(service, sizeof service, "%d", (int)VI(port));
     struct addrinfo hints, *found = NULL;
@@ -1924,7 +2097,11 @@ static struct addrinfo *vow_addresses(V host, V port, int passive) {
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_flags = passive ? AI_PASSIVE : 0;
     const char *name = VS(host)->len > 0 ? VS(host)->data : NULL;
-    if (getaddrinfo(name, service, &hints, &found) != 0) return NULL;
+    int e = getaddrinfo(name, service, &hints, &found);
+    if (e != 0) {
+        vow_fail(gai_strerror(e));
+        return NULL;
+    }
     return found;
 }
 
@@ -1936,16 +2113,25 @@ static V vtcp_connect(V host, V port, V timeout_ms) {
     int fd = -1;
     for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {
         int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (s < 0) continue;
+        if (s < 0) {
+            vow_fail_errno();
+            continue;
+        }
         int flags = fcntl(s, F_GETFL, 0);
         fcntl(s, F_SETFL, flags | O_NONBLOCK);
         int r = connect(s, a->ai_addr, a->ai_addrlen);
         if (r != 0 && (errno == EINPROGRESS || errno == EINTR)) {
             int err = 0;
             socklen_t len = sizeof err;
-            if (vow_fd_ready(s, 1, VI(timeout_ms) > 0 ? VI(timeout_ms) : -1) &&
-                getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0)
+            if (!vow_fd_ready(s, 1, VI(timeout_ms) > 0 ? VI(timeout_ms) : -1)) {
+                vow_fail("timed out");
+            } else if (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {
+                vow_fail(strerror(err ? err : errno));
+            } else {
                 r = 0;
+            }
+        } else if (r != 0) {
+            vow_fail_errno();
         }
         if (r != 0) {
             close(s);
@@ -1974,6 +2160,7 @@ static V vtcp_listen(V host, V port) {
         int one = 1;
         setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
         if (bind(s, a->ai_addr, a->ai_addrlen) != 0 || listen(s, 128) != 0) {
+            vow_fail_errno();
             close(s);
             continue;
         }
@@ -1999,12 +2186,18 @@ static V vtcp_port(V listener) {
 static V vtcp_accept(V listener) {
     vow_flush_stdout();
     VowSocket *k = vow_socket_of(listener, 2);
-    if (!k) return vnone();
+    if (!k) {
+        vow_fail("the listener is closed");
+        return vnone();
+    }
     int fd;
     do {
         fd = accept(k->fd, NULL, NULL);
     } while (fd < 0 && errno == EINTR);
-    if (fd < 0) return vnone();
+    if (fd < 0) {
+        vow_fail_errno();
+        return vnone();
+    }
 #ifdef SO_NOSIGPIPE
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
@@ -2028,6 +2221,7 @@ static V vtcp_read_at(V conn, V max, VOW_AT) {
     VOW_REQUIRE(VI(max) > 0, "tcp_read max not above zero");
     vow_flush_stdout();
     VowSocket *k = vow_socket_of(conn, 1);
+    if (!k) vow_fail("the connection is closed");
     if (!k || VI(max) <= 0) return vnone();
     size_t want = VI(max) < 65536 ? (size_t)VI(max) : 65536;
     char *buf = (char *)vow_xmalloc(want);
@@ -2035,6 +2229,7 @@ static V vtcp_read_at(V conn, V max, VOW_AT) {
     do {
         got = recv(k->fd, buf, want, 0);
     } while (got < 0 && errno == EINTR);
+    if (got < 0) vow_fail_errno();
     V r = got < 0 ? vnone() : vsome(vstr_new(buf, (int64_t)got), 1);
     free(buf);
     return r;
@@ -2045,7 +2240,10 @@ static V vtcp_read_at(V conn, V max, VOW_AT) {
 // tcp_write(conn, data): all of data, or false.
 static V vtcp_write(V conn, V data) {
     VowSocket *k = vow_socket_of(conn, 1);
-    if (!k) return 0;
+    if (!k) {
+        vow_fail("the connection is closed");
+        return 0;
+    }
     const char *p = VS(data)->data;
     size_t left = (size_t)VS(data)->len;
 #ifdef MSG_NOSIGNAL
@@ -2056,7 +2254,10 @@ static V vtcp_write(V conn, V data) {
     while (left > 0) {
         ssize_t w = send(k->fd, p, left, flags);
         if (w < 0 && errno == EINTR) continue;
-        if (w <= 0) return 0;
+        if (w <= 0) {
+            vow_fail_errno();
+            return 0;
+        }
         p += w;
         left -= (size_t)w;
     }
@@ -2066,7 +2267,10 @@ static V vtcp_write(V conn, V data) {
 // tcp_close(on): a Conn or a Listener; false if it was closed already.
 static V vtcp_close(V on) {
     VowSocket *k = vow_socket_of(on, 0);
-    if (!k) return 0;
+    if (!k) {
+        vow_fail("it is closed already");
+        return 0;
+    }
     close(k->fd);
     k->kind = 0;
     return 1;

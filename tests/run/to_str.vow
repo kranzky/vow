@@ -1,0 +1,17 @@
+// language: 0.9
+// to_str: the text of an Int, a Float, a Bool or a String.
+fn label(name: String, n: Int, ok: Bool, ratio: Float) -> String do
+  return to_str(name) ++ ": " ++ to_str(n) ++ " " ++ to_str(ok) ++ " " ++ to_str(ratio)
+end fn label
+
+fn main() uses console do
+  print(label(name: "first", n: 42, ok: true, ratio: 0.5) ++ "\n")
+  print(label(name: "", n: -9223372036854775807, ok: 1 > 2, ratio: 1.0e+21) ++ "\n")
+  // What the verifier knows of the text: a Bool's is "true" or "false", an Int's is
+  // not empty, and a String's is the string.
+  let t = to_str(3 > 2)
+  let n = to_str(7)
+  let s = to_str("abc")
+  assert (len(t) == 4) and (len(n) >= 1) and (len(s) == 3)
+  print(t ++ n ++ s ++ to_str(0.1 + 0.2) ++ "\n")
+end fn main

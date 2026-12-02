@@ -1,0 +1,76 @@
+// language: 0.9
+// The standard file library: the file built-ins as Results that say why they failed,
+// and last_error(), which they are made with.
+import "std/fs.vow" as fs
+
+fn hex(s: String) -> String do
+  var out = ""
+  for i in 0..len(s) do
+    set out = out ++ slice(of: "0123456789abcdef", from: s[i] / 16, to: (s[i] / 16) + 1) ++ slice(of: "0123456789abcdef", from: s[i] % 16, to: (s[i] % 16) + 1)
+  end for
+  return out
+end fn hex
+
+// try passes a failure on, with its message.
+fn copy(from: String, to: String) -> Result<Int, String> uses fs do
+  let text = try fs.read(from)
+  try fs.write(path: to, contents: text)
+  try fs.append(path: to, contents: "!")
+  let n = try fs.size(to)
+  return Result.Ok(value: n)
+end fn copy
+
+fn shown(r: Result<Int, String>, dir: String) -> String do
+  match r
+  case Ok(value: n) then
+    return "ok " ++ int_to_str(n)
+  case Err(error: e) then
+    // The directory's name differs from run to run.
+    let at = len(dir)
+    var out = ""
+    var i = 0
+    while i < len(e) invariant i >= 0 decreases len(e) - i do
+      if (at > 0) and ((i + at) <= len(e)) and (slice(of: e, from: i, to: i + at) == dir) then
+        set out = out ++ "DIR"
+        set i = i + at
+      else
+        set out = out ++ char(e[i])
+        set i = i + 1
+      end if
+    end while
+    return out
+  end match
+end fn shown
+
+fn unit(r: Result<Unit, String>, dir: String) -> String do
+  match r
+  case Ok then
+    return "ok"
+  case Err(error: e) then
+    return shown(r: Result.Err(error: e), dir: dir)
+  end match
+end fn unit
+
+fn main() uses console, fs, random do
+  let dir = "/tmp/vow-test-" ++ hex(random_bytes(8))
+  print(unit(r: fs.create_dir(dir ++ "/in"), dir: dir) ++ "\n")
+  print(unit(r: fs.write(path: dir ++ "/a.txt", contents: "hello"), dir: dir) ++ " " ++ shown(r: copy(from: dir ++ "/a.txt", to: dir ++ "/b.txt"), dir: dir) ++ "\n")
+  print(shown(r: copy(from: dir ++ "/none.txt", to: dir ++ "/c.txt"), dir: dir) ++ "\n")
+  print(shown(r: copy(from: dir ++ "/a.txt", to: dir ++ "/none/c.txt"), dir: dir) ++ "\n")
+  print(shown(r: copy(from: dir, to: dir ++ "/c.txt"), dir: dir) ++ "\n")
+  match fs.list(dir)
+  case Ok(value: names) then
+    print(join(parts: names, sep: " ") ++ "\n")
+  case Err(error: e) then
+    print(e ++ "\n")
+  end match
+  print(unit(r: fs.move(from: dir ++ "/b.txt", to: dir ++ "/in/b.txt"), dir: dir) ++ " " ++ unit(r: fs.move(from: dir ++ "/b.txt", to: dir ++ "/x"), dir: dir) ++ "\n")
+  print(unit(r: fs.delete_dir(dir ++ "/in"), dir: dir) ++ "\n")
+  print(unit(r: fs.delete(dir ++ "/in/b.txt"), dir: dir) ++ " " ++ unit(r: fs.delete(dir ++ "/in"), dir: dir) ++ " " ++ unit(r: fs.delete_dir(dir ++ "/in"), dir: dir) ++ "\n")
+  print(unit(r: fs.delete(dir ++ "/a.txt"), dir: dir) ++ " " ++ unit(r: fs.delete(dir ++ "/a.txt"), dir: dir) ++ "\n")
+  print(unit(r: fs.delete_dir(dir), dir: dir) ++ " " ++ shown(r: fs.size(dir), dir: dir) ++ "\n")
+  // last_error by itself: why the built-in before it failed.
+  if not remove_file(dir ++ "\0x") then
+    print(last_error() ++ "\n")
+  end if
+end fn main

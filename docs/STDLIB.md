@@ -1,6 +1,6 @@
 # The Vow standard library
 
-The standard library is nine modules of verified Vow code, built into the compiler:
+The standard library is eleven modules of verified Vow code, built into the compiler:
 `import "std/text.vow"` works from any file, with nothing to install. Every function
 is proved against its contract when your program is checked (once: the proofs are kept
 in the proof store), and its contract is what your own proofs may rely on.
@@ -16,12 +16,14 @@ in the proof store), and its contract is what your own proofs may rely on.
 | `std/flags.vow` | command-line options | `as flags` |
 | `std/time.vow` | dates and times on the calendar | `as time` |
 | `std/random.vow` | random numbers from a seed | `as random` |
+| `std/sets.vow` | sets of `Int`s or `String`s | `as sets` |
+| `std/fs.vow` | the file built-ins as `Result`s that say why they failed | `as fs` |
 
 There are three ways to import a module (see the specification): `import "std/text.vow"`
 merges every name into the file, `import "std/text.vow" (split, trim)` brings in just
 those names, and `import "std/json.vow" as json` makes them `json.parse`, `json.Value`
 and so on. No name is declared by two of the four modules meant for merging (text,
-list, math and path), so any of them can be merged together. The other five use short,
+list, math and path), so any of them can be merged together. The other seven use short,
 general names (`parse`, `text`, `value`, `format`) and are meant to be imported `as`
 a module.
 
@@ -263,3 +265,57 @@ someone who has read the program) use the built-ins `random_below(n)` and
 `random_bytes(n)`, which declare `uses random` and ask the operating system.
 `random.seeded(random_below(1000000000))` starts a generator that differs from run to
 run.
+
+## std/sets.vow
+
+`import "std/sets.vow" as sets`. A `sets.Set<K>` holds `Int`s or `String`s, each once.
+It is a value, like a list or a map: assigning it or passing it shares it, and changing
+one variable's set never changes another's.
+
+```
+var seen: sets.Set<String> = sets.empty()
+sets.add(s: inout seen, item: word)
+if sets.contains(s: seen, item: "the") then ... end if
+for w in sets.members(seen) do ... end for
+```
+
+| Declaration | Meaning, and what its contract tells you |
+|---|---|
+| `sets.empty() -> sets.Set<K>` | the set with no members (its type comes from where it is used: annotate the variable); `sets.size(result) == 0` |
+| `sets.of(xs) -> sets.Set<K>` | the set of a list's elements |
+| `sets.add(s: inout s, item: x)`, `sets.discard(s: inout s, item: x)` | puts `x` in, takes it out; in place when nothing else shares the set |
+| `sets.contains(s: s, item: x) -> Bool` | |
+| `sets.size(s) -> Int` | how many members |
+| `sets.members(s) -> List<K>` | in ascending order; `len(result) == sets.size(s)` |
+| `sets.union(a: a, b: b)`, `sets.intersection(a: a, b: b)`, `sets.difference(a: a, b: b)` | the members of either, of both, and of `a` but not `b` |
+
+As with maps, the verifier knows a set's size but not its members: that `x` is a member
+after `sets.add` is true and not provable. Where a proof needs membership, keep a list
+(`includes` in `std/list.vow` is transparent) or state the fact with `check`.
+
+## std/fs.vow
+
+`import "std/fs.vow" as fs`. The file built-ins say only that they failed (`read_file`
+gives `None`). These give a `Result` whose error is a message fit to show to a person,
+made with the built-in `last_error()`: `cannot read 'notes.txt': No such file or
+directory`. In a function that returns a `Result<_, String>`, `try` passes it on:
+
+```
+fn copy(from: String, to: String) -> Result<Unit, String> uses fs do
+  let text = try fs.read(from)
+  try fs.write(path: to, contents: text)
+  return Result.Ok
+end fn copy
+```
+
+| Function | Meaning |
+|---|---|
+| `fs.read(path) -> Result<String, String>` | the whole file |
+| `fs.write(path: p, contents: c)`, `fs.append(path: p, contents: c)` | `Result<Unit, String>`; make or replace the file, or add to its end |
+| `fs.list(path) -> Result<List<String>, String>` | the names in a directory, sorted |
+| `fs.create_dir(path)` | makes the directory and those above it that are missing |
+| `fs.delete(path)`, `fs.delete_dir(path)` | removes a file, or a directory that has nothing in it |
+| `fs.move(from: a, to: b)` | renames or moves a file or directory |
+| `fs.size(path) -> Result<Int, String>` | a file's size in bytes |
+
+Every function here declares `uses fs`.

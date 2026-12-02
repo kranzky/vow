@@ -27,6 +27,18 @@
     verified Vow.
   - `extern`, `symbol`, `header`, `link` and `source` are not keywords: they remain
     ordinary names everywhere else.
+- `remove(map: m, key: k)`: a `Map` or `HashMap` without a key, which there was no
+  way to make.
+- `to_str(x)`: the text of an `Int`, a `Float`, a `Bool` or a `String`. (A `Bool` had
+  no conversion at all.)
+- `last_error()` (in a function that uses `fs` or `net`): why the last file or network
+  built-in that failed did so, as the system says it (`No such file or directory`,
+  `Connection refused`, `timed out`).
+- `std/fs.vow`: the file built-ins as `Result`s whose error is a message to show
+  (`cannot read 'notes.txt': No such file or directory`), so that `let text = try
+  fs.read(path)` both reads the file and reports why it could not.
+- `std/sets.vow`: `Set<K>` of `Int`s or `String`s, with `add`, `discard`, `contains`,
+  `members`, `union`, `intersection` and `difference`.
 - Faster programs:
   - a loop that reads a list's elements, or changes them with `set xs = set_at(list:
     xs, ...)`, reaches the elements directly: where the buffer is, and whether the list

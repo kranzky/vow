@@ -1,0 +1,88 @@
+// std/sets.vow: sets of Ints or Strings. Import it as a module:
+// `import "std/sets.vow" as sets`.
+//
+//   var seen: sets.Set<String> = sets.empty()
+//   sets.add(s: inout seen, item: word)
+//   if sets.contains(s: seen, item: "the") then ... end if
+//   for w in sets.members(seen) do ... end for        // in ascending order
+//
+// A set is a value, like a list or a map: assigning it or passing it shares it, and
+// changing one variable's set never changes another's. `add` and `discard` take the
+// set `inout` and change it in place when nothing else shares it.
+
+// The members are the keys of a hash map; the values are not used.
+struct Set<K: Ord>
+  items: HashMap<K, Bool>,
+end struct Set
+
+// The set with no members. Its type comes from where it is used:
+// `var s: sets.Set<Int> = sets.empty()`.
+fn empty<K: Ord>() -> Set<K>
+  ensures size(result) == 0
+do
+  return Set(items: {})
+end fn empty
+
+// How many members.
+fn size<K: Ord>(s: Set<K>) -> Int do
+  return len(s.items)
+end fn size
+
+fn contains<K: Ord>(s: Set<K>, item: K) -> Bool do
+  return has(map: s.items, key: item)
+end fn contains
+
+// Puts item in the set (which is as it was if item is a member already).
+fn add<K: Ord>(s: inout Set<K>, item: K) do
+  set s = s with (items: insert(map: s.items, key: item, value: true))
+end fn add
+
+// Takes item out of the set (which is as it was if item is not a member).
+fn discard<K: Ord>(s: inout Set<K>, item: K) do
+  set s = s with (items: remove(map: s.items, key: item))
+end fn discard
+
+// The members, in ascending order.
+fn members<K: Ord>(s: Set<K>) -> List<K>
+  ensures len(result) == size(s)
+do
+  return keys(s.items)
+end fn members
+
+// The set of the elements of a list.
+fn of<K: Ord>(xs: List<K>) -> Set<K> do
+  var s: Set<K> = Set(items: {})
+  for x in xs do
+    add(s: inout s, item: x)
+  end for
+  return s
+end fn of
+
+// The members of either.
+fn union<K: Ord>(a: Set<K>, b: Set<K>) -> Set<K> do
+  var out = a
+  for x in members(b) do
+    add(s: inout out, item: x)
+  end for
+  return out
+end fn union
+
+// The members of both.
+fn intersection<K: Ord>(a: Set<K>, b: Set<K>) -> Set<K> do
+  var out: Set<K> = Set(items: {})
+  for x in members(a) do
+    if contains(s: b, item: x) then
+      add(s: inout out, item: x)
+    end if
+  end for
+  return out
+end fn intersection
+
+// The members of a that are not members of b.
+fn difference<K: Ord>(a: Set<K>, b: Set<K>) -> Set<K> do
+  var out = a
+  for x in members(b) do
+    discard(s: inout out, item: x)
+  end for
+  return out
+end fn difference

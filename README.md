@@ -71,7 +71,7 @@ holds the target, `-1` means the target is absent, and the loop terminates.
 
 ## Standard library
 
-Nine verified modules are built into the compiler, each function with a contract the
+Eleven verified modules are built into the compiler, each function with a contract the
 verifier can use ([`docs/STDLIB.md`](docs/STDLIB.md) lists them all):
 
 | Module | For |
@@ -84,6 +84,8 @@ verifier can use ([`docs/STDLIB.md`](docs/STDLIB.md) lists them all):
 | `std/flags.vow` | command-line options |
 | `std/time.vow` | dates and times: `from_ms` and `to_ms` are proved to undo each other |
 | `std/random.vow` | random numbers from a seed, the same on every machine |
+| `std/sets.vow` | sets of `Int`s or `String`s |
+| `std/fs.vow` | files, as `Result`s that say why an operation failed |
 
 Any file can be imported as a module (`import "geo.vow" as geo`, then `geo.dist(...)`)
 or by name (`import "std/text.vow" (split, trim)`), and `private` declarations stay in

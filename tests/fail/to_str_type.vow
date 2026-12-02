@@ -1,0 +1,8 @@
+// error: 'to_str' takes an Int, a Float, a Bool or a String, not List<Int>
+// language: 0.9
+fn show(xs: List<Int>) -> String do
+  return to_str(xs)
+end fn show
+
+fn main() do
+end fn main

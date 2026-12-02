@@ -1294,10 +1294,58 @@ fn runtime_header() -> String do
     "    return vn_rebalance(n);\n" ++
     "}\n" ++
     "\n" ++
+    "// Takes the smallest key of n out of it: consumes n, gives the key and its value to\n" ++
+    "// the caller, and returns the rest.\n" ++
+    "static V vn_take_min(V n, V *k, V *v) {\n" ++
+    "    n = vn_unshare(n);\n" ++
+    "    VNode *x = VN(n);\n" ++
+    "    if (!x->left) {\n" ++
+    "        V r = x->right;\n" ++
+    "        *k = x->key;\n" ++
+    "        *v = x->val;\n" ++
+    "        vow_free_shell(n);\n" ++
+    "        return r;\n" ++
+    "    }\n" ++
+    "    x->left = vn_take_min(x->left, k, v);\n" ++
+    "    return vn_rebalance(n);\n" ++
+    "}\n" ++
+    "\n" ++
+    "// Consumes n, borrows k, which is in n. Unshared nodes on the path are changed in\n" ++
+    "// place; shared ones are copied first.\n" ++
+    "static V vn_remove(V n, V k, int flags) {\n" ++
+    "    int c = vkey_cmp(k, VN(n)->key, flags);\n" ++
+    "    n = vn_unshare(n);\n" ++
+    "    VNode *x = VN(n);\n" ++
+    "    if (c < 0) {\n" ++
+    "        x->left = vn_remove(x->left, k, flags);\n" ++
+    "    } else if (c > 0) {\n" ++
+    "        x->right = vn_remove(x->right, k, flags);\n" ++
+    "    } else {\n" ++
+    "        V l = x->left, r = x->right;\n" ++
+    "        if (flags & VN_KEY_HEAP) vdrop(x->key);\n" ++
+    "        if (flags & VN_VAL_HEAP) vdrop(x->val);\n" ++
+    "        if (!l || !r) {\n" ++
+    "            vow_free_shell(n);\n" ++
+    "            return l ? l : r;\n" ++
+    "        }\n" ++
+    "        // The next key in order takes this one's place.\n" ++
+    "        x->right = vn_take_min(r, &x->key, &x->val);\n" ++
+    "    }\n" ++
+    "    return vn_rebalance(n);\n" ++
+    "}\n" ++
+    "\n" ++
     "static V vmap_empty(void) { return 0; }\n" ++
     "static inline V vmap_len(V m) { return (V)vn_s(m); }\n" ++
     "\n" ++
     "static V vmap_insert(V m, V k, V v, int flags) { return vn_insert(m, k, v, flags); }\n" ++
+    "\n" ++
+    "static V vn_find(V m, V k, int flags);\n" ++
+    "\n" ++
+    "// remove(map, key): consumes m, borrows k. A map without the key is returned as it is.\n" ++
+    "static V vmap_remove(V m, V k, int flags) {\n" ++
+    "    if (!vn_find(m, k, flags)) return m;\n" ++
+    "    return vn_remove(m, k, flags);\n" ++
+    "}\n" ++
     "\n" ++
     "static V vn_find(V m, V k, int flags) {\n" ++
     "    V n = m;\n" ++
@@ -1352,8 +1400,8 @@ fn runtime_header() -> String do
     "    if (flags & VN_STR_KEYS) {\n" ++
     "        h = 14695981039346656037ull;\n" ++
     "        for (int64_t i = 0; i < VS(k)->len; i++) {\n" ++
-    "            h ^= (unsigned char)VS(k)->data[i];\n" ++
-    "            h *= 1099511628211ull;\n" ++
+    "            h ^= (unsigned char)VS(k)->data[i];\n") ++
+    ("            h *= 1099511628211ull;\n" ++
     "        }\n" ++
     "    } else {\n" ++
     "        h = k;\n" ++
@@ -1400,9 +1448,26 @@ fn runtime_header() -> String do
     "static V vhm_grow(V h, int64_t cap, int flags) {\n" ++
     "    V n = vhm_new(cap, flags);\n" ++
     "    for (int64_t i = 0; i < VHM(h)->cap; i++)\n" ++
-    "        if (vhm_hashes(h)[i]) vhm_place(n, vhm_hashes(h)[i], vhm_keyarr(h)[i], vhm_valarr(h)[i], flags);\n") ++
-    ("    vow_free_shell(h);\n" ++
+    "        if (vhm_hashes(h)[i]) vhm_place(n, vhm_hashes(h)[i], vhm_keyarr(h)[i], vhm_valarr(h)[i], flags);\n" ++
+    "    vow_free_shell(h);\n" ++
     "    return n;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// Consumes h; returns a table with the same contents that the caller owns exclusively:\n" ++
+    "// h itself when unshared, otherwise a copy with every key and value in the same place.\n" ++
+    "static V vhm_unshare(V h, int flags) {\n" ++
+    "    if (VH(h)->rc == 1) return h;\n" ++
+    "    int64_t cap = VHM(h)->cap;\n" ++
+    "    V c = vhm_new(cap, flags);\n" ++
+    "    memcpy(vhm_hashes(c), vhm_hashes(h), (size_t)cap * 3 * sizeof(V));\n" ++
+    "    VHM(c)->count = VHM(h)->count;\n" ++
+    "    for (int64_t i = 0; i < cap; i++) {\n" ++
+    "        if (!vhm_hashes(c)[i]) continue;\n" ++
+    "        if (flags & VN_KEY_HEAP) vdup(vhm_keyarr(c)[i]);\n" ++
+    "        if (flags & VN_VAL_HEAP) vdup(vhm_valarr(c)[i]);\n" ++
+    "    }\n" ++
+    "    vdrop(h);\n" ++
+    "    return c;\n" ++
     "}\n" ++
     "\n" ++
     "// Consumes h, k and v. An unshared table is updated in place; a shared one is copied\n" ++
@@ -1426,18 +1491,8 @@ fn runtime_header() -> String do
     "    uint64_t hh = vhm_hash(k, flags);\n" ++
     "    if (!h) {\n" ++
     "        h = vhm_new(8, flags);\n" ++
-    "    } else if (VH(h)->rc != 1) {\n" ++
-    "        int64_t cap = VHM(h)->cap;\n" ++
-    "        V c = vhm_new(cap, flags);\n" ++
-    "        memcpy(vhm_hashes(c), vhm_hashes(h), (size_t)cap * 3 * sizeof(V));\n" ++
-    "        VHM(c)->count = VHM(h)->count;\n" ++
-    "        for (int64_t i = 0; i < cap; i++) {\n" ++
-    "            if (!vhm_hashes(c)[i]) continue;\n" ++
-    "            if (flags & VN_KEY_HEAP) vdup(vhm_keyarr(c)[i]);\n" ++
-    "            if (flags & VN_VAL_HEAP) vdup(vhm_valarr(c)[i]);\n" ++
-    "        }\n" ++
-    "        vdrop(h);\n" ++
-    "        h = c;\n" ++
+    "    } else {\n" ++
+    "        h = vhm_unshare(h, flags);\n" ++
     "    }\n" ++
     "    if ((VHM(h)->count + 1) * 4 > VHM(h)->cap * 3) h = vhm_grow(h, VHM(h)->cap * 2, flags);\n" ++
     "    vhm_place(h, hh, k, v, flags);\n" ++
@@ -1457,6 +1512,36 @@ fn runtime_header() -> String do
     "        i = (i + 1) & (cap - 1);\n" ++
     "    }\n" ++
     "    return -1;\n" ++
+    "}\n" ++
+    "\n" ++
+    "// remove(map, key): consumes h, borrows k. A table without the key is returned as it\n" ++
+    "// is. The entries after the one removed that were put off by it move back, so that\n" ++
+    "// every key is still found from the place its hash gives.\n" ++
+    "static V vhm_remove(V h, V k, int flags) {\n" ++
+    "    int64_t i = vhm_find(h, k, flags);\n" ++
+    "    vow_hm_last = 0;\n" ++
+    "    if (i < 0) return h;\n" ++
+    "    h = vhm_unshare(h, flags);\n" ++
+    "    uint64_t *hs = vhm_hashes(h);\n" ++
+    "    V *ks = vhm_keyarr(h), *vs = vhm_valarr(h);\n" ++
+    "    uint64_t mask = (uint64_t)(VHM(h)->cap - 1);\n" ++
+    "    if (flags & VN_KEY_HEAP) vdrop(ks[i]);\n" ++
+    "    if (flags & VN_VAL_HEAP) vdrop(vs[i]);\n" ++
+    "    uint64_t hole = (uint64_t)i, j = hole;\n" ++
+    "    for (;;) {\n" ++
+    "        j = (j + 1) & mask;\n" ++
+    "        if (!hs[j]) break;\n" ++
+    "        // The entry at j may fill the hole unless its own place lies after the hole.\n" ++
+    "        if (((j - hs[j]) & mask) >= ((j - hole) & mask)) {\n" ++
+    "            hs[hole] = hs[j];\n" ++
+    "            ks[hole] = ks[j];\n" ++
+    "            vs[hole] = vs[j];\n" ++
+    "            hole = j;\n" ++
+    "        }\n" ++
+    "    }\n" ++
+    "    hs[hole] = 0;\n" ++
+    "    VHM(h)->count--;\n" ++
+    "    return h;\n" ++
     "}\n" ++
     "\n" ++
     "// Borrows h and k; the result owns a reference to the value.\n" ++
@@ -1515,8 +1600,8 @@ fn runtime_header() -> String do
     "// and ends the program as it would without the handler.\n" ++
     "static char vow_fault_stack[65536];\n" ++
     "static char *vow_stack_top;\n" ++
-    "static size_t vow_stack_limit;\n" ++
-    "// Set while standard output is being written to: flushing it then could deadlock.\n" ++
+    "static size_t vow_stack_limit;\n") ++
+    ("// Set while standard output is being written to: flushing it then could deadlock.\n" ++
     "static volatile sig_atomic_t vow_stdout_busy;\n" ++
     "\n" ++
     "static void vow_on_fault(int sig, siginfo_t *si, void *context) {\n" ++
@@ -1580,28 +1665,46 @@ fn runtime_header() -> String do
     "    return 0;\n" ++
     "}\n" ++
     "\n" ++
+    "// Why the last file, network or process built-in that failed did so, for last_error():\n" ++
+    "// the system's words for it, or the runtime's own.\n" ++
+    "static char vow_last_error[256];\n" ++
+    "\n" ++
+    "static void vow_fail(const char *why) { snprintf(vow_last_error, sizeof vow_last_error, \"%s\", why); }\n" ++
+    "\n" ++
+    "// For a failure the system has just reported in errno.\n" ++
+    "static void vow_fail_errno(void) { vow_fail(strerror(errno)); }\n" ++
+    "\n" ++
+    "static V vlast_error(void) { return vstr_new(vow_last_error, (int64_t)strlen(vow_last_error)); }\n" ++
+    "\n" ++
     "// A path as C takes it, or NULL for one with a zero byte in it: C would take the part\n" ++
     "// before that byte for the whole path.\n" ++
     "static const char *vow_cpath(V s) {\n" ++
-    "    return strlen(VS(s)->data) == (size_t)VS(s)->len ? VS(s)->data : NULL;\n" ++
+    "    if (strlen(VS(s)->data) == (size_t)VS(s)->len) return VS(s)->data;\n" ++
+    "    vow_fail(\"the path has a zero byte in it\");\n" ++
+    "    return NULL;\n" ++
     "}\n" ++
     "\n" ++
     "// None for a directory, or when opening or reading fails. Reads to the end of the\n" ++
     "// stream: a pipe or a device has no size, and a file's size is only a first guess.\n" ++
     "static V vread_file(V path) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    FILE *f = p ? fopen(p, \"rb\") : NULL;\n" ++
-    "    if (!f) return vnone();\n" ++
+    "    if (!p) return vnone();\n" ++
+    "    FILE *f = fopen(p, \"rb\");\n" ++
+    "    if (!f) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return vnone();\n" ++
+    "    }\n" ++
     "    struct stat st;\n" ++
     "    if (fstat(fileno(f), &st) != 0 || S_ISDIR(st.st_mode)) {\n" ++
+    "        vow_fail(\"Is a directory\");\n" ++
     "        fclose(f);\n" ++
     "        return vnone();\n" ++
     "    }\n" ++
     "    size_t cap = 4096, n = 0;\n" ++
     "    if (S_ISREG(st.st_mode) && st.st_size > 0) cap = (size_t)st.st_size + 1;\n" ++
     "    char *buf = (char *)vow_xmalloc(cap);\n" ++
-    "    for (;;) {\n") ++
-    ("        size_t k = fread(buf + n, 1, cap - n, f);\n" ++
+    "    for (;;) {\n" ++
+    "        size_t k = fread(buf + n, 1, cap - n, f);\n" ++
     "        n += k;\n" ++
     "        if (k == 0) break;\n" ++
     "        if (n == cap) {\n" ++
@@ -1610,6 +1713,7 @@ fn runtime_header() -> String do
     "        }\n" ++
     "    }\n" ++
     "    int failed = ferror(f);\n" ++
+    "    if (failed) vow_fail_errno();\n" ++
     "    fclose(f);\n" ++
     "    if (failed) {\n" ++
     "        free(buf);\n" ++
@@ -1625,16 +1729,26 @@ fn runtime_header() -> String do
     "\n" ++
     "static V vwrite_file(V path, V contents) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    FILE *f = p ? fopen(p, \"wb\") : NULL;\n" ++
-    "    if (!f) return 0;\n" ++
+    "    if (!p) return 0;\n" ++
+    "    FILE *f = fopen(p, \"wb\");\n" ++
+    "    if (!f) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
     "    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\n" ++
-    "    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;\n" ++
+    "    int ok = w == (size_t)VS(contents)->len;\n" ++
+    "    if (!ok) vow_fail_errno();\n" ++
+    "    if (fclose(f) != 0) {\n" ++
+    "        if (ok) vow_fail_errno();\n" ++
+    "        ok = 0;\n" ++
+    "    }\n" ++
     "    return (V)ok;\n" ++
     "}\n" ++
     "\n" ++
     "// make_dir(path): create the directory and any missing parents, like `mkdir -p`.\n" ++
     "static V vmake_dir(V path) {\n" ++
     "    int64_t n = VS(path)->len;\n" ++
+    "    if (n == 0) vow_fail(\"the path is empty\");\n" ++
     "    if (n == 0 || !vow_cpath(path)) return 0;\n" ++
     "    char *p = (char *)vow_xmalloc((size_t)n + 1);\n" ++
     "    memcpy(p, VS(path)->data, (size_t)n + 1);\n" ++
@@ -1645,9 +1759,11 @@ fn runtime_header() -> String do
     "            p[i] = '/';\n" ++
     "        }\n" ++
     "    }\n" ++
-    "    mkdir(p, 0777);\n" ++
+    "    int made = mkdir(p, 0777);\n" ++
+    "    int why = errno;\n" ++
     "    struct stat st;\n" ++
     "    int ok = stat(p, &st) == 0 && S_ISDIR(st.st_mode);\n" ++
+    "    if (!ok) vow_fail(strerror(made != 0 ? why : ENOTDIR));\n" ++
     "    free(p);\n" ++
     "    return (V)ok;\n" ++
     "}\n" ++
@@ -1657,8 +1773,12 @@ fn runtime_header() -> String do
     "// names have on disk.\n" ++
     "static V vreal_path(V path) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    char *r = p ? realpath(p, 0) : NULL;\n" ++
-    "    if (!r) return vnone();\n" ++
+    "    if (!p) return vnone();\n" ++
+    "    char *r = realpath(p, 0);\n" ++
+    "    if (!r) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return vnone();\n" ++
+    "    }\n" ++
     "    V s = vstr_new(r, (int64_t)strlen(r));\n" ++
     "    free(r);\n" ++
     "    return vsome(s, 1);\n" ++
@@ -1669,15 +1789,19 @@ fn runtime_header() -> String do
     "// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\n" ++
     "static V vlist_dir(V path) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    DIR *d = p ? opendir(p) : NULL;\n" ++
-    "    if (!d) return vnone();\n" ++
+    "    if (!p) return vnone();\n" ++
+    "    DIR *d = opendir(p);\n" ++
+    "    if (!d) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return vnone();\n" ++
+    "    }\n" ++
     "    int64_t cap = 16, n = 0;\n" ++
     "    V *names = (V *)vow_xmalloc(sizeof(V) * (size_t)cap);\n" ++
     "    struct dirent *e;\n" ++
     "    while ((e = readdir(d)) != 0) {\n" ++
     "        if (strcmp(e->d_name, \".\") == 0 || strcmp(e->d_name, \"..\") == 0) continue;\n" ++
-    "        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\n" ++
-    "        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\n" ++
+    "        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\n") ++
+    ("        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\n" ++
     "    }\n" ++
     "    closedir(d);\n" ++
     "    qsort(names, (size_t)n, sizeof(V), vow_name_cmp);\n" ++
@@ -1704,7 +1828,15 @@ fn runtime_header() -> String do
     "static V vfile_size(V path) {\n" ++
     "    struct stat st;\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    if (!p || stat(p, &st) != 0 || !S_ISREG(st.st_mode)) return vnone();\n" ++
+    "    if (!p) return vnone();\n" ++
+    "    if (stat(p, &st) != 0) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return vnone();\n" ++
+    "    }\n" ++
+    "    if (!S_ISREG(st.st_mode)) {\n" ++
+    "        vow_fail(\"Not a regular file\");\n" ++
+    "        return vnone();\n" ++
+    "    }\n" ++
     "    return vsome((V)(int64_t)st.st_size, 0);\n" ++
     "}\n" ++
     "\n" ++
@@ -1713,7 +1845,11 @@ fn runtime_header() -> String do
     "static V vmodified_ms(V path) {\n" ++
     "    struct stat st;\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    if (!p || stat(p, &st) != 0) return vnone();\n" ++
+    "    if (!p) return vnone();\n" ++
+    "    if (stat(p, &st) != 0) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return vnone();\n" ++
+    "    }\n" ++
     "#ifdef __APPLE__\n" ++
     "    struct timespec ts = st.st_mtimespec;\n" ++
     "#else\n" ++
@@ -1726,9 +1862,17 @@ fn runtime_header() -> String do
     "    const char *p = vow_cpath(path);\n" ++
     "    if (!p) return 0;\n" ++
     "    FILE *f = fopen(p, \"ab\");\n" ++
-    "    if (!f) return 0;\n" ++
+    "    if (!f) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
     "    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\n" ++
-    "    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;\n" ++
+    "    int ok = w == (size_t)VS(contents)->len;\n" ++
+    "    if (!ok) vow_fail_errno();\n" ++
+    "    if (fclose(f) != 0) {\n" ++
+    "        if (ok) vow_fail_errno();\n" ++
+    "        ok = 0;\n" ++
+    "    }\n" ++
     "    return (V)ok;\n" ++
     "}\n" ++
     "\n" ++
@@ -1737,19 +1881,41 @@ fn runtime_header() -> String do
     "static V vremove_file(V path) {\n" ++
     "    struct stat st;\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    if (!p || lstat(p, &st) != 0 || S_ISDIR(st.st_mode)) return 0;\n" ++
-    "    return (V)(unlink(p) == 0);\n" ++
+    "    if (!p) return 0;\n" ++
+    "    if (lstat(p, &st) != 0) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
+    "    if (S_ISDIR(st.st_mode)) {\n" ++
+    "        vow_fail(\"Is a directory\");\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
+    "    if (unlink(p) != 0) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
+    "    return 1;\n" ++
     "}\n" ++
     "\n" ++
     "// remove_dir(path): a directory with nothing in it.\n" ++
     "static V vremove_dir(V path) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    return (V)(p && rmdir(p) == 0);\n" ++
+    "    if (!p) return 0;\n" ++
+    "    if (rmdir(p) != 0) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
+    "    return 1;\n" ++
     "}\n" ++
     "\n" ++
     "static V vrename_path(V from, V to) {\n" ++
     "    const char *a = vow_cpath(from), *b = vow_cpath(to);\n" ++
-    "    return (V)(a && b && rename(a, b) == 0);\n" ++
+    "    if (!a || !b) return 0;\n" ++
+    "    if (rename(a, b) != 0) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
+    "    return 1;\n" ++
     "}\n" ++
     "\n" ++
     "// ---- time ----\n" ++
@@ -1800,8 +1966,8 @@ fn runtime_header() -> String do
     "// ---- random numbers ----\n" ++
     "\n" ++
     "// Bytes from the system's generator, which no one can predict.\n" ++
-    "static void vow_random_fill(unsigned char *out, size_t n) {\n") ++
-    ("    size_t done = 0;\n" ++
+    "static void vow_random_fill(unsigned char *out, size_t n) {\n" ++
+    "    size_t done = 0;\n" ++
     "    while (done < n) {\n" ++
     "        size_t k = n - done < 256 ? n - done : 256;\n" ++
     "        if (getentropy(out + done, k) != 0) break;\n" ++
@@ -1834,8 +2000,8 @@ fn runtime_header() -> String do
     "    VOW_REQUIRE(VI(n) > 0, \"random_below bound not above zero\");\n" ++
     "    uint64_t bound = (uint64_t)VI(n);\n" ++
     "    if (bound == 0) return 0;\n" ++
-    "    // Numbers below the threshold are left out, so that what remains is a whole number\n" ++
-    "    // of ranges of size bound.\n" ++
+    "    // Numbers below the threshold are left out, so that what remains is a whole number\n") ++
+    ("    // of ranges of size bound.\n" ++
     "    uint64_t threshold = (0 - bound) % bound;\n" ++
     "    for (;;) {\n" ++
     "        uint64_t r = vow_random_u64();\n" ++
@@ -1918,7 +2084,14 @@ fn runtime_header() -> String do
     "\n" ++
     "// The addresses of a host and port, for connecting or (passive) for listening.\n" ++
     "static struct addrinfo *vow_addresses(V host, V port, int passive) {\n" ++
-    "    if (VI(port) < 0 || VI(port) > 65535 || !vow_cpath(host)) return NULL;\n" ++
+    "    if (VI(port) < 0 || VI(port) > 65535) {\n" ++
+    "        vow_fail(\"the port is not between 0 and 65535\");\n" ++
+    "        return NULL;\n" ++
+    "    }\n" ++
+    "    if (!vow_cpath(host)) {\n" ++
+    "        vow_fail(\"the host name has a zero byte in it\");\n" ++
+    "        return NULL;\n" ++
+    "    }\n" ++
     "    char service[8];\n" ++
     "    snprintf(service, sizeof service, \"%d\", (int)VI(port));\n" ++
     "    struct addrinfo hints, *found = NULL;\n" ++
@@ -1927,7 +2100,11 @@ fn runtime_header() -> String do
     "    hints.ai_socktype = SOCK_STREAM;\n" ++
     "    hints.ai_flags = passive ? AI_PASSIVE : 0;\n" ++
     "    const char *name = VS(host)->len > 0 ? VS(host)->data : NULL;\n" ++
-    "    if (getaddrinfo(name, service, &hints, &found) != 0) return NULL;\n" ++
+    "    int e = getaddrinfo(name, service, &hints, &found);\n" ++
+    "    if (e != 0) {\n" ++
+    "        vow_fail(gai_strerror(e));\n" ++
+    "        return NULL;\n" ++
+    "    }\n" ++
     "    return found;\n" ++
     "}\n" ++
     "\n" ++
@@ -1939,16 +2116,25 @@ fn runtime_header() -> String do
     "    int fd = -1;\n" ++
     "    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {\n" ++
     "        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);\n" ++
-    "        if (s < 0) continue;\n" ++
+    "        if (s < 0) {\n" ++
+    "            vow_fail_errno();\n" ++
+    "            continue;\n" ++
+    "        }\n" ++
     "        int flags = fcntl(s, F_GETFL, 0);\n" ++
     "        fcntl(s, F_SETFL, flags | O_NONBLOCK);\n" ++
     "        int r = connect(s, a->ai_addr, a->ai_addrlen);\n" ++
     "        if (r != 0 && (errno == EINPROGRESS || errno == EINTR)) {\n" ++
     "            int err = 0;\n" ++
     "            socklen_t len = sizeof err;\n" ++
-    "            if (vow_fd_ready(s, 1, VI(timeout_ms) > 0 ? VI(timeout_ms) : -1) &&\n" ++
-    "                getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0)\n" ++
+    "            if (!vow_fd_ready(s, 1, VI(timeout_ms) > 0 ? VI(timeout_ms) : -1)) {\n" ++
+    "                vow_fail(\"timed out\");\n" ++
+    "            } else if (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {\n" ++
+    "                vow_fail(strerror(err ? err : errno));\n" ++
+    "            } else {\n" ++
     "                r = 0;\n" ++
+    "            }\n" ++
+    "        } else if (r != 0) {\n" ++
+    "            vow_fail_errno();\n" ++
     "        }\n" ++
     "        if (r != 0) {\n" ++
     "            close(s);\n" ++
@@ -1977,6 +2163,7 @@ fn runtime_header() -> String do
     "        int one = 1;\n" ++
     "        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);\n" ++
     "        if (bind(s, a->ai_addr, a->ai_addrlen) != 0 || listen(s, 128) != 0) {\n" ++
+    "            vow_fail_errno();\n" ++
     "            close(s);\n" ++
     "            continue;\n" ++
     "        }\n" ++
@@ -2000,15 +2187,21 @@ fn runtime_header() -> String do
     "\n" ++
     "// tcp_accept(listener): waits for a connection.\n" ++
     "static V vtcp_accept(V listener) {\n" ++
-    "    vow_flush_stdout();\n") ++
-    ("    VowSocket *k = vow_socket_of(listener, 2);\n" ++
-    "    if (!k) return vnone();\n" ++
+    "    vow_flush_stdout();\n" ++
+    "    VowSocket *k = vow_socket_of(listener, 2);\n" ++
+    "    if (!k) {\n" ++
+    "        vow_fail(\"the listener is closed\");\n" ++
+    "        return vnone();\n" ++
+    "    }\n" ++
     "    int fd;\n" ++
     "    do {\n" ++
     "        fd = accept(k->fd, NULL, NULL);\n" ++
     "    } while (fd < 0 && errno == EINTR);\n" ++
-    "    if (fd < 0) return vnone();\n" ++
-    "#ifdef SO_NOSIGPIPE\n" ++
+    "    if (fd < 0) {\n" ++
+    "        vow_fail_errno();\n" ++
+    "        return vnone();\n" ++
+    "    }\n") ++
+    ("#ifdef SO_NOSIGPIPE\n" ++
     "    int one = 1;\n" ++
     "    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\n" ++
     "#endif\n" ++
@@ -2031,6 +2224,7 @@ fn runtime_header() -> String do
     "    VOW_REQUIRE(VI(max) > 0, \"tcp_read max not above zero\");\n" ++
     "    vow_flush_stdout();\n" ++
     "    VowSocket *k = vow_socket_of(conn, 1);\n" ++
+    "    if (!k) vow_fail(\"the connection is closed\");\n" ++
     "    if (!k || VI(max) <= 0) return vnone();\n" ++
     "    size_t want = VI(max) < 65536 ? (size_t)VI(max) : 65536;\n" ++
     "    char *buf = (char *)vow_xmalloc(want);\n" ++
@@ -2038,6 +2232,7 @@ fn runtime_header() -> String do
     "    do {\n" ++
     "        got = recv(k->fd, buf, want, 0);\n" ++
     "    } while (got < 0 && errno == EINTR);\n" ++
+    "    if (got < 0) vow_fail_errno();\n" ++
     "    V r = got < 0 ? vnone() : vsome(vstr_new(buf, (int64_t)got), 1);\n" ++
     "    free(buf);\n" ++
     "    return r;\n" ++
@@ -2048,7 +2243,10 @@ fn runtime_header() -> String do
     "// tcp_write(conn, data): all of data, or false.\n" ++
     "static V vtcp_write(V conn, V data) {\n" ++
     "    VowSocket *k = vow_socket_of(conn, 1);\n" ++
-    "    if (!k) return 0;\n" ++
+    "    if (!k) {\n" ++
+    "        vow_fail(\"the connection is closed\");\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
     "    const char *p = VS(data)->data;\n" ++
     "    size_t left = (size_t)VS(data)->len;\n" ++
     "#ifdef MSG_NOSIGNAL\n" ++
@@ -2059,7 +2257,10 @@ fn runtime_header() -> String do
     "    while (left > 0) {\n" ++
     "        ssize_t w = send(k->fd, p, left, flags);\n" ++
     "        if (w < 0 && errno == EINTR) continue;\n" ++
-    "        if (w <= 0) return 0;\n" ++
+    "        if (w <= 0) {\n" ++
+    "            vow_fail_errno();\n" ++
+    "            return 0;\n" ++
+    "        }\n" ++
     "        p += w;\n" ++
     "        left -= (size_t)w;\n" ++
     "    }\n" ++
@@ -2069,7 +2270,10 @@ fn runtime_header() -> String do
     "// tcp_close(on): a Conn or a Listener; false if it was closed already.\n" ++
     "static V vtcp_close(V on) {\n" ++
     "    VowSocket *k = vow_socket_of(on, 0);\n" ++
-    "    if (!k) return 0;\n" ++
+    "    if (!k) {\n" ++
+    "        vow_fail(\"it is closed already\");\n" ++
+    "        return 0;\n" ++
+    "    }\n" ++
     "    close(k->fd);\n" ++
     "    k->kind = 0;\n" ++
     "    return 1;\n" ++
@@ -2196,12 +2400,12 @@ fn runtime_header() -> String do
     "static V vgetenv(V name) {\n" ++
     "    const char *v = getenv(VS(name)->data);\n" ++
     "    if (!v) return vnone();\n" ++
-    "    return vsome(vstr_new(v, (int64_t)strlen(v)), 1);\n" ++
-    "}\n" ++
+    "    return vsome(vstr_new(v, (int64_t)strlen(v)), 1);\n") ++
+    ("}\n" ++
     "\n" ++
     "static __attribute__((noreturn)) void vexit(V code) {\n" ++
-    "    vow_flush_stdout();\n") ++
-    ("    exit((int)VI(code));\n" ++
+    "    vow_flush_stdout();\n" ++
+    "    exit((int)VI(code));\n" ++
     "}\n" ++
     "\n" ++
     "// run(argv, input): stdin comes from a temporary file (in $TMPDIR, or /tmp) so that\n" ++
