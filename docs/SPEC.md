@@ -528,7 +528,7 @@ SMT-LIB. The divisor must be provably non-zero.
 | `atan2(y: y, x: x) -> Float` | the angle of the point (x, y), from -pi to pi |
 | `pow_float(base: b, exp: e) -> Float` | `b` to the power `e` (for `Int`s, `pow` in `std/math.vow`) |
 | `is_nan(x) -> Bool` | |
-| `read_line() -> Option<String>` | `uses console`; the next line of standard input without its `\n`, or `None` at the end |
+| `read_line() -> Option<String>` | `uses console`; the next line of standard input without its `\n`, or `None` at the end. What was printed is written out before a read waits for input, so a prompt is seen before its answer is read |
 | `read_bytes(n) -> String` | `uses console`; up to `n` bytes of standard input (fewer at the end) |
 | `input_ready(ms) -> Bool` | `uses console`; whether a read of standard input would not wait: something is there to read, or the input has ended. Waits up to `ms` milliseconds for that (`input_ready(0)` does not wait) |
 | `read_file(path) -> Option<String>` | `uses fs`; the whole file, or of a pipe or device everything up to its end; `None` if it cannot be opened or read, or is a directory |

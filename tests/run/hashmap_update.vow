@@ -1,0 +1,64 @@
+// language: 0.9
+// A key that lookup has just found is updated by insert where it was found. What a
+// program sees is the same as ever: other keys, other maps, shared maps and maps
+// whose values are strings or lists behave as they did.
+
+fn show(m: HashMap<String, Int>) -> String do
+  var parts: List<String> = []
+  for k in keys(m) do
+    set parts = push(list: parts, item: k ++ "=" ++ int_to_str(value_or(opt: lookup(map: m, key: k), default: -1)))
+  end for
+  return "{" ++ join(parts: parts, sep: " ") ++ "}"
+end fn show
+
+fn count(words: List<String>) -> HashMap<String, Int> do
+  var m: HashMap<String, Int> = {}
+  for w in words do
+    set m = insert(map: m, key: w, value: value_or(opt: lookup(map: m, key: w), default: 0) + 1)
+  end for
+  return m
+end fn count
+
+fn main() uses console do
+  print(show(count(["b", "a", "b", "c", "b", "a"])) ++ "\n")
+  // Looked up under one key, inserted under another.
+  var m: HashMap<String, Int> = {}
+  set m = insert(map: m, key: "x", value: 1)
+  set m = insert(map: m, key: "y", value: 2)
+  let x = value_or(opt: lookup(map: m, key: "x"), default: 0)
+  set m = insert(map: m, key: "y", value: x + 10)
+  set m = insert(map: m, key: "z", value: value_or(opt: lookup(map: m, key: "x"), default: 0) + 20)
+  print(show(m) ++ "\n")
+  // Looked up in one map, inserted in another; and a shared map, which is copied.
+  var other: HashMap<String, Int> = {}
+  set other = insert(map: other, key: "x", value: 100)
+  let kept = m
+  if has(map: m, key: "x") then
+    set other = insert(map: other, key: "x", value: 7)
+    set m = insert(map: m, key: "x", value: 8)
+  end if
+  print(show(kept) ++ show(m) ++ show(other) ++ "\n")
+  // Values that are strings and lists: the old value is released, the new one kept.
+  var names: HashMap<Int, String> = {}
+  var lists: HashMap<String, List<Int>> = {}
+  for i in 0..6 do
+    let k = i % 2
+    set names = insert(map: names, key: k, value: value_or(opt: lookup(map: names, key: k), default: "") ++ int_to_str(i))
+    let key = "k" ++ int_to_str(k)
+    let before: List<Int> = value_or(opt: lookup(map: lists, key: key), default: [])
+    set lists = insert(map: lists, key: key, value: push(list: before, item: i))
+  end for
+  print(value_or(opt: lookup(map: names, key: 0), default: "?") ++ " " ++ value_or(opt: lookup(map: names, key: 1), default: "?") ++ " " ++ int_to_str(len(value_or(opt: lookup(map: lists, key: "k0"), default: []))) ++ " " ++ int_to_str(len(value_or(opt: lookup(map: lists, key: "k1"), default: []))) ++ "\n")
+  // A map that is dropped and another made after a lookup in the first.
+  var total = 0
+  for round in 0..50 do
+    var t: HashMap<Int, Int> = {}
+    for i in 0..20 do
+      set t = insert(map: t, key: i % 5, value: value_or(opt: lookup(map: t, key: i % 5), default: 0) + i)
+    end for
+    if has(map: t, key: 3) then
+      set total = total + value_or(opt: lookup(map: t, key: 3), default: 0)
+    end if
+  end for
+  print(int_to_str(total) ++ "\n")
+end fn main

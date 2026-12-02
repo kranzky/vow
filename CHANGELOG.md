@@ -40,7 +40,16 @@
   - `std/text`: `to_lower` and `to_upper` return a text that needs no change as it is,
     and `find` compares the first byte before anything else.
 
-  A word count over a 12 MB text went from 0.33 s to 0.16 s, which is what Go takes.
+  - a program that reads lines and prints lines no longer writes its output out at
+    every read: standard output is flushed when a read has to wait for input, which is
+    when a prompt must be seen. Half a million lines read and printed: 0.57 s to
+    0.09 s;
+  - `insert` into a `HashMap` under a key that `lookup` has just found (the way to
+    count: `insert(map: m, key: k, value: value_or(opt: lookup(map: m, key: k),
+    default: 0) + 1)`) changes the value where the key was found, without hashing or
+    searching again (k-nucleotide: 0.14 s to 0.11 s).
+
+  A word count over a 12 MB text went from 0.33 s to 0.15 s, which is what Go takes.
 
 ## v0.9.12
 

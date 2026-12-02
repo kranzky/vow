@@ -307,6 +307,11 @@ static size_t vow_size(VHdr *h, V x) {
     }
 }
 
+// The table in which a key was last found, and where (vhm_find): 0 once that table
+// has been changed otherwise, or freed.
+static V vow_hm_last;
+static int64_t vow_hm_last_at;
+
 // Frees an object and, iteratively, everything only it referenced (no recursion, so
 // long chains cannot overflow the C stack).
 static V *vow_dstack;
@@ -361,6 +366,7 @@ static void vow_destroy(V x) {
             vow_release(VN(y)->right);
             break;
         case VK_HASH:
+            if (y == vow_hm_last) vow_hm_last = 0;
             for (int64_t i = 0; i < VHM(y)->cap; i++) {
                 if (!vhm_hashes(y)[i]) continue;
                 if (h->flags & VN_KEY_HEAP) vow_release(vhm_keyarr(y)[i]);
@@ -1399,6 +1405,21 @@ static V vhm_grow(V h, int64_t cap, int flags) {
 // Consumes h, k and v. An unshared table is updated in place; a shared one is copied
 // first (so value semantics hold).
 static V vhm_insert(V h, V k, V v, int flags) {
+    // A key that was just looked up and found (the usual way to count: insert the
+    // value that lookup gave, plus one) is where it was found: its value is replaced
+    // there, without hashing the key or searching for it again.
+    if (h && h == vow_hm_last && VH(h)->rc == 1) {
+        int64_t i = vow_hm_last_at;
+        if (vhm_hashes(h)[i] && vhm_eq(vhm_keyarr(h)[i], k, flags)) {
+            V *vs = vhm_valarr(h);
+            if (flags & VN_KEY_HEAP) vdrop(k);
+            V old = vs[i];
+            vs[i] = v;
+            if (flags & VN_VAL_HEAP) vdrop(old);
+            return h;
+        }
+    }
+    vow_hm_last = 0;
     uint64_t hh = vhm_hash(k, flags);
     if (!h) {
         h = vhm_new(8, flags);
@@ -1425,7 +1446,11 @@ static int64_t vhm_find(V h, V k, int flags) {
     uint64_t hh = vhm_hash(k, flags);
     int64_t cap = VHM(h)->cap, i = (int64_t)(hh & (uint64_t)(cap - 1));
     while (vhm_hashes(h)[i]) {
-        if (vhm_hashes(h)[i] == hh && vhm_eq(vhm_keyarr(h)[i], k, flags)) return i;
+        if (vhm_hashes(h)[i] == hh && vhm_eq(vhm_keyarr(h)[i], k, flags)) {
+            vow_hm_last = h;
+            vow_hm_last_at = i;
+            return i;
+        }
         i = (i + 1) & (cap - 1);
     }
     return -1;
@@ -2084,6 +2109,10 @@ static int vow_in_ended = 0;
 // which ends it).
 static int vow_in_fill(void) {
     if (vow_in_ended) return 0;
+    // What the program has printed is written out before it waits for input (a prompt
+    // is seen before its answer is read), and only then: a program that reads and
+    // prints line by line does not write each line out by itself.
+    fflush(stdout);
     if (vow_in_pos > 0) {
         memmove(vow_in_buf, vow_in_buf + vow_in_pos, vow_in_len - vow_in_pos);
         vow_in_len -= vow_in_pos;
@@ -2108,7 +2137,6 @@ static int vow_in_fill(void) {
 // read_line and read_bytes flush stdout first, so a prompt or a response is out before
 // the program waits.
 static V vread_line(void) {
-    fflush(stdout);
     size_t seen = 0;
     for (;;) {
         size_t have = vow_in_len - vow_in_pos;
@@ -2132,7 +2160,6 @@ static V vread_line(void) {
 
 // Up to n bytes (fewer at the end of input).
 static V vread_bytes(V n) {
-    fflush(stdout);
     size_t want = VI(n) > 0 ? (size_t)VI(n) : 0;
     while (vow_in_len - vow_in_pos < want && vow_in_fill()) {
     }
@@ -2146,8 +2173,8 @@ static V vread_bytes(V n) {
 // input_ready(ms): whether a read of standard input would have something to give (or
 // would find its end) without waiting, once up to ms milliseconds have passed.
 static V vinput_ready(V ms) {
-    fflush(stdout);
     if (vow_in_pos < vow_in_len || vow_in_ended) return (V)1;
+    fflush(stdout);
     int64_t wait = VI(ms) > 0 ? VI(ms) : 0;
     for (;;) {
         fd_set fds;
