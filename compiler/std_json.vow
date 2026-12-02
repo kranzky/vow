@@ -26,29 +26,40 @@ fn std_json() -> String do
     "\n" ++
     "// ---- printing ----\n" ++
     "\n" ++
+    "// A JSON string literal for s.\n" ++
     "fn quote(s: String) -> String do\n" ++
-    "  var parts = [\"\\\"\"]\n" ++
-    "  for i in 0..len(s) do\n" ++
+    "  var out = \"\"\n" ++
+    "  put_quoted(out: inout out, s: s)\n" ++
+    "  return out\n" ++
+    "end fn quote\n" ++
+    "\n" ++
+    "// Appends s as a JSON string literal: the stretches that need no escape are appended\n" ++
+    "// whole.\n" ++
+    "private fn put_quoted(out: inout String, s: String) do\n" ++
+    "  set out = out ++ \"\\\"\"\n" ++
+    "  var start = 0\n" ++
+    "  for i in 0..len(s) invariant (0 <= start) and (start <= i) do\n" ++
     "    let c = s[i]\n" ++
-    "    if c == '\"' then\n" ++
-    "      set parts = push(list: parts, item: \"\\\\\\\"\")\n" ++
-    "    elif c == '\\\\' then\n" ++
-    "      set parts = push(list: parts, item: \"\\\\\\\\\")\n" ++
-    "    elif c == '\\n' then\n" ++
-    "      set parts = push(list: parts, item: \"\\\\n\")\n" ++
-    "    elif c == '\\r' then\n" ++
-    "      set parts = push(list: parts, item: \"\\\\r\")\n" ++
-    "    elif c == '\\t' then\n" ++
-    "      set parts = push(list: parts, item: \"\\\\t\")\n" ++
-    "    elif c < 32 then\n" ++
-    "      set parts = push(list: parts, item: \"\\\\u00\" ++ hex_digit(c / 16) ++ hex_digit(c % 16))\n" ++
-    "    else\n" ++
-    "      set parts = push(list: parts, item: char(c))\n" ++
+    "    if (c == '\"') or (c == '\\\\') or (c < 32) then\n" ++
+    "      set out = out ++ slice(of: s, from: start, to: i)\n" ++
+    "      set start = i + 1\n" ++
+    "      if c == '\"' then\n" ++
+    "        set out = out ++ \"\\\\\\\"\"\n" ++
+    "      elif c == '\\\\' then\n" ++
+    "        set out = out ++ \"\\\\\\\\\"\n" ++
+    "      elif c == '\\n' then\n" ++
+    "        set out = out ++ \"\\\\n\"\n" ++
+    "      elif c == '\\r' then\n" ++
+    "        set out = out ++ \"\\\\r\"\n" ++
+    "      elif c == '\\t' then\n" ++
+    "        set out = out ++ \"\\\\t\"\n" ++
+    "      else\n" ++
+    "        set out = out ++ \"\\\\u00\" ++ hex_digit(c / 16) ++ hex_digit(c % 16)\n" ++
+    "      end if\n" ++
     "    end if\n" ++
     "  end for\n" ++
-    "  set parts = push(list: parts, item: \"\\\"\")\n" ++
-    "  return join(parts: parts, sep: \"\")\n" ++
-    "end fn quote\n" ++
+    "  set out = out ++ slice(of: s, from: start, to: len(s)) ++ \"\\\"\"\n" ++
+    "end fn put_quoted\n" ++
     "\n" ++
     "fn hex_digit(n: Int where (0 <= it) and (it < 16)) -> String do\n" ++
     "  return char(byte_at(s: \"0123456789abcdef\", i: n))\n" ++
@@ -60,43 +71,60 @@ fn std_json() -> String do
     "\n" ++
     "// Compact JSON text for a value.\n" ++
     "fn text(j: Value) -> String do\n" ++
+    "  var out = \"\"\n" ++
+    "  put(out: inout out, j: j)\n" ++
+    "  return out\n" ++
+    "end fn text\n" ++
+    "\n" ++
+    "// Appends the text of j: the whole text is built in one string, which grows in place.\n" ++
+    "private fn put(out: inout String, j: Value) do\n" ++
     "  match j\n" ++
     "  case Null then\n" ++
-    "    return \"null\"\n" ++
+    "    set out = out ++ \"null\"\n" ++
     "  case Bool(value: b) then\n" ++
     "    if b then\n" ++
-    "      return \"true\"\n" ++
+    "      set out = out ++ \"true\"\n" ++
+    "    else\n" ++
+    "      set out = out ++ \"false\"\n" ++
     "    end if\n" ++
-    "    return \"false\"\n" ++
     "  case Int(value: n) then\n" ++
-    "    return int_to_str(n)\n" ++
+    "    set out = out ++ int_to_str(n)\n" ++
     "  case Float(value: x) then\n" ++
     "    // JSON has no NaN or infinities.\n" ++
     "    let t = float_to_str(x)\n" ++
     "    if is_nan(x) or (t == \"inf\") or (t == \"-inf\") then\n" ++
-    "      return \"null\"\n" ++
+    "      set out = out ++ \"null\"\n" ++
+    "    else\n" ++
+    "      set out = out ++ t\n" ++
     "    end if\n" ++
-    "    return t\n" ++
     "  case String(value: s) then\n" ++
-    "    return quote(s)\n" ++
+    "    put_quoted(out: inout out, s: s)\n" ++
     "  case Array(items: xs) then\n" ++
-    "    var parts: List<String> = []\n" ++
-    "    for x in xs do\n" ++
-    "      set parts = push(list: parts, item: text(x))\n" ++
-    "    end for\n" ++
-    "    return \"[\" ++ join(parts: parts, sep: \",\") ++ \"]\"\n" ++
-    "  case Object(keys: ks, values: vs) then\n" ++
-    "    var parts: List<String> = []\n" ++
-    "    for i in 0..len(ks) do\n" ++
-    "      var v = \"null\"\n" ++
-    "      if i < len(vs) then\n" ++
-    "        set v = text(vs[i])\n" ++
+    "    set out = out ++ \"[\"\n" ++
+    "    for i in 0..len(xs) do\n" ++
+    "      if i > 0 then\n" ++
+    "        set out = out ++ \",\"\n" ++
     "      end if\n" ++
-    "      set parts = push(list: parts, item: quote(ks[i]) ++ \":\" ++ v)\n" ++
+    "      put(out: inout out, j: xs[i])\n" ++
     "    end for\n" ++
-    "    return \"{\" ++ join(parts: parts, sep: \",\") ++ \"}\"\n" ++
+    "    set out = out ++ \"]\"\n" ++
+    "  case Object(keys: ks, values: vs) then\n" ++
+    "    set out = out ++ \"{\"\n" ++
+    "    for i in 0..len(ks) do\n" ++
+    "      if i > 0 then\n" ++
+    "        set out = out ++ \",\"\n" ++
+    "      end if\n" ++
+    "      put_quoted(out: inout out, s: ks[i])\n" ++
+    "      set out = out ++ \":\"\n" ++
+    "      if i < len(vs) then\n" ++
+    "        put(out: inout out, j: vs[i])\n" ++
+    "      else\n" ++
+    "        set out = out ++ \"null\"\n" ++
+    "      end if\n" ++
+    "    end for\n" ++
+    "    set out = out ++ \"}\"\n" ++
     "  end match\n" ++
-    "end fn text\n" ++
+    "end fn put\n" ++
     "\n" ++
     "// ---- reading values ----\n" ++
     "\n" ++
@@ -172,8 +200,8 @@ fn std_json() -> String do
     "\n" ++
     "// The byte at the reader's position, or -1 at the end.\n" ++
     "private fn jr_peek(r: JsonReader) -> Int do\n" ++
-    "  if r.pos < len(r.s) then\n" ++
-    "    return r.s[r.pos]\n" ++
+    "  if r.pos < len(r.s) then\n") ++
+    ("    return r.s[r.pos]\n" ++
     "  end if\n" ++
     "  return -1\n" ++
     "end fn jr_peek\n" ++
@@ -200,8 +228,8 @@ fn std_json() -> String do
     "  end while\n" ++
     "end fn jr_skip_space\n" ++
     "\n" ++
-    "private fn jr_error(r: JsonReader, msg: String) -> String do\n") ++
-    ("  return jr_error_at(pos: r.pos, msg: msg)\n" ++
+    "private fn jr_error(r: JsonReader, msg: String) -> String do\n" ++
+    "  return jr_error_at(pos: r.pos, msg: msg)\n" ++
     "end fn jr_error\n" ++
     "\n" ++
     "private fn jr_error_at(pos: Int, msg: String) -> String do\n" ++
@@ -372,8 +400,8 @@ fn std_json() -> String do
     "    jr_digits(inout r)\n" ++
     "  end if\n" ++
     "  if float then\n" ++
-    "    if (0 <= start) and (start <= r.pos) and (r.pos <= len(r.s)) then\n" ++
-    "      if smallest and (r.pos == (digits + 19)) then\n" ++
+    "    if (0 <= start) and (start <= r.pos) and (r.pos <= len(r.s)) then\n") ++
+    ("      if smallest and (r.pos == (digits + 19)) then\n" ++
     "        return Result.Ok(value: Value.Int(value: -9223372036854775808))\n" ++
     "      end if\n" ++
     "      match str_to_float(slice(of: r.s, from: start, to: r.pos))\n" ++
@@ -400,8 +428,8 @@ fn std_json() -> String do
     "  while (r.pos < len(r.s)) and is_digit(r.s[r.pos])\n" ++
     "    invariant r.s == old(r).s\n" ++
     "    invariant r.pos >= old(r).pos\n" ++
-    "    decreases len(r.s) - r.pos\n") ++
-    ("  do\n" ++
+    "    decreases len(r.s) - r.pos\n" ++
+    "  do\n" ++
     "    set r = r with (pos: r.pos + 1)\n" ++
     "  end while\n" ++
     "end fn jr_digits\n" ++

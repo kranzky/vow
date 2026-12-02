@@ -23,29 +23,40 @@ end enum Value
 
 // ---- printing ----
 
+// A JSON string literal for s.
 fn quote(s: String) -> String do
-  var parts = ["\""]
-  for i in 0..len(s) do
+  var out = ""
+  put_quoted(out: inout out, s: s)
+  return out
+end fn quote
+
+// Appends s as a JSON string literal: the stretches that need no escape are appended
+// whole.
+private fn put_quoted(out: inout String, s: String) do
+  set out = out ++ "\""
+  var start = 0
+  for i in 0..len(s) invariant (0 <= start) and (start <= i) do
     let c = s[i]
-    if c == '"' then
-      set parts = push(list: parts, item: "\\\"")
-    elif c == '\\' then
-      set parts = push(list: parts, item: "\\\\")
-    elif c == '\n' then
-      set parts = push(list: parts, item: "\\n")
-    elif c == '\r' then
-      set parts = push(list: parts, item: "\\r")
-    elif c == '\t' then
-      set parts = push(list: parts, item: "\\t")
-    elif c < 32 then
-      set parts = push(list: parts, item: "\\u00" ++ hex_digit(c / 16) ++ hex_digit(c % 16))
-    else
-      set parts = push(list: parts, item: char(c))
+    if (c == '"') or (c == '\\') or (c < 32) then
+      set out = out ++ slice(of: s, from: start, to: i)
+      set start = i + 1
+      if c == '"' then
+        set out = out ++ "\\\""
+      elif c == '\\' then
+        set out = out ++ "\\\\"
+      elif c == '\n' then
+        set out = out ++ "\\n"
+      elif c == '\r' then
+        set out = out ++ "\\r"
+      elif c == '\t' then
+        set out = out ++ "\\t"
+      else
+        set out = out ++ "\\u00" ++ hex_digit(c / 16) ++ hex_digit(c % 16)
+      end if
     end if
   end for
-  set parts = push(list: parts, item: "\"")
-  return join(parts: parts, sep: "")
-end fn quote
+  set out = out ++ slice(of: s, from: start, to: len(s)) ++ "\""
+end fn put_quoted
 
 fn hex_digit(n: Int where (0 <= it) and (it < 16)) -> String do
   return char(byte_at(s: "0123456789abcdef", i: n))
@@ -57,43 +68,60 @@ end fn byte_at
 
 // Compact JSON text for a value.
 fn text(j: Value) -> String do
+  var out = ""
+  put(out: inout out, j: j)
+  return out
+end fn text
+
+// Appends the text of j: the whole text is built in one string, which grows in place.
+private fn put(out: inout String, j: Value) do
   match j
   case Null then
-    return "null"
+    set out = out ++ "null"
   case Bool(value: b) then
     if b then
-      return "true"
+      set out = out ++ "true"
+    else
+      set out = out ++ "false"
     end if
-    return "false"
   case Int(value: n) then
-    return int_to_str(n)
+    set out = out ++ int_to_str(n)
   case Float(value: x) then
     // JSON has no NaN or infinities.
     let t = float_to_str(x)
     if is_nan(x) or (t == "inf") or (t == "-inf") then
-      return "null"
+      set out = out ++ "null"
+    else
+      set out = out ++ t
     end if
-    return t
   case String(value: s) then
-    return quote(s)
+    put_quoted(out: inout out, s: s)
   case Array(items: xs) then
-    var parts: List<String> = []
-    for x in xs do
-      set parts = push(list: parts, item: text(x))
-    end for
-    return "[" ++ join(parts: parts, sep: ",") ++ "]"
-  case Object(keys: ks, values: vs) then
-    var parts: List<String> = []
-    for i in 0..len(ks) do
-      var v = "null"
-      if i < len(vs) then
-        set v = text(vs[i])
+    set out = out ++ "["
+    for i in 0..len(xs) do
+      if i > 0 then
+        set out = out ++ ","
       end if
-      set parts = push(list: parts, item: quote(ks[i]) ++ ":" ++ v)
+      put(out: inout out, j: xs[i])
     end for
-    return "{" ++ join(parts: parts, sep: ",") ++ "}"
+    set out = out ++ "]"
+  case Object(keys: ks, values: vs) then
+    set out = out ++ "{"
+    for i in 0..len(ks) do
+      if i > 0 then
+        set out = out ++ ","
+      end if
+      put_quoted(out: inout out, s: ks[i])
+      set out = out ++ ":"
+      if i < len(vs) then
+        put(out: inout out, j: vs[i])
+      else
+        set out = out ++ "null"
+      end if
+    end for
+    set out = out ++ "}"
   end match
-end fn text
+end fn put
 
 // ---- reading values ----
 

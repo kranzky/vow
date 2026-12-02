@@ -49,6 +49,9 @@
     default: 0) + 1)`) changes the value where the key was found, without hashing or
     searching again (k-nucleotide: 0.14 s to 0.11 s).
 
+  - `json.text` and `json.quote` build one string, in place, and copy the stretches of
+    a string that need no escape whole (8.7 MB of JSON printed: 200 ms to 110 ms).
+
   A word count over a 12 MB text went from 0.33 s to 0.15 s, which is what Go takes.
 
 ## v0.9.12
