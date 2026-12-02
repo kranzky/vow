@@ -79,7 +79,7 @@ fn main() uses console do
   count()
   count()
   let text = "a\0b"
-  print(int_to_str(calls()) ++ " " ++ int_to_str(byte_sum(data: "abc", size: 3)) ++ " " ++ int_to_str(byte_sum(data: text, size: len(text))) ++ " " ++ int_to_str(clib.length(text)) ++ " " ++ float_to_str(clib.cube_root(27.0)) ++ "\n")
+  print(int_to_str(calls()) ++ " " ++ int_to_str(byte_sum(data: "abc", size: 3)) ++ " " ++ int_to_str(byte_sum(data: text, size: len(text))) ++ " " ++ int_to_str(clib.length(text)) ++ " " ++ float_to_str(clib.whole_part(27.75)) ++ "\n")
   // The contract of byte_sum gives a bound without running anything.
   let total = byte_sum(data: text, size: 2)
   assert total <= 510

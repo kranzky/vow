@@ -7,13 +7,14 @@ extern fn length(s: String) -> Int
   header "string.h"
 end fn length
 
-// `link` names a library for the C compiler (-lm).
-private extern fn cbrt_c(x: Float) -> Float
-  symbol "cbrt"
+// `link` names a library for the C compiler (-lm). (trunc is exact on every system;
+// C libraries differ in the last digit of functions such as cbrt.)
+private extern fn trunc_c(x: Float) -> Float
+  symbol "trunc"
   header "math.h"
   link "m"
-end fn cbrt_c
+end fn trunc_c
 
-fn cube_root(x: Float) -> Float do
-  return cbrt_c(x)
-end fn cube_root
+fn whole_part(x: Float) -> Float do
+  return trunc_c(x)
+end fn whole_part

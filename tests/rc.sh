@@ -18,7 +18,7 @@ check() { # name, binary, expected-output-file-or-empty, args...
     fail=$((fail + 1)); echo "FAIL $name: $(tail -1 "$tmp/err")"; return
   fi
   if [ -n "$expected" ] && [ "$out" != "$(cat "$expected")" ]; then
-    fail=$((fail + 1)); echo "FAIL $name: output differs"; return
+    fail=$((fail + 1)); echo "FAIL $name: output differs"; echo "$out" | diff "$expected" - | head -10; return
   fi
   pass=$((pass + 1))
 }
