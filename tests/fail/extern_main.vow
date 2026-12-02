@@ -1,0 +1,5 @@
+// error: 'main' cannot be an extern function
+// language: 0.9
+extern fn main()
+  symbol "c_main"
+end fn main

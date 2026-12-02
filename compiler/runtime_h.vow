@@ -1997,11 +1997,32 @@ fn runtime_header() -> String do
     "    return 1;\n" ++
     "}\n" ++
     "\n" ++
+    "// ---- extern functions ----\n" ++
+    "\n" ++
+    "// What a C function returned as text, as a Vow string: a copy, which C may free or\n" ++
+    "// change afterwards. A function declared to return String must return text.\n") ++
+    ("static V vow_from_c_at(const char *text, const char *name, VOW_AT) {\n" ++
+    "    if (!text) {\n" ++
+    "        char msg[256];\n" ++
+    "        snprintf(msg, sizeof msg, \"the C function '%s' returned NULL, and its extern function returns a String\", name);\n" ++
+    "        vow_panic_at(vow_f, vow_l, msg);\n" ++
+    "    }\n" ++
+    "    return vstr_new(text, (int64_t)strlen(text));\n" ++
+    "}\n" ++
+    "\n" ++
+    "#define vow_from_c(text, name) vow_from_c_at((text), (name), __FILE__, __LINE__)\n" ++
+    "\n" ++
+    "// The same for a function declared to return Option<String>: NULL is None.\n" ++
+    "static V vow_from_c_opt(const char *text) {\n" ++
+    "    if (!text) return vnone();\n" ++
+    "    return vsome(vstr_new(text, (int64_t)strlen(text)), 1);\n" ++
+    "}\n" ++
+    "\n" ++
     "static V vargs(void) {\n" ++
     "    V l = vlist_empty(1);\n" ++
     "    for (int i = 1; i < vow_argc; i++) l = vlist_push(l, vstr_new(vow_argv[i], (int64_t)strlen(vow_argv[i])));\n" ++
-    "    return l;\n") ++
-    ("}\n" ++
+    "    return l;\n" ++
+    "}\n" ++
     "\n" ++
     "// Standard input is read through this buffer and not stdio's, so that input_ready can\n" ++
     "// tell whether bytes already read from the descriptor are waiting.\n" ++
@@ -2179,8 +2200,8 @@ fn runtime_header() -> String do
     "    }\n" ++
     "    close(pfd[0]);\n" ++
     "    int status = 0;\n" ++
-    "    pid_t done;\n" ++
-    "    do {\n" ++
+    "    pid_t done;\n") ++
+    ("    do {\n" ++
     "        done = waitpid(pid, &status, 0);\n" ++
     "    } while (done < 0 && errno == EINTR);\n" ++
     "    if (done == pid && WIFEXITED(status)) VP(out)[0] = (V)(int64_t)WEXITSTATUS(status);\n" ++
@@ -2200,8 +2221,8 @@ fn runtime_header() -> String do
     "    if (n == 0) return (V)(int64_t)-1;\n" ++
     "    char **av = (char **)vow_xmalloc(sizeof(char *) * (size_t)(n + 1));\n" ++
     "    for (int64_t i = 0; i < n; i++) av[i] = VS(VB(VL(argv)->buf)->items[i])->data;\n" ++
-    "    av[n] = 0;\n") ++
-    ("    fflush(stdout);\n" ++
+    "    av[n] = 0;\n" ++
+    "    fflush(stdout);\n" ++
     "    struct sigaction ignore, old_int, old_quit;\n" ++
     "    memset(&ignore, 0, sizeof ignore);\n" ++
     "    ignore.sa_handler = SIG_IGN;\n" ++

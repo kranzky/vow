@@ -1,0 +1,8 @@
+// error: an extern function has no type parameters
+// language: 0.9
+extern fn same<T>(x: T) -> T
+  symbol "same"
+end fn same
+
+fn main() do
+end fn main

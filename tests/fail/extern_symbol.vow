@@ -1,0 +1,10 @@
+// error: the symbol 'puts("x")' is not the name of a C function (letters, digits and '_')
+// language: 0.9
+extern fn hello() -> Int
+  uses console
+  symbol "puts(\"x\")"
+  header "stdio.h"
+end fn hello
+
+fn main() do
+end fn main

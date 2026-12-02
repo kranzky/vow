@@ -203,12 +203,20 @@ fn parse_file(p: inout Parser) -> Parsed do
   while peek(p).kind != "eof" do
     let t = peek(p)
     let nx = peek_at(p: p, k: 1)
-    if (t.kind == "ident") and (t.text == "private") and ((nx.text == "fn") or (nx.text == "struct") or (nx.text == "enum") or (nx.text == "type")) then
+    if (t.kind == "ident") and (t.text == "private") and ((nx.text == "fn") or (nx.text == "struct") or (nx.text == "enum") or (nx.text == "type") or at_extern(p: p, k: 1)) then
       let _ = advance(inout p)
-      let n = peek_at(p: p, k: 1)
+      var n = peek_at(p: p, k: 1)
+      if at_extern(p: p, k: 0) then
+        set n = peek_at(p: p, k: 2)
+      end if
       if (n.kind == "ident") or (n.kind == "keyword") then
         set privates = push(list: privates, item: n.text)
       end if
+      continue
+    end if
+    if at_extern(p: p, k: 0) then
+      let _ = advance(inout p)
+      set items = push(list: items, item: Item.FnItem(decl: parse_fn(p: inout p, is_extern: true)))
       continue
     end if
     if accept(p: inout p, text: "import") then
@@ -233,7 +241,7 @@ fn parse_file(p: inout Parser) -> Parsed do
         set imports = push(list: imports, item: Import(path: s.text, alias: alias, names: names, pos: t.pos))
       end if
     elif is_tok(p: p, text: "fn") then
-      set items = push(list: items, item: Item.FnItem(decl: parse_fn(inout p)))
+      set items = push(list: items, item: Item.FnItem(decl: parse_fn(p: inout p, is_extern: false)))
     elif is_tok(p: p, text: "struct") then
       set items = push(list: items, item: Item.StructItem(decl: parse_struct(inout p)))
     elif is_tok(p: p, text: "enum") then
@@ -244,7 +252,7 @@ fn parse_file(p: inout Parser) -> Parsed do
       let ty = parse_type(inout p)
       set items = push(list: items, item: Item.AliasItem(decl: AliasDecl(name: name.text, ty: ty, pos: t.pos)))
     else
-      let msg = "expected a declaration (fn, struct, enum, type, import, private), found " ++ describe(t)
+      let msg = "expected a declaration (fn, struct, enum, type, import, private, extern), found " ++ describe(t)
       fail(p: inout p, d: diag(pos: t.pos, msg: msg))
     end if
   end while
@@ -378,7 +386,24 @@ fn parse_measure(p: inout Parser) -> List<Expr> do
   return out
 end fn parse_measure
 
-fn parse_fn(p: inout Parser) -> FnDecl do
+// Whether the tokens ahead are `extern fn` ('extern' is a word with a meaning only
+// there, like 'private').
+fn at_extern(p: Parser, k: Int where it >= 0) -> Bool do
+  let t = peek_at(p: p, k: k)
+  return (t.kind == "ident") and (t.text == "extern") and (peek_at(p: p, k: k + 1).text == "fn")
+end fn at_extern
+
+// A clause of an extern function that names something of C: the word, then a string.
+fn extern_clause(p: inout Parser, word: String) -> Option<String> do
+  let t = peek(p)
+  if (t.kind != "ident") or (t.text != word) or (peek_at(p: p, k: 1).kind != "str") then
+    return Option.None
+  end if
+  let _ = advance(inout p)
+  return Option.Some(value: advance(inout p).text)
+end fn extern_clause
+
+fn parse_fn(p: inout Parser, is_extern: Bool) -> FnDecl do
   let start = expect(p: inout p, text: "fn", ctx: "").pos
   let name = ident(p: inout p, ctx: "for the function")
   var eq: List<String> = []
@@ -409,6 +434,10 @@ fn parse_fn(p: inout Parser) -> FnDecl do
   var pre: List<Expr> = []
   var post: List<Expr> = []
   var dec: List<Expr> = []
+  var ext = no_extern()
+  if is_extern then
+    set ext = ext with (is_extern: true, symbol: name.text)
+  end if
   var more = true
   while more do
     if accept(p: inout p, text: "requires") then
@@ -417,20 +446,68 @@ fn parse_fn(p: inout Parser) -> FnDecl do
       set post = push(list: post, item: parse_expr(inout p))
     elif is_tok(p: p, text: "decreases") then
       let k = advance(inout p)
-      if len(dec) > 0 then
+      if is_extern then
+        fail(p: inout p, d: diag(pos: k.pos, msg: "an extern function has no 'decreases' clause: nothing is proved of how long a C function runs"))
+      elif len(dec) > 0 then
         fail(p: inout p, d: diag(pos: k.pos, msg: "a function has at most one 'decreases' clause"))
       end if
       set dec = parse_measure(inout p)
+    elif is_extern then
+      let at = peek(p).pos
+      let had_header = len(ext.header) > 0
+      let had_symbol = ext.symbol != name.text
+      set more = false
+      match extern_clause(p: inout p, word: "symbol")
+      case Some(value: x) then
+        if had_symbol then
+          fail(p: inout p, d: diag(pos: at, msg: "an extern function has at most one 'symbol' clause"))
+        end if
+        set ext = ext with (symbol: x)
+        set more = true
+      case None then
+      end match
+      match extern_clause(p: inout p, word: "header")
+      case Some(value: x) then
+        if had_header then
+          fail(p: inout p, d: diag(pos: at, msg: "an extern function has at most one 'header' clause"))
+        end if
+        set ext = ext with (header: x)
+        set more = true
+      case None then
+      end match
+      match extern_clause(p: inout p, word: "link")
+      case Some(value: x) then
+        set ext = ext with (links: push(list: ext.links, item: x))
+        set more = true
+      case None then
+      end match
+      match extern_clause(p: inout p, word: "source")
+      case Some(value: x) then
+        set ext = ext with (sources: push(list: ext.sources, item: x))
+        set more = true
+      case None then
+      end match
     else
       set more = false
     end if
   end while
-  let _ = expect(p: inout p, text: "do", ctx: "to begin the function body")
-  set p = p with (ret_kind: ret_kind)
-  let body = parse_block(inout p)
+  var body: List<Stmt> = []
+  if is_extern then
+    let t = peek(p)
+    if len(tparams) > 0 then
+      fail(p: inout p, d: diag(pos: start, msg: "an extern function has no type parameters: a C function takes Int, Float, Bool and String"))
+    elif is_tok(p: p, text: "do") then
+      fail(p: inout p, d: with_note(d: diag(pos: t.pos, msg: "an extern function has no body: its clauses are followed by 'end fn " ++ name.text ++ "'"),
+        note: "after the signature come 'uses', 'requires', 'ensures', and 'symbol \"c_name\"', 'header \"file.h\"', 'link \"library\"', 'source \"file.c\"'"))
+    end if
+  else
+    let _ = expect(p: inout p, text: "do", ctx: "to begin the function body")
+    set p = p with (ret_kind: ret_kind)
+    set body = parse_block(inout p)
+  end if
   close_block(p: inout p, what: "fn", name: name.text, opened: start)
   return FnDecl(name: name.text, tparams: tparams, eq: eq, ord: ord, params: params, ret: ret, effects: effs, pre: pre,
-    post: post, dec: dec, body: body, pos: start)
+    post: post, dec: dec, body: body, ext: ext, pos: start)
 end fn parse_fn
 
 fn parse_struct(p: inout Parser) -> StructDecl do

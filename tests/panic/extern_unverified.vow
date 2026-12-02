@@ -1,0 +1,15 @@
+// language: 0.9
+// Built without the verifier, an extern function checks its preconditions when it is
+// called, as an index is checked: C is not given what it was promised not to get.
+// vowflags: --no-verify
+
+extern fn square_root(x: Float) -> Float
+  requires x >= 0.0
+  symbol "sqrt"
+  header "math.h"
+end fn square_root
+
+fn main() uses console do
+  print(float_to_str(square_root(16.0)) ++ "\n")
+  print(float_to_str(square_root(0.0 - 4.0)) ++ "\n")
+end fn main

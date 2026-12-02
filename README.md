@@ -58,6 +58,8 @@ holds the target, `-1` means the target is absent, and the loop terminates.
   declare a superset.
 - **No precedence, no counting.** `a + b * c` is an error; write `a + (b * c)`. Every
   block has a labelled end (`end fn search`), so a missing delimiter fails locally.
+- **C when you need it.** `extern fn` declares a C function with a contract; callers
+  prove its preconditions, and its postconditions are checked each time it returns.
 - **Named arguments, no shadowing, no null, no exceptions, no implicit conversions.**
 - **Mutable value semantics.** Values are immutable; `var` and `inout` parameters give
   you mutation without aliasing.

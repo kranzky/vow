@@ -249,6 +249,20 @@ fn load_with(root: String, overrides: Map<String, String>) -> Source uses fs do
           case None then
             set next_id = p.next_id
             let dir = dirname(top.path)
+            // A package is Vow code, which is checked and verified with the program that
+            // uses it: fetching one does not bring in C, which is neither.
+            if len(package_home(top.path).root) > 0 then
+              for item in parsed.items do
+                match item
+                case FnItem(decl: f) then
+                  if f.ext.is_extern then
+                    let why = "a package is Vow code only, verified with the program that uses it"
+                    set errs = push(list: errs, item: diag(pos: f.pos, msg: "a package cannot declare an extern function ('" ++ f.name ++ "'): " ++ why))
+                  end if
+                else
+                end match
+              end for
+            end if
             for imp in parsed.imports do
               if starts_with(s: imp.path, p: "@") then
                 let pp = resolve_package(file: top.path, rel: imp.path, pos: imp.pos)

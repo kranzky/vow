@@ -1,0 +1,15 @@
+// error: 'c_length' cannot be used in a specification: it is an extern function, and what a C function returns is known only by running it
+// language: 0.9
+extern fn c_length(s: String) -> Int
+  symbol "strlen"
+  header "string.h"
+end fn c_length
+
+fn first(s: String) -> Int
+  requires c_length(s) > 0
+do
+  return 0
+end fn first
+
+fn main() do
+end fn main

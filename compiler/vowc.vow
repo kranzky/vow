@@ -225,14 +225,14 @@ end fn test_names
 
 // Builds the program once, then runs each test in its own process; the output of a
 // failing test (including its panic message) is shown.
-fn run_tests(code: String, tests: List<String>, json: Bool) uses console, fs, proc do
+fn run_tests(code: String, bridge: Bridge, tests: List<String>, json: Bool) uses console, fs, proc do
   if len(tests) == 0 then
     print("no tests: a test is a function named test_... with no parameters\n")
     return
   end if
   let tmp = make_temp_dir()
   let exe = tmp ++ "/tests"
-  let e = compile_c(c: code, exe: exe)
+  let e = compile_c(c: code, bridge: bridge, exe: exe)
   if len(e) > 0 then
     eprint("vowc: " ++ e ++ "\n")
     exit(1)
@@ -295,8 +295,9 @@ fn basename_stem(path: String) -> String do
   return base
 end fn basename_stem
 
-// Returns an error message, or "" on success.
-fn compile_c(c: String, exe: String) -> String uses fs, proc do
+// Returns an error message, or "" on success. bridge is what the program's extern
+// functions add: a second C file, C files of the program's own and libraries.
+fn compile_c(c: String, bridge: Bridge, exe: String) -> String uses fs, proc do
   let dir = make_temp_dir()
   if len(dir) == 0 then
     return "cannot create a temporary directory"
@@ -325,7 +326,23 @@ fn compile_c(c: String, exe: String) -> String uses fs, proc do
     end for
   case None then
   end match
-  let r = run(argv: argv ++ ["-o", exe, cfile, "-lm"], input: "")
+  var inputs = [cfile]
+  var libs = ["-lm"]
+  if len(bridge.code) > 0 then
+    let bfile = dir ++ "/extern.c"
+    if not write_file(path: bfile, contents: bridge.code) then
+      return "cannot write " ++ bfile
+    end if
+    set inputs = (inputs ++ [bfile]) ++ bridge.sources
+    // Headers and sources are named from the directory of the file that declares them.
+    for d in bridge.dirs do
+      set argv = argv ++ ["-I", d]
+    end for
+    for l in bridge.links do
+      set libs = push(list: libs, item: "-l" ++ l)
+    end for
+  end if
+  let r = run(argv: ((argv ++ ["-o", exe]) ++ inputs) ++ libs, input: "")
   let _ = run(argv: ["rm", "-rf", dir], input: "")
   if r.code != 0 then
     return "C compiler '" ++ cc ++ "' failed"
@@ -528,9 +545,11 @@ fn main() uses console, fs, proc do
   end if
   // check has no use for the C.
   var code = ""
+  var bridge = Bridge(code: "", dirs: [], sources: [], links: [])
   if cmd != "check" then
     set code = generate(items: src.items, info: c.info, files: src.files, verified: verified, lines: line_directives,
       tests: tests, contracts: check_contracts)
+    set bridge = extern_bridge(items: src.items, info: c.info, files: src.files)
   end if
   if cmd == "check" then
     print("ok\n")
@@ -539,6 +558,10 @@ fn main() uses console, fs, proc do
     end if
   elif cmd == "emit-c" then
     print(code)
+    if len(bridge.code) > 0 then
+      // The bridge to the program's extern functions is a C file of its own.
+      print("\n// ---- extern.c: compiled apart from the file above ----\n" ++ bridge.code)
+    end if
   elif (cmd == "build") or (cmd == "run") then
     var exe = out
     var tmp = ""
@@ -554,7 +577,7 @@ fn main() uses console, fs, proc do
       eprint("vowc: the executable would overwrite the source file '" ++ file ++ "': name it with -o\n")
       exit(2)
     end if
-    let e = compile_c(c: code, exe: exe)
+    let e = compile_c(c: code, bridge: bridge, exe: exe)
     if len(e) > 0 then
       eprint("vowc: " ++ e ++ "\n")
       exit(1)
@@ -568,6 +591,6 @@ fn main() uses console, fs, proc do
       exit(status)
     end if
   elif cmd == "test" then
-    run_tests(code: code, tests: tests, json: json)
+    run_tests(code: code, bridge: bridge, tests: tests, json: json)
   end if
 end fn main

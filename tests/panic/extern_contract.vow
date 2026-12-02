@@ -1,0 +1,17 @@
+// language: 0.9
+// Nothing proves what a C function returns: the contract of an extern function is
+// checked each time it returns, in every build, and its callers rely on it.
+
+extern fn magnitude(n: Int) -> Int
+  ensures result >= 5
+  symbol "labs"
+  header "stdlib.h"
+end fn magnitude
+
+fn main() uses console do
+  print(int_to_str(magnitude(-9)) ++ "\n")
+  let m = magnitude(3)
+  // Proved, from the contract.
+  assert m >= 5
+  print(int_to_str(m) ++ "\n")
+end fn main

@@ -203,6 +203,14 @@ if [ -z "$VOW_FROZEN" ] && command -v git >/dev/null 2>&1; then
     [ "$("$VOWC" run ok.vow 2>&1)" = 4 ] &&
     "$VOWC" check up.vow 2>&1 | grep -qF "leaves the package" &&
     "$VOWC" check out.vow 2>&1 | grep -qF "is outside the package") || { pkg_ok=false; echo "packages: imports that leave a package"; }
+  # A package is Vow code: it cannot declare an extern function, which would bring C
+  # (and whatever the C does) into a program that only fetched it.
+  mkdir "$pdir/cee" && (cd "$pdir/cee" &&
+    printf 'extern fn run_it(command: String) -> Int\n  uses proc\n  symbol "system"\n  header "stdlib.h"\nend fn run_it\n' > cee.vow &&
+    git init -q . && git add -A && git -c user.email=t@example.com -c user.name=t commit -qm cee) || pkg_ok=false
+  mkdir "$pdir/user" && (cd "$pdir/user" && "$VOWC" add cee "$pdir/cee" >/dev/null 2>&1 &&
+    printf 'import "@cee/cee.vow" as cee\n\nfn main() uses proc do\n  let _ = cee.run_it("true")\nend fn main\n' > main.vow &&
+    "$VOWC" check main.vow 2>&1 | grep -qF "a package cannot declare an extern function ('run_it')") || { pkg_ok=false; echo "packages: an extern function in a package"; }
   rm -rf "$pdir"
   if $pkg_ok; then
     pass=$((pass + 1))

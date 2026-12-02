@@ -113,7 +113,8 @@ Must-have, runtime and portability:
       `csv`; `docs/STDLIB.md`), the `time`, `random` and `net` effects (TCP, without
       TLS), and built-ins for appending to, testing, removing and renaming files and
       for the C mathematics library
-- [ ] A C FFI
+- [x] A C FFI: `extern fn`, with `Int`, `Float`, `Bool` and `String` crossing to C,
+      its contract checked each time the C function returns, and none in packages
 
 Must-have, tooling:
 - [x] `vowc fmt` (whitespace only; every file in the repository is formatted, and CI checks it)

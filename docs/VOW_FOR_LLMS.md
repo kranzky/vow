@@ -865,6 +865,35 @@ fn read_all(c: Conn, count: Int) -> String uses net do
 end fn read_all
 ```
 
+**Calling C.** When the standard library and the built-ins do not have what you need,
+declare the C function with `extern fn` (from `tests/run/extern_fn.vow`; the spec's
+"Extern functions" has the rest):
+
+```
+extern fn byte_sum(data: String, size: Int) -> Int
+  requires (0 <= size) and (size <= len(data))
+  ensures (0 <= result) and (result <= (255 * size))
+  symbol "shim_bytes"
+  header "extern_fn.h"
+  source "extern_fn.c"
+end fn byte_sum
+```
+
+- There is no body and no `do`: the clauses end at `end fn name`. `symbol` is the C
+  name, `header` the file that declares it, `source` a C file of yours to compile with
+  the program, `link "z"` a library (`-lz`).
+- Only `Int`, `Float`, `Bool` and `String` cross (as `int64_t`, `double`, `int` and
+  `const char *`); the result may also be `Option<String>` (C's `NULL` is `None`) or
+  nothing. For anything else, write a few lines of C in a `source` file that takes and
+  returns these.
+- Write the contract as for any function. `requires` is proved by callers, so put
+  there what C needs and cannot check (a length within the string, a number that fits
+  the C type). `ensures` is assumed by callers and checked when C returns: state what
+  your proofs need of the result, and only what is true.
+- Declare the effects the C function has (`uses fs`, `uses net`, ...). Nothing checks
+  them, and a function with no `uses` is believed to be pure.
+- It cannot be called in a specification, and a package cannot declare one.
+
 **A command-line tool without `proc`.** Keep every function pure except `main`, and
 end on errors with `panic`, which needs no effect. `exit` and `args` need `proc`, so
 a tool limited to `fs` and `console` uses fixed paths or reads its inputs from a file.

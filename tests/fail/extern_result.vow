@@ -1,0 +1,8 @@
+// error: an extern function returns Int, Float, Bool, String, Option<String> or nothing, not Option<Int>
+// language: 0.9
+extern fn parse(s: String) -> Option<Int>
+  symbol "parse"
+end fn parse
+
+fn main() do
+end fn main

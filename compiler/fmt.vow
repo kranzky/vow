@@ -277,6 +277,9 @@ fn format_source(src: String) -> String do
   var trailing_op = false
   // Whether the last code line ended a top-level item: the next one gets a blank line.
   var item_ended = false
+  // Whether the lines are those of an extern function, which has clauses and an 'end'
+  // but no block.
+  var in_extern = false
   // A byte order mark stays where it is, before the first line.
   var text = src
   var mark = ""
@@ -297,16 +300,28 @@ fn format_source(src: String) -> String do
       set pending = push(list: pending, item: toks[0].text)
       continue
     end if
-    // A private declaration is laid out as the declaration it marks.
+    // A private or extern declaration is laid out as the declaration it marks.
     var lead = 0
     if (toks[0].text == "private") and (len(toks) > 1) then
       set lead = 1
     end if
+    if (toks[lead].text == "extern") and ((lead + 1) < len(toks)) and (toks[lead + 1].text == "fn") and (depth == 0) and (lvl == 0) then
+      set lead = lead + 1
+      set in_extern = true
+    end if
     let first = toks[lead].text
     let head = structural(toks: toks, i: lead)
+    // The end of an extern function closes no block, and its own clauses are
+    // indented as 'requires' is.
+    let extern_end = in_extern and head and (first == "end") and (depth == 0)
+    let extern_clause = in_extern and (len(toks) > 1) and (toks[1].kind == "str") and contains_str(xs: ["symbol", "header", "link", "source"], x: first)
     var ind = lvl
     if (depth > 0) or trailing_op then
       set ind = cont
+    elif extern_end then
+      set ind = lvl
+    elif extern_clause then
+      set ind = lvl + 1
     elif head and contains_str(xs: ["end", "else", "elif", "case"], x: first) then
       set ind = lvl - 1
     elif head and contains_str(xs: ["requires", "ensures", "invariant", "decreases", "uses"], x: first) then
@@ -349,7 +364,7 @@ fn format_source(src: String) -> String do
       if structural(toks: toks, i: i) then
         if (t == "do") or ((t == "then") and not reopens) then
           set lvl = lvl + 1
-        elif t == "end" then
+        elif (t == "end") and not extern_end then
           set lvl = lvl - 1
         elif (i == lead) and contains_str(xs: ["match", "struct", "enum"], x: t) then
           set lvl = lvl + 1
@@ -361,6 +376,9 @@ fn format_source(src: String) -> String do
       set last = toks[len(toks) - 2]
     end if
     set item_ended = head and (first == "end") and (lvl == 0)
+    if extern_end then
+      set in_extern = false
+    end if
     let ops = ["++", "+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "=", "->", "and", "or", "implies"]
     set trailing_op = (last.kind != "comment") and contains_str(xs: ops, x: last.text) and not ends_type_args(toks)
   end for

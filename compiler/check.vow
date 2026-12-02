@@ -1740,6 +1740,9 @@ fn check_program(items: List<Item>, files: List<String>, next_id: Int) -> Checke
       set_tenv(c: inout c, env: identity_env(f.tparams))
       set_bounds(c: inout c, eq: f.eq, ord: f.ord, owner: "function")
       let fi = fn_signature(c: inout c, f: f)
+      if f.ext.is_extern then
+        check_extern(c: inout c, f: f, fi: fi)
+      end if
       let info = c.info
       set c = c with (info: info with (fns: insert(map: info.fns, key: f.name, value: fi)))
       set_tenv(c: inout c, env: {})
@@ -2095,6 +2098,60 @@ fn fn_signature(c: inout Checker, f: FnDecl) -> FnInfo do
     post: f.post, dec: f.dec, inline: Option.None, spec_body: Option.None, spec_rec: false, pos: f.pos)
 end fn fn_signature
 
+// Whether s is made of the bytes in `others` and of letters and digits, and is not
+// empty.
+fn made_of(s: String, others: String) -> Bool do
+  for i in 0..len(s) do
+    let ch = s[i]
+    let alnum = ((ch >= 'a') and (ch <= 'z')) or ((ch >= 'A') and (ch <= 'Z')) or ((ch >= '0') and (ch <= '9'))
+    if (not alnum) and (find_byte(s: others, c: ch, from: 0) < 0) then
+      return false
+    end if
+  end for
+  return len(s) > 0
+end fn made_of
+
+// An extern function stands for a C function: its values are those C has too, and
+// what it says of C is what the C compiler will be given.
+fn check_extern(c: inout Checker, f: FnDecl, fi: FnInfo) do
+  let name = local_name(f.name)
+  if (name == "main") or starts_with(s: name, p: "test_") then
+    err(c: inout c, pos: f.pos, msg: "'" ++ name ++ "' cannot be an extern function: it is where the program starts, and that is written in Vow")
+  end if
+  for i in 0..len(f.params) do
+    if f.params[i].is_inout then
+      err(c: inout c, pos: f.params[i].pos, msg: "an extern function takes no inout parameter: a C function is given values and returns one")
+    elif i < len(fi.params) then
+      let shown = ty_show(fi.params[i].rty.ty)
+      if not contains_str(xs: ["Int", "Float", "Bool", "String", "?"], x: shown) then
+        err(c: inout c, pos: f.params[i].pos, msg: "an extern function takes Int, Float, Bool and String, not " ++ shown ++ ": C has no other value of Vow's")
+      end if
+    end if
+  end for
+  let ret = ty_show(fi.ret.ty)
+  if not contains_str(xs: ["Unit", "Int", "Float", "Bool", "String", "Option<String>", "?"], x: ret) then
+    err(c: inout c, pos: f.pos, msg: "an extern function returns Int, Float, Bool, String, Option<String> or nothing, not " ++ ret)
+  end if
+  let ext = f.ext
+  let first = ext.symbol ++ "_"
+  if (not made_of(s: ext.symbol, others: "_")) or ((first[0] >= '0') and (first[0] <= '9')) then
+    err(c: inout c, pos: f.pos, msg: "the symbol '" ++ ext.symbol ++ "' is not the name of a C function (letters, digits and '_')")
+  end if
+  if (len(ext.header) > 0) and not made_of(s: ext.header, others: "_-+./") then
+    err(c: inout c, pos: f.pos, msg: "the header '" ++ ext.header ++ "' is not a file name this compiler passes on (letters, digits and _ - + . /)")
+  end if
+  for l in ext.links do
+    if (not made_of(s: l, others: "_-+.")) or starts_with(s: l, p: "-") then
+      err(c: inout c, pos: f.pos, msg: "the library '" ++ l ++ "' is not a name this compiler passes on: write 'link \"z\"' for libz (letters, digits and _ - + .)")
+    end if
+  end for
+  for x in ext.sources do
+    if (not made_of(s: x, others: "_-+./")) or starts_with(s: x, p: "-") or starts_with(s: x, p: "/") or not ends_with(s: x, p: ".c") then
+      err(c: inout c, pos: f.pos, msg: "the source '" ++ x ++ "' is not a C file beside this one: a path from this file's directory that ends in '.c' (letters, digits and _ - + . /)")
+    end if
+  end for
+end fn check_extern
+
 fn check_contracts(c: inout Checker, f: FnDecl) do
   match get_fn(info: c.info, name: f.name)
   case Some(value: fi) then
@@ -2430,6 +2487,15 @@ fn compute_inline(c: inout Checker, items: List<Item>) do
   // that way, so recursion is looked for once.
   let cyclic = on_cycles(names: names, edges: cand_edges(names: names, calls: calls, cand: cand))
   var notes: Map<String, String> = {}
+  for item in items do
+    match item
+    case FnItem(decl: f) then
+      if f.ext.is_extern then
+        set notes = insert(map: notes, key: f.name, value: "it is an extern function, and what a C function returns is known only by running it")
+      end if
+    else
+    end match
+  end for
   var dropped: List<String> = []
   for n in names do
     if not spec_safe_body(c: c, body: value_or(opt: lookup(map: bodies, key: n), default: []), cand: cand) then
@@ -2860,7 +2926,7 @@ fn check_fn(c: inout Checker, f: FnDecl) do
     set c = c with (locals: locals, local_at: index_locals(locals), marks: [], effects: fi.effects, ret: fi.ret.ty, loops: 0, inouts: inout_names(fi))
     check_block(c: inout c, stmts: f.body)
     set c = c with (inouts: [])
-    if (ty_show(fi.ret.ty) != "Unit") and not terminates(f.body) then
+    if (ty_show(fi.ret.ty) != "Unit") and (not terminates(f.body)) and not f.ext.is_extern then
       err(c: inout c, pos: f.pos, msg: "function '" ++ f.name ++ "' can finish without returning a " ++ ty_show(fi.ret.ty))
     end if
     set c = c with (locals: [], local_at: {}, marks: [])

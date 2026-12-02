@@ -393,6 +393,8 @@ fn totality(items: List<Item>, info: Info, r: Recursion, files: List<String>) ->
       case None then
         if has(map: r.recursive, key: f.name) and (len(f.dec) == 0) then
           set why = "is recursive and has no 'decreases' measure"
+        elif f.ext.is_extern then
+          set why = "is an extern function: nothing is proved of how long a C function runs"
         end if
       end match
       set reason = insert(map: reason, key: f.name, value: why)

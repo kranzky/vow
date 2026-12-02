@@ -1,0 +1,19 @@
+// language: 0.9
+// Functions of the C library, for tests/run/extern_fn.vow: a module declares extern
+// functions as it declares any others.
+extern fn length(s: String) -> Int
+  ensures (0 <= result) and (result <= len(s))
+  symbol "strlen"
+  header "string.h"
+end fn length
+
+// `link` names a library for the C compiler (-lm).
+private extern fn cbrt_c(x: Float) -> Float
+  symbol "cbrt"
+  header "math.h"
+  link "m"
+end fn cbrt_c
+
+fn cube_root(x: Float) -> Float do
+  return cbrt_c(x)
+end fn cube_root

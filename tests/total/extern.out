@@ -1,0 +1,5 @@
+ok
+proved to terminate: 1 of 4 functions
+  c_length is an extern function: nothing is proved of how long a C function runs
+  twice calls 'c_length', which is not proved to terminate
+  main calls 'twice', which is not proved to terminate

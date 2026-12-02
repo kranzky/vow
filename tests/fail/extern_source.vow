@@ -1,0 +1,9 @@
+// error: the source '/etc/passwd' is not a C file beside this one
+// language: 0.9
+extern fn hello() -> Int
+  symbol "hello"
+  source "/etc/passwd"
+end fn hello
+
+fn main() do
+end fn main

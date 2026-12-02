@@ -1,0 +1,20 @@
+// language: 0.9
+// Nothing is proved of how long a C function runs, so a function that calls one is
+// not proved to terminate.
+extern fn c_length(s: String) -> Int
+  ensures result >= 0
+  symbol "strlen"
+  header "string.h"
+end fn c_length
+
+fn twice(s: String) -> Int do
+  return c_length(s) * 2
+end fn twice
+
+fn pure(n: Int) -> Int do
+  return n + 1
+end fn pure
+
+fn main() uses console do
+  print(int_to_str(twice("ab") + pure(1)) ++ "\n")
+end fn main

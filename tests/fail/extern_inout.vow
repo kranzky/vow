@@ -1,0 +1,8 @@
+// error: an extern function takes no inout parameter: a C function is given values and returns one
+// language: 0.9
+extern fn bump(n: inout Int)
+  symbol "bump"
+end fn bump
+
+fn main() do
+end fn main

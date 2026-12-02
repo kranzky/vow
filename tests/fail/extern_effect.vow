@@ -1,0 +1,15 @@
+// error: 'c_time' uses 'time', but the enclosing function does not declare it
+// language: 0.9
+// An extern function declares the effects of the C function, and its callers theirs.
+extern fn c_time(unused: Int) -> Int
+  uses time
+  symbol "time"
+  header "time.h"
+end fn c_time
+
+fn stamp() -> Int do
+  return c_time(0)
+end fn stamp
+
+fn main() do
+end fn main

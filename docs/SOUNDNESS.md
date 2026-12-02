@@ -53,6 +53,15 @@ as a panic naming it. That is how the claims are tested (see the last section).
   where they are used.
 - **The cache**: a function whose verification key is cached is not verified again
   (see The cache).
+- **Extern functions**, in a program that declares any: the C functions they name.
+  Of such a function the verifier assumes its contract and its declared effects. The
+  contract is not left to trust: it is evaluated each time the function returns, in
+  every build, and the program stops if it does not hold, so no run continues past a
+  call whose assumed postcondition is false. (For that the contract must be defined
+  for every value C could return, which is proved.) What remains trusted is that the
+  function has no effect it does not declare, and that the C code keeps to its own
+  memory and the strings it is given. A package cannot declare an extern function, so
+  this trust is never extended by fetching one.
 
 ## What the checker guarantees
 

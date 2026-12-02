@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+- Extern functions: a C function is declared in Vow and called like any other.
+  ```
+  extern fn checksum(seed: Int, data: String, size: Int) -> Int
+    requires (0 <= size) and (size <= len(data))
+    ensures result >= 0
+    symbol "crc32"
+    header "zlib.h"
+    link "z"
+  end fn checksum
+  ```
+  - `Int`, `Float`, `Bool` and `String` cross to C (`int64_t`, `double`, `int`,
+    `const char *`), and a result may also be `Option<String>` (`NULL` is `None`) or
+    nothing. A string is passed without a copy and a returned one is copied.
+  - Its `requires` are proved where it is called. Its `ensures` are assumed there, and
+    checked each time the C function returns, in every build: a C function that breaks
+    its contract stops the program before anything that relied on it runs. Its effects
+    are trusted, so declare them.
+  - `header` has the C compiler check the call against the C declaration; `source`
+    compiles a C file of the program's own with it; `link` names a library. The headers
+    are included in a second generated C file, not in the program's, so they cannot
+    clash with the runtime.
+  - A package cannot declare one: fetching a package still brings in nothing but
+    verified Vow.
+  - `extern`, `symbol`, `header`, `link` and `source` are not keywords: they remain
+    ordinary names everywhere else.
+
 ## v0.9.12
 
 - The language server (`vow-lsp`):

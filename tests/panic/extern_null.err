@@ -1,0 +1,1 @@
+vow: panic at panic/extern_null.vow:5: the C function 'getenv' returned NULL, and its extern function returns a String

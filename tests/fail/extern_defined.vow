@@ -1,0 +1,12 @@
+// error: cannot prove '(100 / result) > 0' is defined
+// language: 0.9
+// The contract of an extern function is checked when the C function returns, so it
+// must be defined whatever C returns: here C may return 0.
+extern fn magnitude(n: Int) -> Int
+  ensures (100 / result) > 0
+  symbol "labs"
+  header "stdlib.h"
+end fn magnitude
+
+fn main() do
+end fn main

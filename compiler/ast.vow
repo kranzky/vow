@@ -60,6 +60,24 @@ end struct Effect
 
 // tparams lists a generic declaration's type parameters; it is empty otherwise. eq
 // lists those declared with the bound Eq (<T: Eq>).
+// What an `extern fn` says of the C function it stands for. For a function with a
+// body, is_extern is false and the rest is empty.
+struct Extern
+  is_extern: Bool,
+  // The C function's name (the Vow name unless a `symbol` clause gives another).
+  symbol: String,
+  // The header that declares it ("" if none: the compiler then declares it from the
+  // Vow types), the libraries to link, and C files to compile with the program
+  // (relative to the directory of the file the declaration is in).
+  header: String,
+  links: List<String>,
+  sources: List<String>,
+end struct Extern
+
+fn no_extern() -> Extern do
+  return Extern(is_extern: false, symbol: "", header: "", links: [], sources: [])
+end fn no_extern
+
 struct FnDecl
   name: String,
   tparams: List<String>,
@@ -73,6 +91,7 @@ struct FnDecl
   post: List<Expr>,
   dec: List<Expr>,
   body: List<Stmt>,
+  ext: Extern,
   pos: Pos,
 end struct FnDecl
 

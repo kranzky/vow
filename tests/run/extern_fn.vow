@@ -1,0 +1,86 @@
+// language: 0.9
+// Extern functions: C functions called from Vow. Those of extern_fn.c are declared in
+// extern_fn.h; `source` has the C file compiled with the program.
+import "../modules/clib.vow" as clib
+
+extern fn add(a: Int, b: Int) -> Int
+  ensures result == (a + b)
+  symbol "shim_add"
+  header "extern_fn.h"
+  source "extern_fn.c"
+end fn add
+
+extern fn half(x: Float) -> Float
+  symbol "shim_half"
+  header "extern_fn.h"
+end fn half
+
+extern fn is_even(n: Int) -> Bool
+  symbol "shim_is_even"
+  header "extern_fn.h"
+end fn is_even
+
+extern fn greet(name: String, loud: Bool) -> String
+  ensures len(result) > len(name)
+  symbol "shim_greet"
+  header "extern_fn.h"
+end fn greet
+
+// NULL is None.
+extern fn find_word(text: String, word: String) -> Option<String>
+  symbol "shim_find"
+  header "extern_fn.h"
+end fn find_word
+
+// C keeps a count: these two are not pure, and say so.
+extern fn count()
+  uses console
+  symbol "shim_count"
+  header "extern_fn.h"
+end fn count
+
+extern fn calls() -> Int where it >= 0
+  uses console
+  symbol "shim_calls"
+  header "extern_fn.h"
+end fn calls
+
+// A string is passed as its bytes; C is told how many there are, since a zero byte
+// may be one of them.
+extern fn byte_sum(data: String, size: Int) -> Int
+  requires (0 <= size) and (size <= len(data))
+  ensures (0 <= result) and (result <= (255 * size))
+  symbol "shim_bytes"
+  header "extern_fn.h"
+end fn byte_sum
+
+// Without a header the compiler declares the function from the types here.
+extern fn sum(a: Int, b: Int) -> Int
+  symbol "shim_add"
+end fn sum
+
+fn show(b: Bool) -> String do
+  if b then
+    return "yes"
+  end if
+  return "no"
+end fn show
+
+fn main() uses console do
+  let n = add(a: 2, b: 40)
+  // The contract is assumed here, and was checked when add returned.
+  assert n == 42
+  print(int_to_str(n) ++ " " ++ int_to_str(sum(a: -5, b: 3)) ++ " " ++ float_to_str(half(5.0)) ++ " " ++ show(is_even(10)) ++ " " ++ show(is_even(7)) ++ "\n")
+  let quiet = greet(name: "vow", loud: false)
+  let loud = greet(name: "vow", loud: true)
+  // Each result is a copy: the second call did not change the first.
+  print(quiet ++ " " ++ loud ++ "\n")
+  print(value_or(opt: find_word(text: "one two three", word: "two"), default: "none") ++ " " ++ value_or(opt: find_word(text: "one two three", word: "four"), default: "none") ++ "\n")
+  count()
+  count()
+  let text = "a\0b"
+  print(int_to_str(calls()) ++ " " ++ int_to_str(byte_sum(data: "abc", size: 3)) ++ " " ++ int_to_str(byte_sum(data: text, size: len(text))) ++ " " ++ int_to_str(clib.length(text)) ++ " " ++ float_to_str(clib.cube_root(27.0)) ++ "\n")
+  // The contract of byte_sum gives a bound without running anything.
+  let total = byte_sum(data: text, size: 2)
+  assert total <= 510
+end fn main

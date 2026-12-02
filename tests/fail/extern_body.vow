@@ -1,0 +1,10 @@
+// error: an extern function has no body: its clauses are followed by 'end fn twice'
+// language: 0.9
+extern fn twice(n: Int) -> Int
+  symbol "twice"
+do
+  return n * 2
+end fn twice
+
+fn main() do
+end fn main

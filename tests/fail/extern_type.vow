@@ -1,0 +1,8 @@
+// error: an extern function takes Int, Float, Bool and String, not List<Int>: C has no other value of Vow's
+// language: 0.9
+extern fn total(xs: List<Int>) -> Int
+  symbol "total"
+end fn total
+
+fn main() do
+end fn main

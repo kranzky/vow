@@ -722,9 +722,28 @@ fn verify_fn(v: inout Verifier, f: FnDecl) -> FnVc do
   for d in fi.dec do
     check_wd(v: inout v, st: st, pos: d.pos, e: d, sp: state_spec(v: v, st: st, subj: "", res: ""))
   end for
-  vblock(v: inout v, stmts: f.body, st: inout st)
-  if (not st.dead) and (ty_show(fi.ret.ty) == "Unit") then
-    check_post(v: inout v, st: st, pos: f.pos, val: "0")
+  if f.ext.is_extern then
+    // Nothing is proved of what C does: the function's callers assume its contract,
+    // and the program checks it each time the function returns. What is proved here
+    // is that it can be checked: each part is defined whatever C returns, given the
+    // parts before it, which have been checked by then.
+    let res = fresh(v: inout v, sort: sort_of(fi.ret.ty))
+    for p in fi.ret.preds do
+      check_wd(v: inout v, st: st, pos: p.pos, e: p, sp: state_spec(v: v, st: st, subj: res, res: ""))
+      let fact = spec_term(v: inout v, e: p, st: st, subj: res, res: "")
+      add_fact(st: inout st, f: fact)
+    end for
+    assume_inner(v: inout v, st: inout st, name: "the result", r: fi.ret, term: res)
+    for e in fi.post do
+      check_wd(v: inout v, st: st, pos: e.pos, e: e, sp: state_spec(v: v, st: st, subj: "", res: res))
+      let fact = spec_term(v: inout v, e: e, st: st, subj: "", res: res)
+      add_fact(st: inout st, f: fact)
+    end for
+  else
+    vblock(v: inout v, stmts: f.body, st: inout st)
+    if (not st.dead) and (ty_show(fi.ret.ty) == "Unit") then
+      check_post(v: inout v, st: st, pos: f.pos, val: "0")
+    end if
   end if
   return FnVc(name: f.name, decls: v.decls, defs: v.defs, qdefs: v.qdefs, obs: v.obs, axioms: (len(v.sf_done) > 0) or (len(v.fax) > 0),
     globals: keys(v.used))

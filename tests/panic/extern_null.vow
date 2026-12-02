@@ -1,0 +1,13 @@
+// language: 0.9
+// A C function that may return NULL is declared to return Option<String>. Declared
+// to return String, it panics when it has no text to give.
+
+extern fn variable(name: String) -> String
+  uses proc
+  symbol "getenv"
+  header "stdlib.h"
+end fn variable
+
+fn main() uses console, proc do
+  print(variable("VOW_NO_SUCH_VARIABLE") ++ "\n")
+end fn main

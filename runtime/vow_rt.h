@@ -1994,6 +1994,27 @@ static V vtcp_close(V on) {
     return 1;
 }
 
+// ---- extern functions ----
+
+// What a C function returned as text, as a Vow string: a copy, which C may free or
+// change afterwards. A function declared to return String must return text.
+static V vow_from_c_at(const char *text, const char *name, VOW_AT) {
+    if (!text) {
+        char msg[256];
+        snprintf(msg, sizeof msg, "the C function '%s' returned NULL, and its extern function returns a String", name);
+        vow_panic_at(vow_f, vow_l, msg);
+    }
+    return vstr_new(text, (int64_t)strlen(text));
+}
+
+#define vow_from_c(text, name) vow_from_c_at((text), (name), __FILE__, __LINE__)
+
+// The same for a function declared to return Option<String>: NULL is None.
+static V vow_from_c_opt(const char *text) {
+    if (!text) return vnone();
+    return vsome(vstr_new(text, (int64_t)strlen(text)), 1);
+}
+
 static V vargs(void) {
     V l = vlist_empty(1);
     for (int i = 1; i < vow_argc; i++) l = vlist_push(l, vstr_new(vow_argv[i], (int64_t)strlen(vow_argv[i])));

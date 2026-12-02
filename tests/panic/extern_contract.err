@@ -1,0 +1,1 @@
+vow: panic at panic/extern_contract.vow:6: contract of extern function 'magnitude' failed: result >= 5

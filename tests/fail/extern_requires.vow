@@ -1,0 +1,18 @@
+// error: cannot prove precondition of 'c_abs': n > -2147483648
+// language: 0.9
+// What C needs of its arguments is a precondition, proved where the function is
+// called: C's abs takes an int, and has no answer for the smallest one.
+extern fn c_abs(n: Int) -> Int
+  requires n > -2147483648
+  requires n <= 2147483647
+  ensures result >= 0
+  symbol "abs"
+  header "stdlib.h"
+end fn c_abs
+
+fn distance(a: Int, b: Int) -> Int do
+  return c_abs(a - b)
+end fn distance
+
+fn main() do
+end fn main

@@ -55,7 +55,8 @@ Open a pull request on [github.com/kranzky/vow](https://github.com/kranzky/vow) 
 adds a row to the table above in `docs/PACKAGES.md`, keeping the table in alphabetical
 order. A listed package:
 
-- verifies with the current release of `vowc`;
+- verifies with the current release of `vowc` (so it declares no extern function: a
+  package is Vow code only);
 - has a tagged release, used in the "Add it with" command;
 - states its license in the repository.
 

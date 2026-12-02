@@ -50,8 +50,9 @@ Keywords:
 invariant requires ensures uses assert check break continue and or not implies true false
 with import it result where inout forall exists decreases try`
 
-`as` and `private` are not keywords: they have their meaning only in an import and
-before a declaration, and remain ordinary names elsewhere.
+`as`, `private` and `extern` are not keywords: they have their meaning only in an import
+and before a declaration, and remain ordinary names elsewhere. So do `symbol`, `header`,
+`link` and `source`, which begin the clauses of an extern function.
 
 A keyword may be used as a **label**: a struct or variant field name, a named-argument
 label, a field access (`d.type`), a `with` field or a pattern field. Keywords may not
@@ -165,6 +166,9 @@ that ends outside the package is an error.
 Fetching runs nothing but `git`. A package's code is checked and verified with the
 program that uses it, like any other file: nothing is trusted because it was
 published. Commit `vow.pkg`; `.vow/` can be fetched again.
+A package is Vow code only: a file of a package that declares an extern function is an
+error, so no C comes with a package, and what its functions may do is what their
+`uses` clauses say.
 
 ## Types
 
@@ -620,7 +624,7 @@ obligations to Z3 in SMT-LIB 2.
   struct field. `decreases t` on a tree proves `size(l) + size(r)` terminates.
 - `vowc check --totality` reports which functions are proved to terminate: those
   whose `while` loops and recursion are measured and which call only such functions.
-  Built-in functions are taken to terminate.
+  Built-in functions are taken to terminate; extern functions are not.
 - A query that Z3 answers `unknown`, or does not finish within its limit, counts as a
   failure. Failed obligations are reported with a counterexample when Z3 provides one:
   the `Int` and `Bool` variables in scope and the lengths of strings and collections,
@@ -728,6 +732,82 @@ names nothing. So no function reaches a connection it was not given. Sockets are
 closed when the program ends; a program that serves many connections closes each one
 when it is done with it. The connections are plain TCP: there is no encryption (TLS)
 in the runtime.
+
+## Extern functions
+
+An extern function is a function of C, declared in Vow and called like any other:
+
+```
+extern fn checksum(seed: Int, data: String, size: Int) -> Int
+  requires (0 <= size) and (size <= len(data))
+  ensures result >= 0
+  symbol "crc32"
+  header "zlib.h"
+  link "z"
+end fn checksum
+```
+
+It has a signature, `uses`, `requires` and `ensures` as any function has, and no body:
+after them come its own clauses, in any order, and `end fn name`.
+
+| Clause | Meaning |
+|---|---|
+| `symbol "name"` | the C function's name; without it, the Vow name. (A Vow function may not have a built-in's name, so C's `exp` is declared under another name, with `symbol "exp"`) |
+| `header "file.h"` | the header that declares the function. The C compiler then checks the call against the declaration, and converts each argument to the type C gives the parameter. Without a header the function is declared from the Vow types below |
+| `link "name"` | a library the program is linked with (`link "z"` is `-lz`); may be repeated |
+| `source "file.c"` | a C file compiled with the program; may be repeated |
+
+A header and a source are named from the directory of the file the declaration is in,
+which is searched for headers before the system's directories. `private extern fn`
+keeps the function to its file. An extern function has no type parameters, no `inout`
+parameters and no `decreases`, and cannot be `main` or a test.
+
+**Values.** Only these cross to C:
+
+| Vow | C | |
+|---|---|---|
+| `Int` | `int64_t` | with a header, converted to the parameter's type as C converts it: say in `requires` what range the C type holds (`requires n <= 2147483647` for an `int`) |
+| `Float` | `double` | |
+| `Bool` | `int` | 0 or 1; a result is true unless it is 0 |
+| `String` (parameter) | `const char *` | the string's own bytes, with a zero byte after the last: no copy is made. C may read them until the call returns and must not write to them. A string may hold zero bytes itself: pass `len(s)` too if C is to see past the first |
+| `String` (result) | `const char *` | text ending in a zero byte, which is copied: C may then free or reuse its memory. `NULL` is a panic |
+| `Option<String>` (result) | `const char *` | the same, with `NULL` for `None` |
+| no result | `void` | |
+
+Anything else that C has (a struct, a pointer, a callback, a handle) stays in C: a C
+file of the program's own, named with `source`, keeps it and gives Vow a number for it,
+as the runtime does for a `Conn`.
+
+**What is checked, and what is trusted.** Nothing is proved of a C function, so:
+
+- its `requires` and parameter refinements are proved where it is called, as for any
+  function, and are the place to say what the C function needs;
+- its `ensures` and the refinement of its result are **assumed** by its callers, as
+  for any function, and **checked each time it returns**, in every build: a C function
+  that breaks the contract stops the program (`vow: panic at f.vow:3: contract of
+  extern function 'checksum' failed: result >= 0`) before any code that relied on it
+  runs. The verifier proves that the contract can be evaluated whatever C returns
+  (each part defined, given the parts before it);
+- its effects are **trusted**: a C function declared without `uses` is taken to be
+  pure, and nothing checks that it is. Declare what it does;
+- an extern function cannot be used in a specification, and `check --totality` does not
+  count it, or a function that calls it, as proved to terminate;
+- C itself is trusted not to break memory: to stay within the strings it is given, to
+  return valid text, and to leave the program's own memory alone. A program without
+  extern functions needs no such trust, and `extern` is the word to search for in one
+  that has them.
+
+In a program built with `--no-verify`, an extern function checks its preconditions
+when it is called, as an index is checked.
+
+**Building.** The generated C does not include the headers: each C function is called
+through a bridge, a second C file that `vowc` generates and compiles with the program,
+so a header and Vow's runtime cannot redefine each other's names. `vowc emit-c` prints
+both files. `VOW_CFLAGS` passes options to the C compiler, such as `-I` and `-L` for a
+library that is not where the system looks. `vowc check` never runs the C compiler.
+
+A package cannot declare an extern function (see Packages): fetching a package brings
+in Vow code, which is checked and verified, and never C.
 
 ## Content addressing
 
