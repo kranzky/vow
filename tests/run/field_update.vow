@@ -1,0 +1,59 @@
+// language: 0.9
+// A struct's field updated by an operation whose other arguments read the same field:
+// the field is moved into the operation (so a map or list held in a struct is changed
+// in place), and the other arguments still see what it held. What a program sees is
+// what it saw before this was done in place.
+
+struct Tally
+  counts: HashMap<String, Int>,
+  order: List<Int>,
+  n: Int,
+end struct Tally
+
+fn show(t: Tally) -> String do
+  var parts: List<String> = []
+  for k in keys(t.counts) do
+    set parts = push(list: parts, item: k ++ "=" ++ int_to_str(value_or(opt: lookup(map: t.counts, key: k), default: -1)))
+  end for
+  var nums: List<String> = []
+  for x in t.order do
+    set nums = push(list: nums, item: int_to_str(x))
+  end for
+  return "{" ++ join(parts: parts, sep: " ") ++ "} [" ++ join(parts: nums, sep: " ") ++ "] " ++ int_to_str(t.n)
+end fn show
+
+// The lookup and the insert in one statement.
+fn count(t: inout Tally, word: String) do
+  set t = t with (counts: insert(map: t.counts, key: word, value: value_or(opt: lookup(map: t.counts, key: word), default: 0) + 1))
+end fn count
+
+// The list's own length pushed onto it, and its first element changed from itself.
+fn grow(t: inout Tally) do
+  set t = t with (order: push(list: t.order, item: len(t.order) * 10))
+  set t = t with (order: set_at(list: t.order, at: 0, value: t.order[0] + len(t.order)))
+end fn grow
+
+// Another field's value reads the field too: it sees the field as it was.
+fn both(t: inout Tally) do
+  set t = t with (order: push(list: t.order, item: 7), n: len(t.order))
+end fn both
+
+fn main() uses console do
+  var t = Tally(counts: {}, order: [], n: 0)
+  for w in ["a", "b", "a", "c", "a", "b"] do
+    count(t: inout t, word: w)
+  end for
+  let before = t
+  grow(inout t)
+  grow(inout t)
+  count(t: inout t, word: "z")
+  print(show(before) ++ "\n" ++ show(t) ++ "\n")
+  both(inout t)
+  print(show(t) ++ "\n")
+  // Many updates of a map in a struct: quick only if each is made in place.
+  var big = Tally(counts: {}, order: [], n: 0)
+  for i in 0..200000 do
+    count(t: inout big, word: int_to_str(i % 3000))
+  end for
+  print(int_to_str(len(big.counts)) ++ " " ++ int_to_str(value_or(opt: lookup(map: big.counts, key: "7"), default: 0)) ++ "\n")
+end fn main

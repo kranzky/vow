@@ -60,10 +60,13 @@ Check your code against this list before running the compiler.
    or explicitly discarded: `let ok = write_file(path: p, contents: c)` or
    `let _ = advance(inout p)`.
 5. **No shadowing.** A name may not be declared again while it is in scope, including
-   in nested blocks and loop variables. Pick a new name.
+   in nested blocks and loop variables. Pick a new name. A name is free again once
+   the block that declared it has ended: two `for i` loops one after the other are
+   fine, and so is `let x` in each branch of an `if`.
 6. **Keywords can be labels but not names.** A field, argument label, `.field` or
    pattern field may be a keyword (`d.type`, `f(in: x)`); a variable, parameter or
-   binder may not. The keywords are:
+   binder may not. (The names of built-in functions are not keywords: a variable may
+   be called `keys`, `exp` or `round`, though a function may not.) The keywords are:
    `fn end struct enum type let var set return if then elif else while for in do
    match case invariant requires ensures uses assert check break continue and or not
    implies true false with import it result where inout forall exists decreases try`.
@@ -114,9 +117,14 @@ Check your code against this list before running the compiler.
     for `x + 1.0` is not provable (it is false for NaN and large `x`). Test what you need
     with `check` (`check total >= 0.0`), then rely on it.
 14. **Statements start with a keyword or a call.** `x = 1` is not a statement; use
-    `set x = 1`. A bare expression that is not a call is an error.
+    `set x = 1`. A bare expression that is not a call is an error. `if` and `match`
+    are statements only: there is no conditional expression, so a value that depends
+    on a condition is a `var` set in the branches (`var w = 0`, then `if t > 0 then
+    set w = t end if`). A function returns one value: for two, declare a struct, or
+    return an `Option` or a `Result`.
 15. **`exit` and `panic` end a path.** Code after them in the same block is an
-    "unreachable statement" error.
+    "unreachable statement" error, and a function that returns a value may end a
+    branch with either in place of a `return`.
 16. **No inout in a `while` condition or a quantifier.** `while next(p: inout p) do`
     is an error: call it before the loop and at the end of the body, keeping the
     result in a `var` the condition tests. The same goes for `forall` and `exists`.
@@ -760,6 +768,16 @@ nothing else refers to `s` it is extended where it is, so a loop of appends cost
 in proportion to the result. A whole chain `a ++ b ++ c` is joined in one step. When
 the parts are already in a list, `join` them.
 
+**Performance: a map or list in a struct.** `set s = s with (counts: insert(map:
+s.counts, key: k, value: value_or(opt: lookup(map: s.counts, key: k), default: 0) +
+1))` changes the map in place: the field is moved into the `insert`, `push`, `set_at`
+or `remove` that is the new value of that same field, whether `s` is a local `var` or
+an `inout` parameter, and whether or not the operation's other arguments read the
+field too. Several fields may be updated in one `with`, as long as no field's new
+value reads another field that is being moved. What copies: reading the field into a
+`let` first and updating from that (the `let` shares it), and `s.counts` passed to a
+function of your own.
+
 **Performance: update in place with `set x = op(x, ...)`.** Values are immutable, but
 when a value has only one reference, `push`, `set_at`, `with`, `insert` and `++` update
 it in place, and `slice` from 0 shortens a list in place. Write updates as `set xs = set_at(list: xs, at: i, value: v)`,
@@ -831,7 +849,13 @@ fn parse_line(line: String) -> Option<Entry> do
 **Text of a value.** `to_str(x)` is the text of an `Int`, a `Float`, a `Bool` or a
 `String`: `print(name ++ ": " ++ to_str(count) ++ " " ++ to_str(ratio) ++ "\n")`.
 (`int_to_str` and `float_to_str` remain; `float_to_fixed(x: x, digits: 2)` gives a
-fixed number of decimals.)
+fixed number of decimals.) For a number in a fixed width, pad its text:
+`pad_start(s: to_str(day), width: 2, fill: '0')` is `07`, and with `fill: ' '` it
+sets a column flush right (`std/text.vow`).
+
+**Printing.** `print` is buffered: printing line by line costs no more than building
+one string and printing it once, and uses less memory. What was printed is written
+out when the program ends, when it waits for input, and before `eprint`.
 
 **Files that may be missing.** In a function that returns `Result<_, String>`, read
 with `let text = try fs.read(path)` (`import "std/fs.vow" as fs`): the error is a

@@ -1,0 +1,13 @@
+2024-02-29 Leap day
+  assets2   100
+  assets:a-b_c9:x   -99.99
+  x   -0.01
+2023-12-31   spaced out   
+	assets		5
+  	 assets:very:long:account:name:that:goes:on   -5  
+2024-02-29 zero
+  a  0
+  b  -0.00
+2024-03-01 big
+  assets 999999999999.99
+  income

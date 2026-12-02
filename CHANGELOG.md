@@ -27,6 +27,11 @@
     verified Vow.
   - `extern`, `symbol`, `header`, `link` and `source` are not keywords: they remain
     ordinary names everywhere else.
+- `bench/agent/`: the project, tests and judge for the agent benchmark, and the
+  results of a first dry run (`bench/agent/RESULTS.md`). What it found is in the
+  guide: a name may be used again once its block has ended, a variable may have a
+  built-in's name, `print` is buffered, and which updates of a field stay in place.
+  The error for `if` or `match` where a value is wanted says what to write.
 - `remove(map: m, key: k)`: a `Map` or `HashMap` without a key, which there was no
   way to make.
 - `to_str(x)`: the text of an `Int`, a `Float`, a `Bool` or a `String`. (A `Bool` had
@@ -63,6 +68,11 @@
 
   - `json.text` and `json.quote` build one string, in place, and copy the stretches of
     a string that need no escape whole (8.7 MB of JSON printed: 200 ms to 110 ms).
+
+  - a map or list in a struct's field is updated in place also when the update reads
+    the field again, as in `set s = s with (counts: insert(map: s.counts, key: k,
+    value: value_or(opt: lookup(map: s.counts, key: k), default: 0) + 1))`: this form
+    copied the whole map at every update (200,000 updates: 2.3 s to 11 ms).
 
   A word count over a 12 MB text went from 0.33 s to 0.15 s, which is what Go takes.
 

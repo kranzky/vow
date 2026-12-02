@@ -817,7 +817,24 @@ fn steal_candidates(g: Gen, value: Expr, name: String) -> List<Int> do
       case Some(value: op) then
         match op.kind
         case Field(obj: fo, name: f) then
-          if (f == a.name) and (var_id(e: fo, name: name) >= 0) and (count_str(xs: all_uses, x: "field:" ++ f) == 1) and heap_of(g: g, e: op) then
+          // The field is read once; or the operation is a call (insert, push, set_at,
+          // remove), and its other arguments read the field too, as in
+          // `insert(map: s.m, key: k, value: value_or(opt: lookup(map: s.m, key: k),
+          // default: 0) + 1)`: a call's other arguments are evaluated before the field
+          // is taken out (gen_call), so they still find it there. A read in another
+          // field's value would come after, and rules this out.
+          var mine: List<String> = []
+          uses_of(e: a.value, name: name, out: inout mine)
+          let here = count_str(xs: mine, x: "field:" ++ f)
+          let everywhere = count_str(xs: all_uses, x: "field:" ++ f)
+          var is_call = false
+          match a.value.kind
+          case Call(callee: cc, args: cargs) then
+            set is_call = true
+          else
+          end match
+          let alone = (everywhere == 1) or (is_call and (here == everywhere))
+          if (f == a.name) and (var_id(e: fo, name: name) >= 0) and alone and heap_of(g: g, e: op) then
             set ids = push(list: ids, item: op.id)
           end if
         else
@@ -3479,11 +3496,21 @@ fn gen_call(g: inout Gen, e: Expr, args: List<Arg>) -> Val do
     case None then
     end match
   end if
-  // Evaluate arguments in written order, then pass them in parameter order.
+  // Evaluate arguments in written order, then pass them in parameter order. An
+  // argument that is a field being moved out of its struct (steal_candidates) is
+  // evaluated after the others, which may read the same field: it has no effect of
+  // its own, so nothing can tell when it was read.
   var vals: List<Val> = []
-  for a in args do
+  var late = -1
+  for ai in 0..len(args) do
+    if int_list_contains(xs: g.steal_ids, x: args[ai].value.id) and (not args[ai].is_inout) then
+      set late = ai
+    end if
+  end for
+  for ai in 0..len(args) do
+    let a = args[ai]
     var v = plain_val("0")
-    var done = false
+    var done = ai == late
     if a.is_inout then
       match a.value.kind
       case Var(name: n) then
@@ -3501,6 +3528,10 @@ fn gen_call(g: inout Gen, e: Expr, args: List<Arg>) -> Val do
     end if
     set vals = push(list: vals, item: v)
   end for
+  if (late >= 0) and (late < len(vals)) and (late < len(args)) then
+    let lv = gen_expr(g: inout g, e: args[late].value)
+    set vals = set_at(list: vals, at: late, value: lv)
+  end if
   var p: List<Val> = []
   var pe: List<Expr> = []
   for i in ci.order do

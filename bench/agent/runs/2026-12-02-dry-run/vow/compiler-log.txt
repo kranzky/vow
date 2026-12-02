@@ -1,0 +1,11 @@
+1 2026-12-02T21:19:12 status=0 secs=0 args=help
+2 2026-12-02T21:23:51 status=0 secs=0 args=check tally.vow
+3 2026-12-02T21:23:56 status=0 secs=1 args=build tally.vow -o tally
+4 2026-12-02T21:23:57 status=0 secs=0 args=check tally.vow --totality
+5 2026-12-02T21:25:42 status=0 secs=0 args=fmt tally.vow
+6 2026-12-02T21:25:43 status=0 secs=1 args=build tally.vow -o tally
+7 2026-12-02T21:29:22 status=0 secs=0 args=check mytests/probe1.vow
+8 2026-12-02T21:29:22 status=1 secs=0 args=check mytests/probe2.vow
+9 2026-12-02T21:30:58 status=0 secs=1 args=build tally.vow -o tally
+10 2026-12-02T21:34:38 status=0 secs=1 args=build tally.vow -o tally
+11 2026-12-02T21:34:38 status=0 secs=0 args=fmt tally.vow --check

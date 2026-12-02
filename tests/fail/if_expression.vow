@@ -1,0 +1,9 @@
+// error: 'if' is a statement, not an expression: declare a 'var' and 'set' it in each branch
+// language: 0.9
+fn larger(a: Int, b: Int) -> Int do
+  let m = if a > b then a else b
+  return m
+end fn larger
+
+fn main() do
+end fn main

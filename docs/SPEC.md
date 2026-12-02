@@ -892,8 +892,11 @@ so a function that returns its parameter without the last element does not copy 
 one step (string literals next to each other in it are joined by the compiler), and a string that is appended to repeatedly is given room to grow, so
 building one with `set s = s ++ x` costs time in proportion to its final length. In `set x = op(x, ...)`, the old value of
 `x` is moved into `op`, which is what makes such updates in place. In
-`set s = s with (f: op(s.f, ...))`, where `s.f` is read only once, the field is moved
-out of `s` as well, so a list, map or string held in a struct is updated in place too.
+`set s = s with (f: op(s.f, ...))` the field is moved out of `s` as well, so a list,
+map or string held in a struct is updated in place too: where `s.f` is read only
+once, or where `op` is `insert`, `push`, `set_at` or `remove` and its other arguments
+read `s.f` again (they are evaluated first), as in `insert(map: s.f, key: k, value:
+value_or(opt: lookup(map: s.f, key: k), default: 0) + 1)`.
 In `set xs = set_at(list: xs, at: i, value: xs[i] with (...))`, where the index is the
 same variable or literal both times, the element is moved out of the list, so a struct
 held in a list is updated in place.

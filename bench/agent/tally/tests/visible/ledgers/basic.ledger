@@ -1,0 +1,8 @@
+# My accounts
+2026-01-05 Groceries at the market
+  expenses:food        42.50
+  assets:bank         -42.50
+
+2026-01-07 Salary
+  assets:bank        3000.00
+  income:salary

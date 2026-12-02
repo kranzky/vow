@@ -1,0 +1,317 @@
+[
+ {
+  "name": "check_basic",
+  "args": [
+   "check",
+   "ledgers/basic.ledger"
+  ],
+  "stdout": "ok: 2 transactions, 4 postings\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "check_empty",
+  "args": [
+   "check",
+   "ledgers/empty.ledger"
+  ],
+  "stdout": "ok: 0 transactions, 0 postings\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "balance_basic",
+  "args": [
+   "balance",
+   "ledgers/basic.ledger"
+  ],
+  "stdout": "       2957.50  assets\n       2957.50    assets:bank\n         42.50  expenses\n         42.50    expenses:food\n      -3000.00  income\n      -3000.00    income:salary\n--------------\n          0.00\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "balance_household",
+  "args": [
+   "balance",
+   "ledgers/household.ledger"
+  ],
+  "stdout": "      14317.15  assets\n      14211.22    assets:bank\n       5698.88      assets:bank:checking\n       8512.34      assets:bank:savings\n        105.93    assets:cash\n      -9310.50  equity\n      -9310.50    equity:opening\n       4575.69  expenses\n        149.62    expenses:food\n          4.50      expenses:food:coffee\n         69.12      expenses:food:groceries\n         76.00      expenses:food:restaurants\n       4426.00    expenses:housing\n       4200.00      expenses:housing:rent\n        226.00      expenses:housing:utilities\n        130.10        expenses:housing:utilities:electricity\n         95.90        expenses:housing:utilities:gas\n          0.07    expenses:misc\n      -9582.34  income\n        -12.34    income:interest\n       -120.00    income:other\n      -9450.00    income:salary\n          0.00  liabilities\n          0.00    liabilities:card\n--------------\n          0.00\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "balance_depth2",
+  "args": [
+   "balance",
+   "--depth",
+   "2",
+   "ledgers/household.ledger"
+  ],
+  "stdout": "      14317.15  assets\n      14211.22    assets:bank\n        105.93    assets:cash\n      -9310.50  equity\n      -9310.50    equity:opening\n       4575.69  expenses\n        149.62    expenses:food\n       4426.00    expenses:housing\n          0.07    expenses:misc\n      -9582.34  income\n        -12.34    income:interest\n       -120.00    income:other\n      -9450.00    income:salary\n          0.00  liabilities\n          0.00    liabilities:card\n--------------\n          0.00\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "balance_from_to",
+  "args": [
+   "--from",
+   "2026-02-01",
+   "balance",
+   "--to",
+   "2026-02-28",
+   "ledgers/household.ledger"
+  ],
+  "stdout": "       1518.00  assets\n       1468.00    assets:bank\n       1468.00      assets:bank:checking\n         50.00    assets:cash\n       1702.00  expenses\n         76.00    expenses:food\n         76.00      expenses:food:restaurants\n       1626.00    expenses:housing\n       1400.00      expenses:housing:rent\n        226.00      expenses:housing:utilities\n        130.10        expenses:housing:utilities:electricity\n         95.90        expenses:housing:utilities:gas\n      -3220.00  income\n       -120.00    income:other\n      -3100.00    income:salary\n          0.00  liabilities\n          0.00    liabilities:card\n--------------\n          0.00\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "balance_csv",
+  "args": [
+   "balance",
+   "ledgers/household.ledger",
+   "--format",
+   "csv"
+  ],
+  "stdout": "account,amount\nassets,14317.15\nassets:bank,14211.22\nassets:bank:checking,5698.88\nassets:bank:savings,8512.34\nassets:cash,105.93\nequity,-9310.50\nequity:opening,-9310.50\nexpenses,4575.69\nexpenses:food,149.62\nexpenses:food:coffee,4.50\nexpenses:food:groceries,69.12\nexpenses:food:restaurants,76.00\nexpenses:housing,4426.00\nexpenses:housing:rent,4200.00\nexpenses:housing:utilities,226.00\nexpenses:housing:utilities:electricity,130.10\nexpenses:housing:utilities:gas,95.90\nexpenses:misc,0.07\nincome,-9582.34\nincome:interest,-12.34\nincome:other,-120.00\nincome:salary,-9450.00\nliabilities,0.00\nliabilities:card,0.00\ntotal,0.00\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "balance_json",
+  "args": [
+   "balance",
+   "ledgers/household.ledger",
+   "--format",
+   "json",
+   "--depth",
+   "2"
+  ],
+  "stdout": "{\"accounts\":[{\"account\":\"assets\",\"amount\":\"14317.15\"},{\"account\":\"assets:bank\",\"amount\":\"14211.22\"},{\"account\":\"assets:cash\",\"amount\":\"105.93\"},{\"account\":\"equity\",\"amount\":\"-9310.50\"},{\"account\":\"equity:opening\",\"amount\":\"-9310.50\"},{\"account\":\"expenses\",\"amount\":\"4575.69\"},{\"account\":\"expenses:food\",\"amount\":\"149.62\"},{\"account\":\"expenses:housing\",\"amount\":\"4426.00\"},{\"account\":\"expenses:misc\",\"amount\":\"0.07\"},{\"account\":\"income\",\"amount\":\"-9582.34\"},{\"account\":\"income:interest\",\"amount\":\"-12.34\"},{\"account\":\"income:other\",\"amount\":\"-120.00\"},{\"account\":\"income:salary\",\"amount\":\"-9450.00\"},{\"account\":\"liabilities\",\"amount\":\"0.00\"},{\"account\":\"liabilities:card\",\"amount\":\"0.00\"}],\"total\":\"0.00\"}\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "register_basic",
+  "args": [
+   "register",
+   "ledgers/basic.ledger",
+   "assets"
+  ],
+  "stdout": "2026-01-05  Groceries at the market         assets:bank                     -42.50        -42.50\n2026-01-07  Salary                          assets:bank                    3000.00       2957.50\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "register_expenses",
+  "args": [
+   "register",
+   "ledgers/household.ledger",
+   "expenses"
+  ],
+  "stdout": "2026-01-03  Groceries, \"fresh\" market       expenses:food:groceries          84.37         84.37\n2026-01-03  Coffee                          expenses:food:coffee              4.50         88.87\n2026-01-15  Rent                            expenses:housing:rent          1400.00       1488.87\n2026-02-01  Electricity and gas for the wh  expenses:housing:utilities:electricity        130.10       1618.97\n2026-02-01  Electricity and gas for the wh  expenses:housing:utilities:gas         95.90       1714.87\n2026-02-14  Dinner out                      expenses:food:restaurants         76.00       1790.87\n2026-02-15  Rent                            expenses:housing:rent          1400.00       3190.87\n2026-03-02  Refund                          expenses:food:groceries         -15.25       3175.62\n2026-03-15  Rent                            expenses:housing:rent          1400.00       4575.62\n2026-04-01                                  expenses:misc                     0.07       4575.69\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "register_csv",
+  "args": [
+   "register",
+   "ledgers/household.ledger",
+   "expenses:food",
+   "--format",
+   "csv"
+  ],
+  "stdout": "date,description,account,amount,total\n2026-01-03,\"Groceries, \"\"fresh\"\" market\",expenses:food:groceries,84.37,84.37\n2026-01-03,Coffee,expenses:food:coffee,4.50,88.87\n2026-02-14,Dinner out,expenses:food:restaurants,76.00,164.87\n2026-03-02,Refund,expenses:food:groceries,-15.25,149.62\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "register_json",
+  "args": [
+   "register",
+   "ledgers/household.ledger",
+   "income",
+   "--format",
+   "json"
+  ],
+  "stdout": "[{\"date\":\"2026-01-07\",\"description\":\"Salary\",\"account\":\"income:salary\",\"amount\":\"-3100.00\",\"total\":\"-3100.00\"},{\"date\":\"2026-02-07\",\"description\":\"Salary\",\"account\":\"income:salary\",\"amount\":\"-3100.00\",\"total\":\"-6200.00\"},{\"date\":\"2026-02-09\",\"description\":\"Sold the old bicycle\",\"account\":\"income:other\",\"amount\":\"-120.00\",\"total\":\"-6320.00\"},{\"date\":\"2026-03-07\",\"description\":\"Salary\",\"account\":\"income:salary\",\"amount\":\"-3250.00\",\"total\":\"-9570.00\"},{\"date\":\"2026-04-02\",\"description\":\"Interest \\\\ bonus\\twith a tab\",\"account\":\"income:interest\",\"amount\":\"-12.34\",\"total\":\"-9582.34\"}]\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "monthly_basic",
+  "args": [
+   "monthly",
+   "ledgers/basic.ledger"
+  ],
+  "stdout": "month          income      expenses           net\n2026-01       3000.00         42.50       2957.50\ntotal         3000.00         42.50       2957.50\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "monthly_household",
+  "args": [
+   "monthly",
+   "ledgers/household.ledger"
+  ],
+  "stdout": "month          income      expenses           net\n2026-01       3100.00       1488.87       1611.13\n2026-02       3220.00       1702.00       1518.00\n2026-03       3250.00       1384.75       1865.25\n2026-04         12.34          0.07         12.27\ntotal         9582.34       4575.69       5006.65\n",
+  "stderr": "",
+  "status": 0
+ },
+ {
+  "name": "cli_nothing",
+  "args": [],
+  "stdout": "",
+  "stderr": "usage: tally check|balance|register|monthly FILE [options]\n",
+  "status": 2
+ },
+ {
+  "name": "cli_register_no_account",
+  "args": [
+   "register",
+   "ledgers/basic.ledger"
+  ],
+  "stdout": "",
+  "stderr": "usage: tally check|balance|register|monthly FILE [options]\n",
+  "status": 2
+ },
+ {
+  "name": "cli_unknown_option",
+  "args": [
+   "balance",
+   "ledgers/basic.ledger",
+   "--colour",
+   "red"
+  ],
+  "stdout": "",
+  "stderr": "unknown option: --colour\n",
+  "status": 2
+ },
+ {
+  "name": "cli_missing_value",
+  "args": [
+   "balance",
+   "ledgers/basic.ledger",
+   "--from"
+  ],
+  "stdout": "",
+  "stderr": "option --from needs a value\n",
+  "status": 2
+ },
+ {
+  "name": "cli_bad_date",
+  "args": [
+   "balance",
+   "ledgers/basic.ledger",
+   "--from",
+   "2026-02-30"
+  ],
+  "stdout": "",
+  "stderr": "invalid date: 2026-02-30\n",
+  "status": 2
+ },
+ {
+  "name": "cli_bad_depth_word",
+  "args": [
+   "balance",
+   "ledgers/basic.ledger",
+   "--depth",
+   "two"
+  ],
+  "stdout": "",
+  "stderr": "invalid depth: two\n",
+  "status": 2
+ },
+ {
+  "name": "cli_bad_account",
+  "args": [
+   "register",
+   "ledgers/basic.ledger",
+   "Assets"
+  ],
+  "stdout": "",
+  "stderr": "invalid account: Assets\n",
+  "status": 2
+ },
+ {
+  "name": "file_missing",
+  "args": [
+   "check",
+   "ledgers/no_such_file.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/no_such_file.ledger: cannot read file\n",
+  "status": 1
+ },
+ {
+  "name": "error_bad_amount",
+  "args": [
+   "check",
+   "ledgers/errors/bad_amount.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/errors/bad_amount.ledger:2: invalid amount\n",
+  "status": 1
+ },
+ {
+  "name": "error_bad_date_day",
+  "args": [
+   "check",
+   "ledgers/errors/bad_date_day.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/errors/bad_date_day.ledger:2: invalid date\n",
+  "status": 1
+ },
+ {
+  "name": "error_one_posting",
+  "args": [
+   "check",
+   "ledgers/errors/one_posting.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/errors/one_posting.ledger:1: a transaction needs at least two postings\n",
+  "status": 1
+ },
+ {
+  "name": "error_outside",
+  "args": [
+   "check",
+   "ledgers/errors/outside.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/errors/outside.ledger:3: posting outside a transaction\n",
+  "status": 1
+ },
+ {
+  "name": "error_two_missing",
+  "args": [
+   "check",
+   "ledgers/errors/two_missing.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/errors/two_missing.ledger:4: more than one posting without an amount\n",
+  "status": 1
+ },
+ {
+  "name": "error_unbalanced",
+  "args": [
+   "check",
+   "ledgers/errors/unbalanced.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/errors/unbalanced.ledger:5: transaction does not balance (off by -0.05)\n",
+  "status": 1
+ },
+ {
+  "name": "error_unexpected",
+  "args": [
+   "check",
+   "ledgers/errors/unexpected.ledger"
+  ],
+  "stdout": "",
+  "stderr": "ledgers/errors/unexpected.ledger:4: unexpected text\n",
+  "status": 1
+ }
+]

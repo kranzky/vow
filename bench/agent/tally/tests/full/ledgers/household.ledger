@@ -1,0 +1,72 @@
+; A household, January to April.
+2026-01-01 Opening balances
+  assets:bank:checking    1250.00
+  assets:bank:savings     8000
+  assets:cash               60.5
+  equity:opening
+
+2026-01-07 Salary
+  assets:bank:checking    3100.00
+  income:salary          -3100.00
+
+2026-01-03 Groceries, "fresh" market
+	expenses:food:groceries	84.37
+	assets:bank:checking
+
+2026-01-03 Coffee
+  expenses:food:coffee  4.50
+  assets:cash          -4.50
+# a comment between transactions
+2026-01-15 Rent
+  expenses:housing:rent  1400.00
+  assets:bank:checking  -1400.00
+
+2026-02-01 Electricity and gas for the whole of the winter quarter
+  expenses:housing:utilities:electricity  130.10
+  expenses:housing:utilities:gas           95.90
+  assets:bank:checking
+
+2026-02-07 Salary
+  assets:bank:checking    3100.00
+  income:salary
+
+2026-02-09 Sold the old bicycle
+  assets:cash        120.00
+  income:other      -120.00
+
+2026-02-14  Dinner out
+  expenses:food:restaurants  76.00
+  assets:cash               -70.00
+  liabilities:card           -6.00
+
+2026-02-15 Rent
+  expenses:housing:rent  1400.00
+  assets:bank:checking  -1400.00
+
+2026-03-02 Refund
+  assets:bank:checking   15.25
+  expenses:food:groceries  -15.25
+
+2026-03-07 Salary
+  income:salary          -3250.00
+  assets:bank:checking
+
+2026-03-09 Transfer to savings
+  assets:bank:savings     500.00
+  assets:bank:checking   -500.00
+
+2026-03-15 Rent
+  expenses:housing:rent  1400.00
+  assets:bank:checking  -1400.00
+
+2026-02-28 Card payment
+  liabilities:card         6.00
+  assets:bank:checking    -6.00
+
+2026-04-01
+  expenses:misc  0.07
+  assets:cash   -0.07
+
+2026-04-02 Interest \ bonus	with a tab
+  assets:bank:savings   12.34
+  income:interest
