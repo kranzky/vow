@@ -54,7 +54,9 @@ fn std_text() -> String do
     "    invariant forall j in from..i: not starts_at(s: s, at: j, p: p)\n" ++
     "    decreases len(s) - i\n" ++
     "  do\n" ++
-    "    if starts_at(s: s, at: i, p: p) then\n" ++
+    "    // The first byte is compared here, so that the positions that cannot match, which\n" ++
+    "    // are most of them, cost one comparison each.\n" ++
+    "    if (len(p) == 0) or ((s[i] == p[0]) and starts_at(s: s, at: i, p: p)) then\n" ++
     "      return i\n" ++
     "    end if\n" ++
     "    set i = i + 1\n" ++
@@ -198,10 +200,10 @@ fn std_text() -> String do
     "  while (a < len(s)) and is_space(s[a]) invariant (0 <= a) and (a <= len(s)) decreases len(s) - a do\n" ++
     "    set a = a + 1\n" ++
     "  end while\n" ++
-    "  return slice(of: s, from: a, to: len(s))\n" ++
-    "end fn trim_start\n" ++
-    "\n") ++
-    ("fn trim_end(s: String) -> String\n" ++
+    "  return slice(of: s, from: a, to: len(s))\n") ++
+    ("end fn trim_start\n" ++
+    "\n" ++
+    "fn trim_end(s: String) -> String\n" ++
     "  ensures len(result) <= len(s)\n" ++
     "  ensures (len(result) > 0) implies not is_space(result[len(result) - 1])\n" ++
     "do\n" ++
@@ -293,17 +295,37 @@ fn std_text() -> String do
     "  return out ++ slice(of: s, from: i, to: len(s))\n" ++
     "end fn replace\n" ++
     "\n" ++
+    "fn is_upper(c: Int) -> Bool do\n" ++
+    "  return (c >= 'A') and (c <= 'Z')\n" ++
+    "end fn is_upper\n" ++
+    "\n" ++
+    "fn is_lower(c: Int) -> Bool do\n" ++
+    "  return (c >= 'a') and (c <= 'z')\n" ++
+    "end fn is_lower\n" ++
+    "\n" ++
+    "// A text with no capital letter in it is returned as it is, without a copy.\n" ++
     "fn to_lower(s: String) -> String\n" ++
     "  ensures len(result) == len(s)\n" ++
     "  ensures forall i in 0..len(s): not ((result[i] >= 'A') and (result[i] <= 'Z'))\n" ++
     "do\n" ++
-    "  var out = \"\"\n" ++
-    "  for i in 0..len(s)\n" ++
+    "  var first = 0\n" ++
+    "  while (first < len(s)) and not is_upper(s[first])\n" ++
+    "    invariant (0 <= first) and (first <= len(s))\n" ++
+    "    invariant forall j in 0..first: not is_upper(s[j])\n" ++
+    "    decreases len(s) - first\n" ++
+    "  do\n" ++
+    "    set first = first + 1\n" ++
+    "  end while\n" ++
+    "  if first == len(s) then\n" ++
+    "    return s\n" ++
+    "  end if\n" ++
+    "  var out = slice(of: s, from: 0, to: first)\n" ++
+    "  for i in first..len(s)\n" ++
     "    invariant len(out) == i\n" ++
-    "    invariant forall j in 0..i: not ((out[j] >= 'A') and (out[j] <= 'Z'))\n" ++
+    "    invariant forall j in 0..i: not is_upper(out[j])\n" ++
     "  do\n" ++
     "    let c = s[i]\n" ++
-    "    if (c >= 'A') and (c <= 'Z') then\n" ++
+    "    if is_upper(c) then\n" ++
     "      set out = out ++ char(c + 32)\n" ++
     "    else\n" ++
     "      set out = out ++ char(c)\n" ++
@@ -312,17 +334,29 @@ fn std_text() -> String do
     "  return out\n" ++
     "end fn to_lower\n" ++
     "\n" ++
+    "// A text with no small letter in it is returned as it is, without a copy.\n" ++
     "fn to_upper(s: String) -> String\n" ++
     "  ensures len(result) == len(s)\n" ++
     "  ensures forall i in 0..len(s): not ((result[i] >= 'a') and (result[i] <= 'z'))\n" ++
     "do\n" ++
-    "  var out = \"\"\n" ++
-    "  for i in 0..len(s)\n" ++
+    "  var first = 0\n" ++
+    "  while (first < len(s)) and not is_lower(s[first])\n" ++
+    "    invariant (0 <= first) and (first <= len(s))\n" ++
+    "    invariant forall j in 0..first: not is_lower(s[j])\n" ++
+    "    decreases len(s) - first\n" ++
+    "  do\n" ++
+    "    set first = first + 1\n" ++
+    "  end while\n" ++
+    "  if first == len(s) then\n" ++
+    "    return s\n" ++
+    "  end if\n" ++
+    "  var out = slice(of: s, from: 0, to: first)\n" ++
+    "  for i in first..len(s)\n" ++
     "    invariant len(out) == i\n" ++
-    "    invariant forall j in 0..i: not ((out[j] >= 'a') and (out[j] <= 'z'))\n" ++
+    "    invariant forall j in 0..i: not is_lower(out[j])\n" ++
     "  do\n" ++
     "    let c = s[i]\n" ++
-    "    if (c >= 'a') and (c <= 'z') then\n" ++
+    "    if is_lower(c) then\n" ++
     "      set out = out ++ char(c - 32)\n" ++
     "    else\n" ++
     "      set out = out ++ char(c)\n" ++

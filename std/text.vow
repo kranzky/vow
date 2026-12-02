@@ -51,7 +51,9 @@ do
     invariant forall j in from..i: not starts_at(s: s, at: j, p: p)
     decreases len(s) - i
   do
-    if starts_at(s: s, at: i, p: p) then
+    // The first byte is compared here, so that the positions that cannot match, which
+    // are most of them, cost one comparison each.
+    if (len(p) == 0) or ((s[i] == p[0]) and starts_at(s: s, at: i, p: p)) then
       return i
     end if
     set i = i + 1
@@ -290,17 +292,37 @@ do
   return out ++ slice(of: s, from: i, to: len(s))
 end fn replace
 
+fn is_upper(c: Int) -> Bool do
+  return (c >= 'A') and (c <= 'Z')
+end fn is_upper
+
+fn is_lower(c: Int) -> Bool do
+  return (c >= 'a') and (c <= 'z')
+end fn is_lower
+
+// A text with no capital letter in it is returned as it is, without a copy.
 fn to_lower(s: String) -> String
   ensures len(result) == len(s)
   ensures forall i in 0..len(s): not ((result[i] >= 'A') and (result[i] <= 'Z'))
 do
-  var out = ""
-  for i in 0..len(s)
+  var first = 0
+  while (first < len(s)) and not is_upper(s[first])
+    invariant (0 <= first) and (first <= len(s))
+    invariant forall j in 0..first: not is_upper(s[j])
+    decreases len(s) - first
+  do
+    set first = first + 1
+  end while
+  if first == len(s) then
+    return s
+  end if
+  var out = slice(of: s, from: 0, to: first)
+  for i in first..len(s)
     invariant len(out) == i
-    invariant forall j in 0..i: not ((out[j] >= 'A') and (out[j] <= 'Z'))
+    invariant forall j in 0..i: not is_upper(out[j])
   do
     let c = s[i]
-    if (c >= 'A') and (c <= 'Z') then
+    if is_upper(c) then
       set out = out ++ char(c + 32)
     else
       set out = out ++ char(c)
@@ -309,17 +331,29 @@ do
   return out
 end fn to_lower
 
+// A text with no small letter in it is returned as it is, without a copy.
 fn to_upper(s: String) -> String
   ensures len(result) == len(s)
   ensures forall i in 0..len(s): not ((result[i] >= 'a') and (result[i] <= 'z'))
 do
-  var out = ""
-  for i in 0..len(s)
+  var first = 0
+  while (first < len(s)) and not is_lower(s[first])
+    invariant (0 <= first) and (first <= len(s))
+    invariant forall j in 0..first: not is_lower(s[j])
+    decreases len(s) - first
+  do
+    set first = first + 1
+  end while
+  if first == len(s) then
+    return s
+  end if
+  var out = slice(of: s, from: 0, to: first)
+  for i in first..len(s)
     invariant len(out) == i
-    invariant forall j in 0..i: not ((out[j] >= 'a') and (out[j] <= 'z'))
+    invariant forall j in 0..i: not is_lower(out[j])
   do
     let c = s[i]
-    if (c >= 'a') and (c <= 'z') then
+    if is_lower(c) then
       set out = out ++ char(c - 32)
     else
       set out = out ++ char(c)

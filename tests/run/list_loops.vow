@@ -1,0 +1,186 @@
+// language: 0.9
+// Lists in loops. A loop that only reads a list's elements, or changes them with
+// `set xs = set_at(list: xs, ...)`, reaches the elements directly: whether the list
+// may be changed where it is, is asked once, before the loop. Nothing a program can
+// see depends on that: a list that another variable shares is copied at the first
+// change, as ever. (The expected output is that of a build without the verifier,
+// which is compiled the plain way.)
+
+fn show(xs: List<Int>) -> String do
+  var parts: List<String> = []
+  for x in xs do
+    set parts = push(list: parts, item: int_to_str(x))
+  end for
+  return "[" ++ join(parts: parts, sep: " ") ++ "]"
+end fn show
+
+// Shared when the loop begins: the other variable keeps what it had.
+fn shared_before() -> String do
+  var xs = [1, 2, 3, 4]
+  let kept = xs
+  for i in 0..len(xs) invariant len(xs) == 4 do
+    set xs = set_at(list: xs, at: i, value: xs[i] * 10)
+  end for
+  return show(kept) ++ show(xs)
+end fn shared_before
+
+// Two variables on one list, both changed in one loop.
+fn two_names() -> String do
+  var a = [1, 2, 3]
+  var b = a
+  for i in 0..3 invariant (len(a) == 3) and (len(b) == 3) do
+    set a = set_at(list: a, at: i, value: a[i] + 100)
+    set b = set_at(list: b, at: i, value: b[i] + 200)
+  end for
+  return show(a) ++ show(b)
+end fn two_names
+
+// The beginning of a list shares its buffer.
+fn shared_buffer() -> String do
+  var xs = [5, 6, 7, 8]
+  let head = slice(of: xs, from: 0, to: 3)
+  for i in 0..len(xs) invariant len(xs) == 4 do
+    set xs = set_at(list: xs, at: i, value: 0 - xs[i])
+  end for
+  return show(head) ++ show(xs)
+end fn shared_buffer
+
+// A loop over the list it changes goes over the list as it was.
+fn over_itself() -> String do
+  var xs = [1, 2, 3]
+  var seen: List<Int> = []
+  for x in xs invariant len(xs) == 3 do
+    set seen = push(list: seen, item: x)
+    set xs = set_at(list: xs, at: 0, value: xs[0] + x)
+    set xs = set_at(list: xs, at: 2, value: 99)
+  end for
+  return show(seen) ++ show(xs)
+end fn over_itself
+
+// Changed through an inout parameter, in nested loops, by a caller who shares it.
+fn bump(xs: inout List<Int>, by: Int) ensures len(xs) == len(old(xs)) do
+  let n = len(xs)
+  for round in 0..2 invariant len(xs) == n do
+    for i in 0..n invariant len(xs) == n do
+      set xs = set_at(list: xs, at: i, value: xs[i] + by)
+    end for
+  end for
+end fn bump
+
+fn through_inout() -> String do
+  var xs = [1, 2, 3]
+  let before = xs
+  bump(xs: inout xs, by: 5)
+  let middle = xs
+  bump(xs: inout xs, by: 1)
+  return show(before) ++ show(middle) ++ show(xs)
+end fn through_inout
+
+// A list made inside a loop and filled by a loop inside that.
+fn rows() -> String do
+  var out = ""
+  var last: List<Int> = []
+  for r in 0..3 do
+    var row = [0, 0, 0]
+    for c in 0..3 invariant len(row) == 3 do
+      set row = set_at(list: row, at: c, value: (r * 3) + c)
+    end for
+    set out = out ++ show(row)
+    set last = row
+  end for
+  return out ++ show(last)
+end fn rows
+
+// Uses that keep a loop on the plain path: the list is named by itself.
+fn named(xs: List<Int>) -> Int do
+  return len(xs)
+end fn named
+
+fn plain_path() -> String do
+  var xs = [1, 2, 3]
+  var copies: List<List<Int>> = []
+  var total = 0
+  for i in 0..3 invariant len(xs) == 3 do
+    set copies = push(list: copies, item: xs)
+    set xs = set_at(list: xs, at: i, value: xs[i] * 2)
+    set total = total + named(xs)
+  end for
+  var out = show(xs) ++ int_to_str(total)
+  for c in copies do
+    set out = out ++ show(c)
+  end for
+  return out
+end fn plain_path
+
+// A list that grows in the loop, read in the same loop.
+fn grows() -> String do
+  var xs = [1]
+  for i in 0..5 invariant len(xs) == (i + 1) do
+    set xs = push(list: xs, item: xs[i] * 2)
+  end for
+  return show(xs)
+end fn grows
+
+// A while loop whose condition reads the list, a break and an early return.
+fn first_zero(xs: List<Int>) -> Int do
+  var ys = xs
+  var i = 0
+  while (i < len(ys)) and (ys[i] != 0) invariant i >= 0 decreases len(ys) - i do
+    set ys = set_at(list: ys, at: i, value: 0)
+    if i == 2 then
+      break
+    end if
+    set i = i + 1
+  end while
+  for k in 0..len(ys) do
+    if ys[k] != 0 then
+      return (k * 100) + len(xs)
+    end if
+  end for
+  return -1
+end fn first_zero
+
+// Floats and Bools, and a list of strings read while another list is changed.
+fn mixed() -> String do
+  var fs = [1.5, 2.5, 3.5]
+  var bs = [true, false, true]
+  let names = ["a", "b", "c"]
+  var marks = [0, 0, 0]
+  var out = ""
+  for i in 0..3 invariant (len(fs) == 3) and (len(bs) == 3) and (len(marks) == 3) do
+    set fs = set_at(list: fs, at: i, value: fs[i] * 2.0)
+    set bs = set_at(list: bs, at: i, value: not bs[i])
+    set marks = set_at(list: marks, at: 2 - i, value: i)
+    if bs[i] then
+      set out = out ++ names[i] ++ float_to_str(fs[i])
+    end if
+  end for
+  return out ++ show(marks)
+end fn mixed
+
+// The sieve: one list, read and written in nested loops.
+fn primes_below(n: Int where it >= 2) -> List<Int> do
+  var composite: List<Bool> = []
+  for i in 0..n invariant len(composite) == i do
+    set composite = push(list: composite, item: false)
+  end for
+  var out: List<Int> = []
+  for p in 2..n invariant len(composite) == n do
+    if not composite[p] then
+      set out = push(list: out, item: p)
+      var m = p * p
+      while m < n invariant (m >= 0) and (len(composite) == n) decreases n - m do
+        set composite = set_at(list: composite, at: m, value: true)
+        set m = m + p
+      end while
+    end if
+  end for
+  return out
+end fn primes_below
+
+fn main() uses console do
+  print(shared_before() ++ " " ++ two_names() ++ " " ++ shared_buffer() ++ "\n")
+  print(over_itself() ++ " " ++ through_inout() ++ "\n")
+  print(rows() ++ " " ++ plain_path() ++ " " ++ grows() ++ "\n")
+  print(int_to_str(first_zero([4, 5, 6, 7, 0, 8])) ++ " " ++ int_to_str(first_zero([0])) ++ " " ++ mixed() ++ " " ++ show(primes_below(50)) ++ "\n")
+end fn main

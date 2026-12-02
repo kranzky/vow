@@ -90,6 +90,11 @@ struct Gen
   // Whether every proof obligation was discharged (an extern function then leaves
   // its preconditions to its callers' proofs).
   verified: Bool,
+  // The list variables whose elements the loops being generated reach through a C
+  // pointer of their own (p_<name>), and those of them that the loop also changes
+  // with set_at, whose flag w_<name> says the list may be changed in place (loop_lists).
+  fast: List<String>,
+  fast_w: List<String>,
 end struct Gen
 
 fn c_string(s: String) -> String do
@@ -143,7 +148,7 @@ fn generate(items: List<Item>, info: Info, files: List<String>, verified: Bool, 
     owned_vars: [], scope_marks: [], loop_marks: [], temps: [], temp_marks: [], move_id: -1,
     moved: false, inout_vars: [], steal_ids: [], eqs: [], src: no_pos(), mapped_file: -1, mapped_next: -1, lines: lines,
     contracts: contracts, fname: "", it_c: "", result_c: "", olds: {}, spec_binds: {}, exact: false,
-    exact_pos: no_pos(), exact_what: "", var_preds: {}, loop_invs: [], loop_dec: [], loop_m: [], dec_c: [], dec_lazy: [], ranks: [], wide: [], verified: verified)
+    exact_pos: no_pos(), exact_what: "", var_preds: {}, loop_invs: [], loop_dec: [], loop_m: [], dec_c: [], dec_lazy: [], ranks: [], wide: [], verified: verified, fast: [], fast_w: [])
   // Generic functions are compiled through their instances.
   var fns: List<FnDecl> = []
   for item in items do
@@ -606,10 +611,45 @@ end fn cat_parts
 // l ++ r on strings. The whole chain is joined at once, so no string is built for a
 // part of it, and the first string is consumed: one that nothing else refers to (the
 // variable in `set s = s ++ x`, or a value just computed) is extended where it is.
+// The argument of e when e is the call char(x), which makes a string of one byte.
+fn char_arg(g: Gen, e: Expr) -> Option<Expr> do
+  match e.kind
+  case Call(callee: c, args: args) then
+    match call_info(info: g.info, e: e)
+    case Some(value: ci) then
+      if (ci.kind == "builtin") and (ci.name == "char") and (len(args) == 1) then
+        return Option.Some(value: args[0].value)
+      end if
+    case None then
+    end match
+  else
+  end match
+  return Option.None
+end fn char_arg
+
 fn gen_str_cat(g: inout Gen, l: Expr, r: Expr) -> Val do
   var parts: List<Expr> = []
   cat_parts(g: g, e: l, out: inout parts)
   cat_parts(g: g, e: r, out: inout parts)
+  // s ++ char(c): the byte is stored at the end of s, and no string is made of it.
+  if len(parts) == 2 then
+    match char_arg(g: g, e: parts[1])
+    case Some(value: code) then
+      var first_lit = false
+      match parts[0].kind
+      case StrLit(value: sv) then
+        set first_lit = true
+      else
+      end match
+      if not first_lit then
+        let a = gen_expr(g: inout g, e: parts[0])
+        let cv = gen_expr(g: inout g, e: code)
+        let taken = take(g: inout g, v: a, heap: true)
+        return owned_tmp(g: inout g, rhs: "vstr_push_byte(" ++ taken ++ ", " ++ cv.c ++ ")", heap: true)
+      end if
+    case None then
+    end match
+  end if
   // Literals next to each other are joined here, into literals of at most 16,000
   // bytes (C compilers need not accept longer ones): a text written as a literal for
   // each line costs nothing to put together when the program runs.
@@ -1214,7 +1254,470 @@ fn loop_mark(g: Gen) -> Int do
   return 0
 end fn loop_mark
 
+// ---- lists in loops ----
+//
+// xs[i] loads the list's buffer and then the element, and set_at first asks whether
+// the list and its buffer are unshared. In a loop both questions have the same answer
+// every time, if the loop does nothing to the variable but read its elements and its
+// length and assign it with `set xs = set_at(list: xs, ...)`: no other reference to
+// the list can be made without naming xs. So for such a variable the buffer's address
+// and the answer are found once, before the loop, and kept in C variables; an element
+// is then one load or one store. (Should the list be shared when the loop begins, the
+// first set_at copies it, as it always did, and what was found is found again.)
+//
+// A variable the loop does not change at all keeps its buffer's address too. Only
+// verified programs without runtime contract checks are compiled this way, and for
+// set_at only lists of Int, Float or Bool, whose elements need no release.
+
+// The index and the value of `set_at(list: name, at: i, value: v)`, if value is that.
+struct SetAt
+  found: Bool,
+  at: Expr,
+  value: Expr,
+  // Whether `at:` is written before `value:` (they are evaluated as written).
+  at_first: Bool,
+end struct SetAt
+
+fn set_at_of(g: Gen, value: Expr, name: String) -> SetAt do
+  let none = SetAt(found: false, at: value, value: value, at_first: true)
+  match value.kind
+  case Call(callee: c, args: args) then
+    var is_set_at = false
+    match call_info(info: g.info, e: value)
+    case Some(value: ci) then
+      set is_set_at = (ci.kind == "builtin") and (ci.name == "set_at")
+    case None then
+    end match
+    if (not is_set_at) or (len(args) != 3) then
+      return none
+    end if
+    var out = none
+    var has_list = false
+    var has_at = false
+    var has_value = false
+    for a in args do
+      if a.name == "list" then
+        match a.value.kind
+        case Var(name: n) then
+          set has_list = n == name
+        else
+        end match
+      elif a.name == "at" then
+        set out = out with (at: a.value, at_first: not has_value)
+        set has_at = true
+      elif a.name == "value" then
+        set out = out with (value: a.value)
+        set has_value = true
+      end if
+    end for
+    return out with (found: has_list and has_at and has_value)
+  else
+    return none
+  end match
+end fn set_at_of
+
+// Whether e is len(name).
+fn is_len_of(g: Gen, e: Expr, name: String) -> Bool do
+  match e.kind
+  case Call(callee: c, args: args) then
+    if len(args) != 1 then
+      return false
+    end if
+    match call_info(info: g.info, e: e)
+    case Some(value: ci) then
+      if (ci.kind != "builtin") or (ci.name != "len") then
+        return false
+      end if
+    case None then
+      return false
+    end match
+    match args[0].value.kind
+    case Var(name: n) then
+      return n == name
+    else
+      return false
+    end match
+  else
+    return false
+  end match
+end fn is_len_of
+
+// Sets bad if e names the variable other than as name[i] or len(name).
+fn fast_expr(g: Gen, e: Expr, name: String, bad: inout Bool) do
+  if bad or is_len_of(g: g, e: e, name: name) then
+    return
+  end if
+  match e.kind
+  case Var(name: n) then
+    if n == name then
+      set bad = true
+    end if
+  case Index(obj: o, idx: i) then
+    var direct = false
+    match o.kind
+    case Var(name: n) then
+      set direct = n == name
+    else
+    end match
+    if not direct then
+      fast_expr(g: g, e: o, name: name, bad: inout bad)
+    end if
+    fast_expr(g: g, e: i, name: name, bad: inout bad)
+  case Call(callee: c, args: args) then
+    for a in args do
+      fast_expr(g: g, e: a.value, name: name, bad: inout bad)
+    end for
+  case With(obj: o, args: args) then
+    fast_expr(g: g, e: o, name: name, bad: inout bad)
+    for a in args do
+      fast_expr(g: g, e: a.value, name: name, bad: inout bad)
+    end for
+  case ListLit(items: items) then
+    for x in items do
+      fast_expr(g: g, e: x, name: name, bad: inout bad)
+    end for
+  case Field(obj: o, name: f) then
+    fast_expr(g: g, e: o, name: name, bad: inout bad)
+  case Unary(op: op, x: x) then
+    fast_expr(g: g, e: x, name: name, bad: inout bad)
+  case Binary(op: op, l: l, r: r) then
+    fast_expr(g: g, e: l, name: name, bad: inout bad)
+    fast_expr(g: g, e: r, name: name, bad: inout bad)
+  case Quant(q: q, name: n, lo: lo, hi: hi, body: b) then
+    fast_expr(g: g, e: lo, name: name, bad: inout bad)
+    fast_expr(g: g, e: hi, name: name, bad: inout bad)
+    fast_expr(g: g, e: b, name: name, bad: inout bad)
+  else
+  end match
+end fn fast_expr
+
+// The same for statements, where `set name = set_at(list: name, ...)` is allowed too.
+// A declaration of the name means the variable belongs to the loop's body.
+fn fast_block(g: Gen, stmts: List<Stmt>, name: String, bad: inout Bool) do
+  for s in stmts do
+    if bad then
+      return
+    end if
+    match s.kind
+    case Let(name: n, ty: ty, value: v, mutable: m) then
+      if n == name then
+        set bad = true
+      end if
+      fast_expr(g: g, e: v, name: name, bad: inout bad)
+    case Set(name: n, value: v) then
+      if n == name then
+        let sa = set_at_of(g: g, value: v, name: name)
+        if sa.found then
+          fast_expr(g: g, e: sa.at, name: name, bad: inout bad)
+          fast_expr(g: g, e: sa.value, name: name, bad: inout bad)
+        else
+          set bad = true
+        end if
+      else
+        fast_expr(g: g, e: v, name: name, bad: inout bad)
+      end if
+    case Return(value: v) then
+      match v
+      case Some(value: x) then
+        fast_expr(g: g, e: x, name: name, bad: inout bad)
+      case None then
+      end match
+    case If(arms: arms, els: els) then
+      for a in arms do
+        fast_expr(g: g, e: a.cond, name: name, bad: inout bad)
+        fast_block(g: g, stmts: a.body, name: name, bad: inout bad)
+      end for
+      match els
+      case Some(value: b) then
+        fast_block(g: g, stmts: b, name: name, bad: inout bad)
+      case None then
+      end match
+    case While(cond: c, invs: invs, dec: d, body: b) then
+      fast_expr(g: g, e: c, name: name, bad: inout bad)
+      fast_block(g: g, stmts: b, name: name, bad: inout bad)
+    case ForRange(name: n, lo: lo, hi: hi, invs: invs, body: b) then
+      if n == name then
+        set bad = true
+      end if
+      fast_expr(g: g, e: lo, name: name, bad: inout bad)
+      fast_expr(g: g, e: hi, name: name, bad: inout bad)
+      fast_block(g: g, stmts: b, name: name, bad: inout bad)
+    case ForEach(name: n, list: l, invs: invs, body: b) then
+      if n == name then
+        set bad = true
+      end if
+      fast_expr(g: g, e: l, name: name, bad: inout bad)
+      fast_block(g: g, stmts: b, name: name, bad: inout bad)
+    case Match(scrut: sc, cases: cases, els: els) then
+      fast_expr(g: g, e: sc, name: name, bad: inout bad)
+      for c in cases do
+        fast_block(g: g, stmts: c.body, name: name, bad: inout bad)
+      end for
+      match els
+      case Some(value: b) then
+        fast_block(g: g, stmts: b, name: name, bad: inout bad)
+      case None then
+      end match
+    case Assert(e: e) then
+      fast_expr(g: g, e: e, name: name, bad: inout bad)
+    case Check(e: e) then
+      fast_expr(g: g, e: e, name: name, bad: inout bad)
+    case ExprStmt(e: e) then
+      fast_expr(g: g, e: e, name: name, bad: inout bad)
+    else
+    end match
+  end for
+end fn fast_block
+
+// The list variables a block indexes (reads: name[i]) and those it assigns with
+// set_at (writes), with the type of each.
+fn indexed_expr(g: Gen, e: Expr, reads: inout List<String>, types: inout Map<String, Ty>) do
+  match e.kind
+  case Index(obj: o, idx: i) then
+    match o.kind
+    case Var(name: n) then
+      match type_of(info: g.info, e: o)
+      case TList(elem: t) then
+        if not contains_str(xs: reads, x: n) then
+          set reads = push(list: reads, item: n)
+          set types = insert(map: types, key: n, value: t)
+        end if
+      else
+      end match
+    else
+      indexed_expr(g: g, e: o, reads: inout reads, types: inout types)
+    end match
+    indexed_expr(g: g, e: i, reads: inout reads, types: inout types)
+  case Call(callee: c, args: args) then
+    for a in args do
+      indexed_expr(g: g, e: a.value, reads: inout reads, types: inout types)
+    end for
+  case With(obj: o, args: args) then
+    indexed_expr(g: g, e: o, reads: inout reads, types: inout types)
+    for a in args do
+      indexed_expr(g: g, e: a.value, reads: inout reads, types: inout types)
+    end for
+  case ListLit(items: items) then
+    for x in items do
+      indexed_expr(g: g, e: x, reads: inout reads, types: inout types)
+    end for
+  case Field(obj: o, name: f) then
+    indexed_expr(g: g, e: o, reads: inout reads, types: inout types)
+  case Unary(op: op, x: x) then
+    indexed_expr(g: g, e: x, reads: inout reads, types: inout types)
+  case Binary(op: op, l: l, r: r) then
+    indexed_expr(g: g, e: l, reads: inout reads, types: inout types)
+    indexed_expr(g: g, e: r, reads: inout reads, types: inout types)
+  case Quant(q: q, name: n, lo: lo, hi: hi, body: b) then
+    indexed_expr(g: g, e: lo, reads: inout reads, types: inout types)
+    indexed_expr(g: g, e: hi, reads: inout reads, types: inout types)
+    indexed_expr(g: g, e: b, reads: inout reads, types: inout types)
+  else
+  end match
+end fn indexed_expr
+
+fn indexed_block(g: Gen, stmts: List<Stmt>, reads: inout List<String>, writes: inout List<String>, types: inout Map<String, Ty>) do
+  for s in stmts do
+    match s.kind
+    case Let(name: n, ty: ty, value: v, mutable: m) then
+      indexed_expr(g: g, e: v, reads: inout reads, types: inout types)
+    case Set(name: n, value: v) then
+      indexed_expr(g: g, e: v, reads: inout reads, types: inout types)
+      if set_at_of(g: g, value: v, name: n).found and not contains_str(xs: writes, x: n) then
+        match type_of(info: g.info, e: v)
+        case TList(elem: t) then
+          set writes = push(list: writes, item: n)
+          set types = insert(map: types, key: n, value: t)
+        else
+        end match
+      end if
+    case Return(value: v) then
+      match v
+      case Some(value: x) then
+        indexed_expr(g: g, e: x, reads: inout reads, types: inout types)
+      case None then
+      end match
+    case If(arms: arms, els: els) then
+      for a in arms do
+        indexed_expr(g: g, e: a.cond, reads: inout reads, types: inout types)
+        indexed_block(g: g, stmts: a.body, reads: inout reads, writes: inout writes, types: inout types)
+      end for
+      match els
+      case Some(value: b) then
+        indexed_block(g: g, stmts: b, reads: inout reads, writes: inout writes, types: inout types)
+      case None then
+      end match
+    case While(cond: c, invs: invs, dec: d, body: b) then
+      indexed_expr(g: g, e: c, reads: inout reads, types: inout types)
+      indexed_block(g: g, stmts: b, reads: inout reads, writes: inout writes, types: inout types)
+    case ForRange(name: n, lo: lo, hi: hi, invs: invs, body: b) then
+      indexed_expr(g: g, e: lo, reads: inout reads, types: inout types)
+      indexed_expr(g: g, e: hi, reads: inout reads, types: inout types)
+      indexed_block(g: g, stmts: b, reads: inout reads, writes: inout writes, types: inout types)
+    case ForEach(name: n, list: l, invs: invs, body: b) then
+      indexed_expr(g: g, e: l, reads: inout reads, types: inout types)
+      indexed_block(g: g, stmts: b, reads: inout reads, writes: inout writes, types: inout types)
+    case Match(scrut: sc, cases: cases, els: els) then
+      indexed_expr(g: g, e: sc, reads: inout reads, types: inout types)
+      for c in cases do
+        indexed_block(g: g, stmts: c.body, reads: inout reads, writes: inout writes, types: inout types)
+      end for
+      match els
+      case Some(value: b) then
+        indexed_block(g: g, stmts: b, reads: inout reads, writes: inout writes, types: inout types)
+      case None then
+      end match
+    case Check(e: e) then
+      indexed_expr(g: g, e: e, reads: inout reads, types: inout types)
+    case ExprStmt(e: e) then
+      indexed_expr(g: g, e: e, reads: inout reads, types: inout types)
+    else
+    end match
+  end for
+end fn indexed_block
+
+// The names a block declares: variables, loop variables and pattern binders.
+fn declared_in(stmts: List<Stmt>, out: inout List<String>) do
+  for s in stmts do
+    match s.kind
+    case Let(name: n, ty: ty, value: v, mutable: m) then
+      set out = push(list: out, item: n)
+    case If(arms: arms, els: els) then
+      for a in arms do
+        declared_in(stmts: a.body, out: inout out)
+      end for
+      match els
+      case Some(value: b) then
+        declared_in(stmts: b, out: inout out)
+      case None then
+      end match
+    case While(cond: c, invs: invs, dec: d, body: b) then
+      declared_in(stmts: b, out: inout out)
+    case ForRange(name: n, lo: lo, hi: hi, invs: invs, body: b) then
+      set out = push(list: out, item: n)
+      declared_in(stmts: b, out: inout out)
+    case ForEach(name: n, list: l, invs: invs, body: b) then
+      set out = push(list: out, item: n)
+      declared_in(stmts: b, out: inout out)
+    case Match(scrut: sc, cases: cases, els: els) then
+      for c in cases do
+        match c.pat
+        case PVariant(name: vn, binds: binds) then
+          for bd in binds do
+            set out = push(list: out, item: bd.binder)
+          end for
+        else
+        end match
+        declared_in(stmts: c.body, out: inout out)
+      end for
+      match els
+      case Some(value: b) then
+        declared_in(stmts: b, out: inout out)
+      case None then
+      end match
+    else
+    end match
+  end for
+end fn declared_in
+
+// What a loop statement can reach through pointers of its own (see above): the
+// variables it only reads, and those it also writes with set_at.
+struct LoopLists
+  reads: List<String>,
+  writes: List<String>,
+end struct LoopLists
+
+fn loop_lists(g: Gen, s: Stmt) -> LoopLists do
+  let none = LoopLists(reads: [], writes: [])
+  if (not g.verified) or g.contracts then
+    return none
+  end if
+  var heads: List<Expr> = []
+  var body: List<Stmt> = []
+  var own: List<String> = []
+  match s.kind
+  case While(cond: c, invs: invs, dec: d, body: b) then
+    set heads = [c]
+    set body = b
+  case ForRange(name: n, lo: lo, hi: hi, invs: invs, body: b) then
+    set heads = [lo, hi]
+    set body = b
+    set own = [n]
+  case ForEach(name: n, list: l, invs: invs, body: b) then
+    set heads = [l]
+    set body = b
+    set own = [n]
+  else
+    return none
+  end match
+  var reads: List<String> = []
+  var writes: List<String> = []
+  var types: Map<String, Ty> = {}
+  for h in heads do
+    indexed_expr(g: g, e: h, reads: inout reads, types: inout types)
+  end for
+  indexed_block(g: g, stmts: body, reads: inout reads, writes: inout writes, types: inout types)
+  if (len(reads) == 0) and (len(writes) == 0) then
+    return none
+  end if
+  var changed: List<String> = []
+  for h in heads do
+    inout_in_expr(e: h, out: inout changed)
+  end for
+  changed_in(stmts: body, out: inout changed)
+  declared_in(stmts: body, out: inout own)
+  var out = none
+  for n in writes do
+    if contains_str(xs: g.fast, x: n) or contains_str(xs: own, x: n) then
+      continue
+    end if
+    if is_heap(value_or(opt: lookup(map: types, key: n), default: Ty.TUnknown)) then
+      continue
+    end if
+    var bad = false
+    for h in heads do
+      fast_expr(g: g, e: h, name: n, bad: inout bad)
+    end for
+    fast_block(g: g, stmts: body, name: n, bad: inout bad)
+    if not bad then
+      set out = out with (writes: push(list: out.writes, item: n))
+    end if
+  end for
+  for n in reads do
+    // Not changed in the loop at all: the list it names is the same throughout.
+    if contains_str(xs: g.fast, x: n) or contains_str(xs: own, x: n) or contains_str(xs: changed, x: n) then
+      continue
+    end if
+    set out = out with (reads: push(list: out.reads, item: n))
+  end for
+  return out
+end fn loop_lists
+
 fn gen_stmt(g: inout Gen, s: Stmt) do
+  let ll = loop_lists(g: g, s: s)
+  if (len(ll.reads) + len(ll.writes)) == 0 then
+    gen_plain_stmt(g: inout g, s: s)
+    return
+  end if
+  set g = g with (src: s.pos)
+  line(g: inout g, s: "{")
+  indent(inout g)
+  for n in ll.reads ++ ll.writes do
+    line(g: inout g, s: "V *p_" ++ n ++ " = vlist_items(" ++ cvar(g: g, n: n) ++ ");")
+  end for
+  for n in ll.writes do
+    line(g: inout g, s: "int w_" ++ n ++ " = vlist_owned(" ++ cvar(g: g, n: n) ++ ");")
+  end for
+  let fast = g.fast
+  let fast_w = g.fast_w
+  set g = g with (fast: (fast ++ ll.reads) ++ ll.writes, fast_w: fast_w ++ ll.writes)
+  gen_plain_stmt(g: inout g, s: s)
+  set g = g with (fast: fast, fast_w: fast_w)
+  dedent(inout g)
+  line(g: inout g, s: "}")
+end fn gen_stmt
+
+fn gen_plain_stmt(g: inout Gen, s: Stmt) do
   set g = g with (src: s.pos)
   match s.kind
   case Let(name: name, ty: ty, value: value, mutable: m) then
@@ -1244,6 +1747,29 @@ fn gen_stmt(g: inout Gen, s: Stmt) do
     gen_inout_checks(g: inout g, e: value)
   case Set(name: name, value: value) then
     let lv = cvar(g: g, n: name)
+    if contains_str(xs: g.fast_w, x: name) then
+      // `set xs = set_at(list: xs, at: i, value: v)` in a loop that found out before
+      // it began whether xs may be changed in place (loop_lists): then a store.
+      let sa = set_at_of(g: g, value: value, name: name)
+      var iv = plain_val("0")
+      var xv = plain_val("0")
+      if sa.at_first then
+        set iv = gen_top(g: inout g, e: sa.at)
+        set xv = gen_top(g: inout g, e: sa.value)
+      else
+        set xv = gen_top(g: inout g, e: sa.value)
+        set iv = gen_top(g: inout g, e: sa.at)
+      end if
+      line(g: inout g, s: "if (w_" ++ name ++ ") {")
+      line(g: inout g, s: "    p_" ++ name ++ "[VI(" ++ iv.c ++ ")] = " ++ xv.c ++ ";")
+      line(g: inout g, s: "} else {")
+      line(g: inout g, s: "    " ++ lv ++ " = vlist_set_at(" ++ lv ++ ", " ++ iv.c ++ ", " ++ xv.c ++ ");")
+      line(g: inout g, s: "    p_" ++ name ++ " = vlist_items(" ++ lv ++ ");")
+      line(g: inout g, s: "    w_" ++ name ++ " = 1;")
+      line(g: inout g, s: "}")
+      flush(inout g)
+      return
+    end if
     let heap = heap_of(g: g, e: value)
     if heap then
       let mid = move_candidate(g: g, value: value, name: name)
@@ -1429,7 +1955,7 @@ fn gen_stmt(g: inout Gen, s: Stmt) do
     flush(inout g)
     gen_inout_checks(g: inout g, e: e)
   end match
-end fn gen_stmt
+end fn gen_plain_stmt
 
 // ---- runtime contract checks (--check-contracts) ----
 
@@ -2400,6 +2926,15 @@ fn gen_expr(g: inout Gen, e: Expr) -> Val do
   case EmptyMap then
     return plain_val("vmap_empty()")
   case Index(obj: o, idx: i) then
+    match o.kind
+    case Var(name: n) then
+      if contains_str(xs: g.fast, x: n) then
+        // A list whose elements the loop around this reaches directly (loop_lists).
+        let at = gen_expr(g: inout g, e: i)
+        return plain_val(bind(g: inout g, rhs: "p_" ++ n ++ "[VI(" ++ at.c ++ ")]"))
+      end if
+    else
+    end match
     let ov = gen_expr(g: inout g, e: o)
     let iv = gen_expr(g: inout g, e: i)
     match type_of(info: g.info, e: o)

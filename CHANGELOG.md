@@ -27,6 +27,20 @@
     verified Vow.
   - `extern`, `symbol`, `header`, `link` and `source` are not keywords: they remain
     ordinary names everywhere else.
+- Faster programs:
+  - a loop that reads a list's elements, or changes them with `set xs = set_at(list:
+    xs, ...)`, reaches the elements directly: where the buffer is, and whether the list
+    may be changed in place, is found once before the loop and not at every element
+    (n-body: 0.45 s to 0.33 s, where C takes 0.27 s; fannkuch: 0.25 s to 0.19 s). For
+    `set_at` this covers lists of `Int`, `Float` and `Bool`;
+  - `char(c)` gives one shared string for each byte, and `s ++ char(c)` stores the byte
+    at the end of `s`: building a text byte by byte allocates nothing for the bytes;
+  - a slice of a whole string is the string, so `trim` of a text with nothing to trim
+    copies nothing;
+  - `std/text`: `to_lower` and `to_upper` return a text that needs no change as it is,
+    and `find` compares the first byte before anything else.
+
+  A word count over a 12 MB text went from 0.33 s to 0.16 s, which is what Go takes.
 
 ## v0.9.12
 

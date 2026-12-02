@@ -687,6 +687,36 @@ fn runtime_header() -> String do
     "\n" ++
     "static V vstr_append(V a, V b) { return vstr_append_n(a, 1, &b); }\n" ++
     "\n" ++
+    "static V vchar_at(V code, VOW_AT);\n" ++
+    "\n" ++
+    "// a followed by the byte code (`s ++ char(c)`). Consumes a. Where a is unshared and\n" ++
+    "// its block has room, which is the usual case in a loop that builds a text byte by\n" ++
+    "// byte, the byte is stored and nothing else is done.\n" ++
+    "static inline V vstr_push_byte_at(V a, V code, VOW_AT) {\n" ++
+    "    VOW_REQUIRE(VI(code) >= 0 && VI(code) < 256, \"char code out of range\");\n" ++
+    "    VHdr *h = VH(a);\n" ++
+    "    if (h->rc == 1) {\n" ++
+    "        int64_t la = VS(a)->len, room;\n" ++
+    "        if (h->flags & VF_PREFIX) {\n" ++
+    "            room = (int64_t)VOW_PREFIX(h);\n" ++
+    "        } else {\n" ++
+    "            size_t fixed = sizeof(VHdr) + sizeof(VStr) + 1;\n" ++
+    "            room = (int64_t)(vow_round(fixed + (size_t)la) - fixed);\n" ++
+    "        }\n" ++
+    "        if (la < room) {\n" ++
+    "            VS(a)->data[la] = (char)VI(code);\n" ++
+    "            VS(a)->data[la + 1] = 0;\n" ++
+    "            VS(a)->len = la + 1;\n" ++
+    "            h->flags |= VF_GREW;\n" ++
+    "            return a;\n" ++
+    "        }\n" ++
+    "    }\n" ++
+    "    V c = vchar_at(code, vow_f, vow_l);\n" ++
+    "    return vstr_append_n(a, 1, &c);\n" ++
+    "}\n" ++
+    "\n" ++
+    "#define vstr_push_byte(a, code) vstr_push_byte_at((a), (code), __FILE__, __LINE__)\n" ++
+    "\n" ++
     "static inline V vstr_eq(V a, V b) {\n" ++
     "    return (V)(VS(a)->len == VS(b)->len && memcmp(VS(a)->data, VS(b)->data, (size_t)VS(a)->len) == 0);\n" ++
     "}\n" ++
@@ -707,15 +737,25 @@ fn runtime_header() -> String do
     "\n" ++
     "static V vstr_slice_at(V s, V from, V to, VOW_AT) {\n" ++
     "    VOW_REQUIRE(0 <= VI(from) && VI(from) <= VI(to) && VI(to) <= VS(s)->len, \"string slice out of bounds\");\n" ++
+    "    // The whole string is itself: trimming a text with nothing to trim copies nothing.\n" ++
+    "    if (VI(from) == 0 && VI(to) == VS(s)->len) return vdup(s);\n" ++
     "    return vstr_new(VS(s)->data + VI(from), VI(to) - VI(from));\n" ++
     "}\n" ++
     "\n" ++
     "#define vstr_slice(s, from, to) vstr_slice_at((s), (from), (to), __FILE__, __LINE__)\n" ++
     "\n" ++
+    "// A string of one byte: one object for each byte, shared by every use and never freed,\n" ++
+    "// so that building a text byte by byte allocates nothing for the bytes.\n" ++
+    "static V vow_chars[256];\n" ++
+    "\n" ++
     "static V vchar_at(V code, VOW_AT) {\n" ++
     "    VOW_REQUIRE(VI(code) >= 0 && VI(code) < 256, \"char code out of range\");\n" ++
-    "    char c = (char)VI(code);\n" ++
-    "    return vstr_new(&c, 1);\n" ++
+    "    V *slot = &vow_chars[VI(code) & 255];\n" ++
+    "    if (!*slot) {\n" ++
+    "        char c = (char)VI(code);\n" ++
+    "        *slot = vow_immortal(vstr_new(&c, 1));\n" ++
+    "    }\n" ++
+    "    return *slot;\n" ++
     "}\n" ++
     "\n" ++
     "#define vchar(code) vchar_at((code), __FILE__, __LINE__)\n" ++
@@ -760,8 +800,8 @@ fn runtime_header() -> String do
     "        int len = (int)(strchr(buf, 'e') - buf);\n" ++
     "        memcpy(mant, buf, (size_t)len);\n" ++
     "        mant[len] = 0;\n" ++
-    "        snprintf(buf, sizeof buf, \"%se%c%02d\", mant, e < 0 ? '-' : '+', e < 0 ? -e : e);\n" ++
-    "    } else {\n" ++
+    "        snprintf(buf, sizeof buf, \"%se%c%02d\", mant, e < 0 ? '-' : '+', e < 0 ? -e : e);\n") ++
+    ("    } else {\n" ++
     "        int decimals = p - 1 - e;\n" ++
     "        if (decimals < 1) decimals = 1;\n" ++
     "        snprintf(buf, sizeof buf, \"%.*f\", decimals, d);\n" ++
@@ -800,8 +840,8 @@ fn runtime_header() -> String do
     "// An object of more than 63 words: bitmap has one mask for each 64 of them, and\n" ++
     "// outlives the object.\n" ++
     "static V vow_fields_wide(int64_t words, const uint64_t *bitmap) {\n" ++
-    "    size_t n = (size_t)words * sizeof(V);\n") ++
-    ("    V r = vow_obj(VK_FIELDS, VF_PREFIX | VF_WIDE, (uint16_t)words, (uint64_t)(uintptr_t)bitmap, n);\n" ++
+    "    size_t n = (size_t)words * sizeof(V);\n" ++
+    "    V r = vow_obj(VK_FIELDS, VF_PREFIX | VF_WIDE, (uint16_t)words, (uint64_t)(uintptr_t)bitmap, n);\n" ++
     "    memset(VP(r), 0, n);\n" ++
     "    return r;\n" ++
     "}\n" ++
@@ -950,6 +990,19 @@ fn runtime_header() -> String do
     "\n" ++
     "static inline V vlist_len(V l) { return (V)VL(l)->len; }\n" ++
     "\n" ++
+    "// For a loop over a list (see the code generator's loop_lists): where its elements\n" ++
+    "// are, and whether they may be changed where they are, which is so when nothing else\n" ++
+    "// refers to the list or to its buffer.\n" ++
+    "static inline V *vlist_items(V l) {\n" ++
+    "    V b = VL(l)->buf;\n" ++
+    "    return b ? VB(b)->items : NULL;\n" ++
+    "}\n" ++
+    "\n" ++
+    "static inline int vlist_owned(V l) {\n" ++
+    "    V b = VL(l)->buf;\n" ++
+    "    return VH(l)->rc == 1 && b && VH(b)->rc == 1;\n") ++
+    ("}\n" ++
+    "\n" ++
     "// Borrowed.\n" ++
     "static inline V vlist_get_at(V l, V i, VOW_AT) {\n" ++
     "    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"list index out of bounds\");\n" ++
@@ -1000,8 +1053,8 @@ fn runtime_header() -> String do
     "        }\n" ++
     "    }\n" ++
     "    VB(nb)->items[n] = x;\n" ++
-    "    VB(nb)->used = n + 1;\n") ++
-    ("    if (VH(l)->rc == 1) {\n" ++
+    "    VB(nb)->used = n + 1;\n" ++
+    "    if (VH(l)->rc == 1) {\n" ++
     "        vdrop(L->buf);\n" ++
     "        L->buf = nb;\n" ++
     "        L->len = n + 1;\n" ++
@@ -1147,8 +1200,8 @@ fn runtime_header() -> String do
     "    if (flags & VN_STR_KEYS) return vstr_cmp(a, b);\n" ++
     "    return VI(a) < VI(b) ? -1 : (VI(a) > VI(b) ? 1 : 0);\n" ++
     "}\n" ++
-    "\n" ++
-    "// Consumes all four parts.\n" ++
+    "\n") ++
+    ("// Consumes all four parts.\n" ++
     "static V vn_make(V k, V v, V l, V r, int flags) {\n" ++
     "    V n = vow_obj(VK_NODE, (uint8_t)flags, 0, 0, sizeof(VNode));\n" ++
     "    VN(n)->key = k;\n" ++
@@ -1200,8 +1253,8 @@ fn runtime_header() -> String do
     "}\n" ++
     "\n" ++
     "static V vn_rebalance(V n) {\n" ++
-    "    VNode *x = VN(n);\n") ++
-    ("    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\n" ++
+    "    VNode *x = VN(n);\n" ++
+    "    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\n" ++
     "    if (hl > hr + 1) {\n" ++
     "        if (vn_h(VN(x->left)->left) < vn_h(VN(x->left)->right)) x->left = vn_rot_left(vn_unshare(x->left));\n" ++
     "        return vn_rot_right(n);\n" ++
@@ -1347,8 +1400,8 @@ fn runtime_header() -> String do
     "}\n" ++
     "\n" ++
     "// Consumes h, k and v. An unshared table is updated in place; a shared one is copied\n" ++
-    "// first (so value semantics hold).\n" ++
-    "static V vhm_insert(V h, V k, V v, int flags) {\n" ++
+    "// first (so value semantics hold).\n") ++
+    ("static V vhm_insert(V h, V k, V v, int flags) {\n" ++
     "    uint64_t hh = vhm_hash(k, flags);\n" ++
     "    if (!h) {\n" ++
     "        h = vhm_new(8, flags);\n" ++
@@ -1400,8 +1453,8 @@ fn runtime_header() -> String do
     "    if (flags & VN_VAL_HEAP) {\n" ++
     "        vdup(v);\n" ++
     "        vdrop(d);\n" ++
-    "    }\n") ++
-    ("    return v;\n" ++
+    "    }\n" ++
+    "    return v;\n" ++
     "}\n" ++
     "static inline V vhm_len(V h) { return h ? (V)VHM(h)->count : 0; }\n" ++
     "\n" ++
@@ -1547,8 +1600,8 @@ fn runtime_header() -> String do
     "\n" ++
     "static V vwrite_file(V path, V contents) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
-    "    FILE *f = p ? fopen(p, \"wb\") : NULL;\n" ++
-    "    if (!f) return 0;\n" ++
+    "    FILE *f = p ? fopen(p, \"wb\") : NULL;\n") ++
+    ("    if (!f) return 0;\n" ++
     "    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\n" ++
     "    int ok = fclose(f) == 0 && w == (size_t)VS(contents)->len;\n" ++
     "    return (V)ok;\n" ++
@@ -1600,8 +1653,8 @@ fn runtime_header() -> String do
     "        if (strcmp(e->d_name, \".\") == 0 || strcmp(e->d_name, \"..\") == 0) continue;\n" ++
     "        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\n" ++
     "        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\n" ++
-    "    }\n") ++
-    ("    closedir(d);\n" ++
+    "    }\n" ++
+    "    closedir(d);\n" ++
     "    qsort(names, (size_t)n, sizeof(V), vow_name_cmp);\n" ++
     "    V l = vlist_empty(1);\n" ++
     "    for (int64_t i = 0; i < n; i++) l = vlist_push(l, names[i]);\n" ++
@@ -1747,8 +1800,8 @@ fn runtime_header() -> String do
     "    memcpy(&r, vow_random_buf + vow_random_pos, 8);\n" ++
     "    // A number is given out once: it does not stay in memory.\n" ++
     "    memset(vow_random_buf + vow_random_pos, 0, 8);\n" ++
-    "    vow_random_pos += 8;\n" ++
-    "    return r;\n" ++
+    "    vow_random_pos += 8;\n") ++
+    ("    return r;\n" ++
     "}\n" ++
     "\n" ++
     "// random_below(n): each of 0 .. n-1 equally likely.\n" ++
@@ -1800,8 +1853,8 @@ fn runtime_header() -> String do
     "    if (at == vow_sockets_len) {\n" ++
     "        int64_t n = vow_sockets_len ? vow_sockets_len * 2 : 16;\n" ++
     "        vow_sockets = (VowSocket *)vow_xrealloc(vow_sockets, sizeof(VowSocket) * (size_t)n);\n" ++
-    "        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));\n") ++
-    ("        vow_sockets_len = n;\n" ++
+    "        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));\n" ++
+    "        vow_sockets_len = n;\n" ++
     "    }\n" ++
     "    vow_sockets[at].fd = fd;\n" ++
     "    vow_sockets[at].kind = kind;\n" ++
@@ -1947,8 +2000,8 @@ fn runtime_header() -> String do
     "    return (V)vow_fd_ready(k->fd, 0, VI(ms) > 0 ? VI(ms) : 0);\n" ++
     "}\n" ++
     "\n" ++
-    "// tcp_read(conn, max): up to max bytes, waiting until there is one; \"\" when the other\n" ++
-    "// side has closed; None for an error or a closed Conn.\n" ++
+    "// tcp_read(conn, max): up to max bytes, waiting until there is one; \"\" when the other\n") ++
+    ("// side has closed; None for an error or a closed Conn.\n" ++
     "static V vtcp_read_at(V conn, V max, VOW_AT) {\n" ++
     "    VOW_REQUIRE(VI(max) > 0, \"tcp_read max not above zero\");\n" ++
     "    vow_flush_stdout();\n" ++
@@ -2000,8 +2053,8 @@ fn runtime_header() -> String do
     "// ---- extern functions ----\n" ++
     "\n" ++
     "// What a C function returned as text, as a Vow string: a copy, which C may free or\n" ++
-    "// change afterwards. A function declared to return String must return text.\n") ++
-    ("static V vow_from_c_at(const char *text, const char *name, VOW_AT) {\n" ++
+    "// change afterwards. A function declared to return String must return text.\n" ++
+    "static V vow_from_c_at(const char *text, const char *name, VOW_AT) {\n" ++
     "    if (!text) {\n" ++
     "        char msg[256];\n" ++
     "        snprintf(msg, sizeof msg, \"the C function '%s' returned NULL, and its extern function returns a String\", name);\n" ++
@@ -2147,8 +2200,8 @@ fn runtime_header() -> String do
     "            const char *data = VS(input)->data;\n" ++
     "            size_t left = (size_t)VS(input)->len;\n" ++
     "            while (left > 0) {\n" ++
-    "                ssize_t w = write(in_fd, data, left);\n" ++
-    "                if (w < 0 && errno == EINTR) continue;\n" ++
+    "                ssize_t w = write(in_fd, data, left);\n") ++
+    ("                if (w < 0 && errno == EINTR) continue;\n" ++
     "                if (w <= 0) break;\n" ++
     "                data += w;\n" ++
     "                left -= (size_t)w;\n" ++
@@ -2200,8 +2253,8 @@ fn runtime_header() -> String do
     "    }\n" ++
     "    close(pfd[0]);\n" ++
     "    int status = 0;\n" ++
-    "    pid_t done;\n") ++
-    ("    do {\n" ++
+    "    pid_t done;\n" ++
+    "    do {\n" ++
     "        done = waitpid(pid, &status, 0);\n" ++
     "    } while (done < 0 && errno == EINTR);\n" ++
     "    if (done == pid && WIFEXITED(status)) VP(out)[0] = (V)(int64_t)WEXITSTATUS(status);\n" ++

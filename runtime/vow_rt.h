@@ -684,6 +684,36 @@ static V vstr_append_n(V a, int64_t k, const V *parts) {
 
 static V vstr_append(V a, V b) { return vstr_append_n(a, 1, &b); }
 
+static V vchar_at(V code, VOW_AT);
+
+// a followed by the byte code (`s ++ char(c)`). Consumes a. Where a is unshared and
+// its block has room, which is the usual case in a loop that builds a text byte by
+// byte, the byte is stored and nothing else is done.
+static inline V vstr_push_byte_at(V a, V code, VOW_AT) {
+    VOW_REQUIRE(VI(code) >= 0 && VI(code) < 256, "char code out of range");
+    VHdr *h = VH(a);
+    if (h->rc == 1) {
+        int64_t la = VS(a)->len, room;
+        if (h->flags & VF_PREFIX) {
+            room = (int64_t)VOW_PREFIX(h);
+        } else {
+            size_t fixed = sizeof(VHdr) + sizeof(VStr) + 1;
+            room = (int64_t)(vow_round(fixed + (size_t)la) - fixed);
+        }
+        if (la < room) {
+            VS(a)->data[la] = (char)VI(code);
+            VS(a)->data[la + 1] = 0;
+            VS(a)->len = la + 1;
+            h->flags |= VF_GREW;
+            return a;
+        }
+    }
+    V c = vchar_at(code, vow_f, vow_l);
+    return vstr_append_n(a, 1, &c);
+}
+
+#define vstr_push_byte(a, code) vstr_push_byte_at((a), (code), __FILE__, __LINE__)
+
 static inline V vstr_eq(V a, V b) {
     return (V)(VS(a)->len == VS(b)->len && memcmp(VS(a)->data, VS(b)->data, (size_t)VS(a)->len) == 0);
 }
@@ -704,15 +734,25 @@ static inline V vstr_byte_at(V s, V i, VOW_AT) {
 
 static V vstr_slice_at(V s, V from, V to, VOW_AT) {
     VOW_REQUIRE(0 <= VI(from) && VI(from) <= VI(to) && VI(to) <= VS(s)->len, "string slice out of bounds");
+    // The whole string is itself: trimming a text with nothing to trim copies nothing.
+    if (VI(from) == 0 && VI(to) == VS(s)->len) return vdup(s);
     return vstr_new(VS(s)->data + VI(from), VI(to) - VI(from));
 }
 
 #define vstr_slice(s, from, to) vstr_slice_at((s), (from), (to), __FILE__, __LINE__)
 
+// A string of one byte: one object for each byte, shared by every use and never freed,
+// so that building a text byte by byte allocates nothing for the bytes.
+static V vow_chars[256];
+
 static V vchar_at(V code, VOW_AT) {
     VOW_REQUIRE(VI(code) >= 0 && VI(code) < 256, "char code out of range");
-    char c = (char)VI(code);
-    return vstr_new(&c, 1);
+    V *slot = &vow_chars[VI(code) & 255];
+    if (!*slot) {
+        char c = (char)VI(code);
+        *slot = vow_immortal(vstr_new(&c, 1));
+    }
+    return *slot;
 }
 
 #define vchar(code) vchar_at((code), __FILE__, __LINE__)
@@ -946,6 +986,19 @@ static V vlist_make(int64_t len, V buf, int heap) {
 static V vlist_empty(int heap) { return vlist_make(0, 0, heap); }
 
 static inline V vlist_len(V l) { return (V)VL(l)->len; }
+
+// For a loop over a list (see the code generator's loop_lists): where its elements
+// are, and whether they may be changed where they are, which is so when nothing else
+// refers to the list or to its buffer.
+static inline V *vlist_items(V l) {
+    V b = VL(l)->buf;
+    return b ? VB(b)->items : NULL;
+}
+
+static inline int vlist_owned(V l) {
+    V b = VL(l)->buf;
+    return VH(l)->rc == 1 && b && VH(b)->rc == 1;
+}
 
 // Borrowed.
 static inline V vlist_get_at(V l, V i, VOW_AT) {

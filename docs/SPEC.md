@@ -895,6 +895,13 @@ In `set xs = set_at(list: xs, at: i, value: xs[i] with (...))`, where the index 
 same variable or literal both times, the element is moved out of the list, so a struct
 held in a list is updated in place.
 
+A loop that does nothing with a list variable but read its elements and its length,
+and assign it with `set xs = set_at(list: xs, ...)`, finds out once, before it begins,
+where the elements are and whether the list is unshared; inside it, `xs[i]` is one load
+and the `set_at` one store. (For `set_at`, where the elements are `Int`, `Float` or
+`Bool`.) `char(c)` is one shared string for each byte, and `s ++ char(c)` appends the
+byte to `s` in place.
+
 A `match`, or a `for` over a list, holds a reference to its subject while it runs,
 unless the subject is a variable that the function never assigns or passes `inout`
 (or a field of one): that cannot change or be released meanwhile, and is borrowed. A
