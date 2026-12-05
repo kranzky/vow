@@ -1,0 +1,18 @@
+// error: field 'total' must be Int, but this is String
+// language: 0.9
+struct Item
+  name: String,
+  qty: Int where it >= 0,
+end struct Item
+
+struct Shop
+  total: Int,
+  items: List<Item>,
+end struct Shop
+
+fn label(s: inout Shop) do
+  set s.total = "none"
+end fn label
+
+fn main() do
+end fn main

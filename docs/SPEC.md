@@ -422,6 +422,9 @@ let _ = e                  // evaluate and discard
 let x: T = e               // annotated (annotation may be refined)
 var x = e                  // reassignable binding
 set x = e                  // reassign a var
+set x.f = e                // assign a field of it: set x = x with (f: e)
+set x[i] = e               // an element of a list (set_at), or what a map holds at a key (insert)
+set x.items[i].qty = e     // or a place in one of those
 return e                   // or bare `return` in a Unit function
 if c then ... elif c then ... else ... end if
 while c invariant P decreases M do ... end while   // decreases M or M1, M2, ... is optional
@@ -446,6 +449,34 @@ return type is not `Unit` must return on every path. A `while` condition, which 
 evaluated before every iteration, and the body of a `forall` or `exists` may not pass a
 variable inout: call the function in a statement of its own and test its result.
 
+**`set` of a place.** After the variable's name, `set` takes any number of fields
+(`.f`) and indexes (`[i]`): the place they lead to is given the value, and the variable
+is otherwise as it was.
+
+```
+set s.total = s.total + n
+set xs[i] = 0
+set counts[word] = value_or(opt: lookup(map: counts, key: word), default: 0) + 1
+set s.items[i].qty = s.items[i].qty - 1
+set grid[y][x + 1] = v
+```
+
+- It is short for the `with`, `set_at` and `insert` that make the variable's new value:
+  `set s.items[i].qty = e` is `set s = s with (items: set_at(list: s.items, at: i,
+  value: s.items[i] with (qty: e)))`. So what must be proved is what those need: each
+  index in the bounds of its list, and the value fit for the field or element (its
+  type, and its refinement if it has one). A value that shared the variable's old value
+  still has it.
+- The variable is a `var` or an `inout` parameter. A field is of a struct; an index is
+  of a `List`, or the key of a `Map` or `HashMap`. A key is the last step of its place,
+  since what a map holds at a key is not read as a place (the key may be missing):
+  look it up, change it, and assign it back.
+- The indexes are evaluated once each, in the order written, then the value, and then
+  the assignment is made.
+- `set s.f = try e` assigns nothing when `e` fails.
+- The place is updated where it is when nothing else refers to what it is in, however
+  many steps lead to it (see the runtime model).
+
 **`try`** propagates failure. It may only be used in a function that returns a
 `Result` or an `Option`, and only as the whole value of `let`, `var` or `set`, or as a
 call statement. In a function returning `Result<U, E>`, `let x = try e` requires `e`
@@ -462,8 +493,8 @@ shorthand for the `match` it expands to, and the verifier sees that `match`.
 - Calls: `f(a: 1, b: 2)` or `f(x)` for single-parameter functions.
 - Construction: `Point(x: 1, y: 2)`, `Shape.Rect(w: 1, h: 2)`, `Shape.Empty`,
   `Option.Some(value: 3)`, `Option.None`.
-- Field access `p.x`, index `xs[i]` (lists give elements, strings give the byte as `Int`),
-  functional update `p with (x: 3, y: 4)`.
+- Field access `p.x`, index `xs[i]` (lists give elements, strings give the byte as `Int`;
+  a map is read with `lookup`, not indexed), functional update `p with (x: 3, y: 4)`.
 - Unary: `-e`, `not e`.
 - Bounded quantifiers: `forall i in a..b: P` and `exists i in a..b: P` over `a <= i < b`.
   They are proved symbolically in specifications and run as loops at runtime.
@@ -942,6 +973,12 @@ value_or(opt: lookup(map: s.f, key: k), default: 0) + 1)`.
 In `set xs = set_at(list: xs, at: i, value: xs[i] with (...))`, where the index is the
 same variable or literal both times, the element is moved out of the list, so a struct
 held in a list is updated in place.
+
+An assignment to a place, `set s.items[i].qty = e`, takes each part out of the part it
+is in (the list out of `s`, the element out of the list), gives the last its new value
+and puts each back: nothing is copied where nothing is shared, however long the path,
+and where a part is shared, that part alone is copied (not what it holds). The same is
+done for a value written out as nested `with`, `set_at` and `insert` of one place.
 
 A loop that does nothing with a list variable but read its elements and its length,
 and assign it with `set xs = set_at(list: xs, ...)`, finds out once, before it begins,

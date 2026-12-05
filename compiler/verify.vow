@@ -123,6 +123,9 @@ struct Verifier
   // proofs that specifications are well defined. Off only to compare the SMT with the
   // frozen bootstrap verifier (tests/differential.sh).
   hyps: Bool,
+  // While a 'set' statement's value is translated, where its obligations begin in obs
+  // (-1 otherwise): see obligation.
+  set_from: Int,
 end struct Verifier
 
 fn prelude() -> List<String> do
@@ -145,7 +148,7 @@ fn new_verifier(info: Info) -> Verifier do
   let loops: List<LoopCtx> = []
   return Verifier(info: info, n: 0, decls: [], defs: [], qdefs: [], obs: [], preamble: pre, sigs: {}, used: {}, strs: {}, loops: loops,
     fname: "", ret: plain(Ty.TUnit), post: [], dec: [], params: {}, hole_facts: {}, sf_done: [], eq_done: [], flits: [], floats: false, fax: [], looped: [], probe_line: -1, probe: [],
-    hyps: true)
+    hyps: true, set_from: -1)
 end fn new_verifier
 
 fn sort_of(t: Ty) -> String do
@@ -612,6 +615,17 @@ fn obligation(v: inout Verifier, st: St, pos: Pos, what: String, goal: String) d
   if st.dead then
     return
   end if
+  if v.set_from >= 0 then
+    // `set s.items[i].qty = e` reads s.items[i] wherever the value it stands for does
+    // (see path_value in the parser), each time at the position it is written at: what
+    // one of those must prove, the others would only prove again.
+    for k in v.set_from..len(v.obs) do
+      let o = v.obs[k]
+      if (o.pos.line == pos.line) and (o.pos.col == pos.col) and (o.pos.file == pos.file) and (o.what == what) then
+        return
+      end if
+    end for
+  end if
   var show: List<Shown> = []
   var loose: List<String> = []
   for n in keys(st.env) do
@@ -636,6 +650,11 @@ end fn obligation
 // What a counterexample shows of a variable: an Int or a Bool, or the length of a
 // String or a collection.
 fn show_var(show: inout List<Shown>, name: String, ty: Ty, term: String) do
+  if (len(name) > 0) and (name[0] >= 48) and (name[0] <= 57) then
+    // A name of the compiler's own (it starts with a digit): the index of a place
+    // that 'set' assigns to, or the value that 'try' takes.
+    return
+  end if
   match ty
   case TInt then
     set show = push(list: show, item: Shown(name: name, term: term))
@@ -2563,7 +2582,9 @@ fn vstmt(v: inout Verifier, s: Stmt, st: inout St) do
     end match
     set st = st with (env: insert(map: st.env, key: name, value: VVar(term: t, ty: r.ty, preds: kr.preds, args: kr.args)))
   case Set(name: name, value: value) then
+    set v = v with (set_from: len(v.obs))
     let t = vexpr(v: inout v, e: value, st: inout st)
+    set v = v with (set_from: -1)
     match lookup(map: st.env, key: name)
     case Some(value: x) then
       check_preds(v: inout v, st: st, pos: s.pos, name: name, preds: x.preds, term: t)
@@ -3628,9 +3649,22 @@ fn vbuiltin(v: inout Verifier, e: Expr, name: String, p: List<String>, pe: List<
     return r
   case "set_at" then
     let goal = "(and (<= 0 " ++ a1 ++ ") (< " ++ a1 ++ " (len " ++ a0 ++ ")))"
-    var what = "set_at index in bounds"
+    // An assignment to an element (see path_value in the parser) names no set_at.
+    var op = "set_at index"
+    match e.kind
+    case Call(callee: f, args: fargs) then
+      match f.kind
+      case Var(name: fname) then
+        if fname == "0put" then
+          set op = "index"
+        end if
+      else
+      end match
+    else
+    end match
+    var what = op ++ " in bounds"
     if len(pe) >= 2 then
-      set what = "set_at index in bounds: 0 <= " ++ pretty_expr(pe[1]) ++ " < len(" ++ pretty_expr(pe[0]) ++ ")"
+      set what = op ++ " in bounds: 0 <= " ++ pretty_expr(pe[1]) ++ " < len(" ++ pretty_expr(pe[0]) ++ ")"
     end if
     obligation(v: inout v, st: st, pos: e.pos, what: what, goal: goal)
     var et = Ty.TUnknown

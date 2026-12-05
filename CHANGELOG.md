@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- `set` assigns to a place in a variable: a field, an element of a list, what a map
+  holds at a key, or a place in one of those.
+  ```
+  set s.total = s.total + n
+  set xs[i] = 0
+  set counts[word] = value_or(opt: lookup(map: counts, key: word), default: 0) + 1
+  set s.items[i].qty = s.items[i].qty - 1
+  set grid[y][x + 1] = v
+  ```
+  - It is short for the `with`, `set_at` and `insert` that make the variable's new
+    value, so the proofs are theirs: each index in bounds (said once, as
+    `index in bounds: 0 <= i < len(s.items)`), and the value fit for a refined field.
+    A value that shared the old one still has it.
+  - The place is updated where it is, however many steps lead to it: 300,000
+    assignments to `w.grid[a][b]`, a list of lists of 20,000, took 1.4 s written as
+    nested `set_at` before and take 13 ms now, written either way.
+  - Indexes are evaluated once each, then the value. `set s.f = try e` assigns nothing
+    when `e` fails. A map's key is the last step of a place.
+  - The error for `m[k]` on a map says to use `lookup`.
 - `if` and `match` are expressions as well as statements:
   ```
   let w = if t > 0 then t else 0

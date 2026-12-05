@@ -1,0 +1,14 @@
+// language: 0.9
+// Built with --no-verify, an assignment to an element that is not there panics.
+// vowflags: --no-verify
+struct Row
+  cells: List<Int>,
+end struct Row
+
+fn main() uses console do
+  var rows = [Row(cells: [1, 2]), Row(cells: [3])]
+  for i in 0..2 do
+    set rows[i].cells[1] = 0
+    print(to_str(len(rows[i].cells)) ++ "\n")
+  end for
+end fn main

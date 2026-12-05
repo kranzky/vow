@@ -92,6 +92,11 @@ Must-have, language and proofs:
 - [ ] Lexicographic `Ord` on lists, options and structs (wait for a program that needs
       it: the verifier would need quantified axioms relating a list's order to its
       elements)
+- [ ] A query that Z3 does not stop at its work limit: `docs/tasks/z3-past-work-limit.vow`
+      (a generated program: nested quantifiers over `/` and `%`) holds Z3 until the
+      compiler ends it, one to two minutes later, where "cannot prove" in seconds is
+      wanted. Find what the limit does not count, and bound it (a time limit for one
+      query, or the tactic that loops turned off)
 - [x] Diagnostics name a module's declarations by the alias the importing file chose
       (`cash.Amount` for money.vow imported `as cash`), or unqualified where the file
       merges or selects them

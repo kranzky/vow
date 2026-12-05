@@ -3693,6 +3693,12 @@ fn check_expr_inner(c: inout Checker, e: Expr, expected: Option<Ty>) -> Ty do
     end match
   case Index(obj: obj, idx: idx) then
     let ot = check_expr(c: inout c, e: obj, expected: Option.None)
+    if starts_with(s: ty_show(ot), p: "Map<") or starts_with(s: ty_show(ot), p: "HashMap<") then
+      let kt = check_expr(c: inout c, e: idx, expected: Option.None)
+      let d = diag(pos: e.pos, msg: "cannot index a " ++ ty_show(ot))
+      err_d(c: inout c, d: with_note(d: d, note: "a key may be missing, so a map is read with lookup(map: m, key: k), which gives an Option"))
+      return Ty.TUnknown
+    end if
     let ix = check_expr(c: inout c, e: idx, expected: Option.Some(value: Ty.TInt))
     expect_ty(c: inout c, pos: idx.pos, got: ix, want: Ty.TInt, what: "an index")
     match ot
@@ -3771,7 +3777,13 @@ fn check_expr_inner(c: inout Checker, e: Expr, expected: Option<Ty>) -> Ty do
     case TUnknown then
       return Ty.TUnknown
     else
-      err(c: inout c, pos: e.pos, msg: "'with' needs a struct, but this is " ++ ty_show(ot))
+      // An assignment to a field, `set s.f = v`, is a 'with' that the parser puts at
+      // its one field's own position.
+      if (len(args) == 1) and (args[0].pos.line == e.pos.line) and (args[0].pos.col == e.pos.col) then
+        err(c: inout c, pos: e.pos, msg: "only a struct has fields to assign, but this is " ++ ty_show(ot))
+      else
+        err(c: inout c, pos: e.pos, msg: "'with' needs a struct, but this is " ++ ty_show(ot))
+      end if
       return Ty.TUnknown
     end match
     let fields = struct_fields(info: c.info, name: sn)
@@ -4219,6 +4231,9 @@ fn check_call(c: inout Checker, e: Expr, callee: Expr, args: List<Arg>, expected
   if name == "old" then
     return check_old(c: inout c, e: e, args: args)
   end if
+  if name == "0put" then
+    return check_put(c: inout c, e: e, args: args, expected: expected)
+  end if
   match builtin_params(name)
   case Some(value: params) then
     if c.spec and not spec_builtin(name) then
@@ -4647,6 +4662,43 @@ fn generic_variant(c: inout Checker, e: Expr, ge: EnumDecl, vn: String, args: Li
     end match
   end match
 end fn generic_variant
+
+// An assignment to an element, `set xs[i] = v`, which the parser writes as a call of
+// '0put' with the list or map, the index or key, and the value: it is 'set_at' for a
+// list and 'insert' for a map.
+fn check_put(c: inout Checker, e: Expr, args: List<Arg>, expected: Option<Ty>) -> Ty do
+  if len(args) != 3 then
+    return Ty.TUnknown
+  end if
+  let had = len(c.errs)
+  let t = check_expr(c: inout c, e: args[0].value, expected: expected)
+  var real = "set_at"
+  var known = len(c.errs) == had
+  match t
+  case TList(elem: x) then
+  case TMap(key: k, val: v) then
+    set real = "insert"
+  case THashMap(key: k, val: v) then
+    set real = "insert"
+  case TUnknown then
+    set known = false
+  else
+    let d = diag(pos: e.pos, msg: "only a List or a Map has elements to assign, but this is " ++ ty_show(t))
+    if ty_show(t) == "String" then
+      err_d(c: inout c, d: with_note(d: d, note: "a String is not changed where it is: build the new one with slice and '++'"))
+    else
+      err_d(c: inout c, d: d)
+    end if
+    set known = false
+  end match
+  if not known then
+    let at = check_expr(c: inout c, e: args[1].value, expected: Option.None)
+    let vt = check_expr(c: inout c, e: args[2].value, expected: Option.None)
+    return Ty.TUnknown
+  end if
+  add_call(c: inout c, e: e, ci: CallInfo(kind: "builtin", name: real, variant: 0, order: [0, 1, 2]))
+  return builtin_call(c: inout c, e: e, name: real, a: [args[0].value, args[1].value, args[2].value], expected: expected)
+end fn check_put
 
 fn want(c: inout Checker, x: Expr, t: Ty, what: String) do
   let got = check_expr(c: inout c, e: x, expected: Option.Some(value: t))

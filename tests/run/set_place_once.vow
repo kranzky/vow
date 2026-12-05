@@ -1,0 +1,38 @@
+// language: 0.9
+// An index of a place is evaluated once, in the order written and before the value;
+// and with try, nothing is assigned when the value fails.
+struct Cell
+  n: Int,
+  hits: Map<Int, Int>,
+end struct Cell
+
+fn at(i: Int) -> Int uses console
+  ensures result == i
+do
+  print("at " ++ to_str(i) ++ "\n")
+  return i
+end fn at
+
+fn get(s: String) -> Option<Int> uses console do
+  print("get " ++ s ++ "\n")
+  if s == "" then
+    return Option.None
+  end if
+  return Option.Some(value: len(s))
+end fn get
+
+fn fill(cells: inout List<Cell>, s: String) -> Option<Int> uses console
+  requires len(cells) == 2
+  ensures len(cells) == 2
+do
+  set cells[at(1)].n = try get(s)
+  set cells[at(0)].hits[at(7)] = cells[1].n
+  return Option.Some(value: cells[1].n)
+end fn fill
+
+fn main() uses console do
+  var cells = [Cell(n: 0, hits: {}), Cell(n: 0, hits: {})]
+  let a = fill(cells: inout cells, s: "abc")
+  let b = fill(cells: inout cells, s: "")
+  print(to_str(value_or(opt: a, default: -1)) ++ " " ++ to_str(value_or(opt: b, default: -1)) ++ " " ++ to_str(cells[1].n) ++ " " ++ to_str(value_or(opt: lookup(map: cells[0].hits, key: 7), default: -1)) ++ "\n")
+end fn main

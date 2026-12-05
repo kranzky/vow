@@ -1,0 +1,13 @@
+// error: only a List or a Map has elements to assign, but this is String
+// language: 0.9
+// A String is a value: its bytes are read, not assigned.
+fn upper_first(s: String) -> String
+  requires len(s) > 0
+do
+  var out = s
+  set out[0] = out[0] - 32
+  return out
+end fn upper_first
+
+fn main() do
+end fn main

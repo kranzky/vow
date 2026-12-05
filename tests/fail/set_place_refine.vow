@@ -1,0 +1,21 @@
+// error: cannot prove field 'qty' of Item satisfies it >= 0
+// language: 0.9
+// The field's refinement is proved of the value assigned, as for 'with'.
+struct Item
+  name: String,
+  qty: Int where it >= 0,
+end struct Item
+
+struct Shop
+  total: Int,
+  items: List<Item>,
+end struct Shop
+
+fn sell(s: inout Shop, n: Int)
+  requires len(s.items) > 0
+do
+  set s.items[0].qty = s.items[0].qty - n
+end fn sell
+
+fn main() do
+end fn main

@@ -1,0 +1,19 @@
+// error: cannot prove index in bounds: 0 <= i < len(s.items)
+// language: 0.9
+// The element assigned to must be there, as for set_at; and it is said once.
+struct Item
+  name: String,
+  qty: Int where it >= 0,
+end struct Item
+
+struct Shop
+  total: Int,
+  items: List<Item>,
+end struct Shop
+
+fn restock(s: inout Shop, i: Int) do
+  set s.items[i].qty = 10
+end fn restock
+
+fn main() do
+end fn main

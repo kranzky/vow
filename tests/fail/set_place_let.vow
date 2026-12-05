@@ -1,0 +1,20 @@
+// error: 's' is not a var and cannot be reassigned
+// language: 0.9
+// A place is assigned in a var (or an inout parameter): a parameter is a value.
+struct Item
+  name: String,
+  qty: Int where it >= 0,
+end struct Item
+
+struct Shop
+  total: Int,
+  items: List<Item>,
+end struct Shop
+
+fn clear(s: Shop) -> Shop do
+  set s.total = 0
+  return s
+end fn clear
+
+fn main() do
+end fn main

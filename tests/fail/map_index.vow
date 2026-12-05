@@ -1,0 +1,9 @@
+// error: cannot index a Map<String, Int>
+// language: 0.9
+// A map is read with lookup, which gives an Option.
+fn get(m: Map<String, Int>, k: String) -> Int do
+  return m[k]
+end fn get
+
+fn main() do
+end fn main

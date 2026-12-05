@@ -119,6 +119,13 @@ Check your code against this list before running the compiler.
 14. **Statements start with a keyword or a call.** `x = 1` is not a statement; use
     `set x = 1`. A bare expression that is not a call is an error. A function returns
     one value: for two, declare a struct, or return an `Option` or a `Result`.
+    **`set` assigns to a place in a variable too:** a field, an element, what a map
+    holds at a key, or a place in one of those. `set s.total = s.total + n`,
+    `set xs[i] = 0`, `set counts[w] = n`, `set s.items[i].qty = q`,
+    `set grid[y][x] = v`. It is short for the `with`, `set_at` and `insert` that would
+    make the new value (so an index must be proved in bounds, and a refined field's
+    value fit), and it updates in place however deep the place is. A map's `[k]` is
+    only the last step, and a map is read with `lookup`, never `m[k]`.
     **`if` and `match` are also expressions.** `let w = if t > 0 then t else 0` (with
     `elif` for more conditions) has no `end` and always an `else`; inside an operator
     it is in parentheses: `n + (if up then 1 else -1)`. `let code = match cmd case
@@ -364,7 +371,7 @@ end fn peek
 fn advance(c: inout Cursor) -> String do
   let t = c.toks[c.pos]
   if (c.pos + 1) < len(c.toks) then
-    set c = c with (pos: c.pos + 1)         // obligation: the new pos is in range
+    set c.pos = c.pos + 1                   // obligation: the new pos is in range
   end if
   return t
 end fn advance
@@ -670,7 +677,7 @@ fn bump(c: inout Counter)
   ensures c.n == (old(c).n + 1)
   ensures c.name == old(c).name
 do
-  set c = c with (n: c.n + 1)
+  set c.n = c.n + 1
 end fn bump
 ```
 
@@ -788,12 +795,19 @@ nothing else refers to `s` it is extended where it is, so a loop of appends cost
 in proportion to the result. A whole chain `a ++ b ++ c` is joined in one step. When
 the parts are already in a list, `join` them.
 
-**Performance: a map or list in a struct.** `set s = s with (counts: insert(map:
-s.counts, key: k, value: value_or(opt: lookup(map: s.counts, key: k), default: 0) +
-1))` changes the map in place: the field is moved into the `insert`, `push`, `set_at`
-or `remove` that is the new value of that same field, whether `s` is a local `var` or
-an `inout` parameter, and whether or not the operation's other arguments read the
-field too. Several fields may be updated in one `with`, as long as no field's new
+**Performance: a place in a variable.** Assign to it: `set s.counts[k] =
+value_or(opt: lookup(map: s.counts, key: k), default: 0) + 1`,
+`set s.items[i].tags[j] = t`, `set grid[y][x] = v`. The place is changed where it is,
+however many steps lead to it, whether the variable is a local `var` or an `inout`
+parameter, and whatever the value reads. Nothing is copied unless something else
+refers to a part on the way (`let row = grid[y]` before it), and then only that part.
+
+**Performance: a map or list in a struct.** For an operation that is not an
+assignment to a place (`push`, `remove`), write the `with`: `set s = s with (items:
+push(list: s.items, item: x))` changes the list in place: the field is moved into the
+`insert`, `push`, `set_at` or `remove` that is the new value of that same field,
+whether `s` is a local `var` or an `inout` parameter, and whether or not the
+operation's other arguments read the field too. Several fields may be updated in one `with`, as long as no field's new
 value reads another field that is being moved. What copies: reading the field into a
 `let` first and updating from that (the `let` shares it), and `s.counts` passed to a
 function of your own.
@@ -803,16 +817,16 @@ The same updates stay in place in a branch of a conditional or match expression:
 
 **Performance: update in place with `set x = op(x, ...)`.** Values are immutable, but
 when a value has only one reference, `push`, `set_at`, `with`, `insert` and `++` update
-it in place, and `slice` from 0 shortens a list in place. Write updates as `set xs = set_at(list: xs, at: i, value: v)`,
-`set s = s with (count: s.count + 1)` or `set m = insert(map: m, key: k, value: v)`:
-the old value is moved into the operation, so nothing is copied. A second reference
+it in place, and `slice` from 0 shortens a list in place. Write updates as
+`set xs = push(list: xs, item: v)` or `set s = s ++ t` (and assignments to a place as
+`set xs[i] = v`, `set s.count = s.count + 1`, `set m[k] = v`): the old value is moved
+into the operation, so nothing is copied. A second reference
 (`let copy = xs`) makes the next update copy once, which is what keeps `copy`
 unchanged. The same holds for a field: in `set s = s with (items: push(list: s.items, item: x))`
 the list is moved out of `s` and updated in place, as long as the right-hand side reads
-`s.items` only once. And for an element of a list:
-`set ps = set_at(list: ps, at: i, value: ps[i] with (x: ps[i].x + 1))` updates the
-struct where it is, when the index is the same variable or number both times. So a
-list of structs costs no more to update than a struct of lists.
+`s.items` only once. And for an element of a list: `set ps[i].x = ps[i].x + 1` updates
+the struct where it is. So a list of structs costs no more to update than a struct of
+lists.
 
 A `match` on a variable, or a `for` over one, costs nothing extra when the function
 never assigns that variable (a parameter, a `let`, a binder); prefer those to a `var`

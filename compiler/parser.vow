@@ -21,7 +21,18 @@ struct Parser
   high: Int,
   // How many 'if' statements the parser is inside (see parse_if_expr).
   ifs: Int,
+  // Statements that the statement just parsed stands for besides itself: those that
+  // go before it, and those that go after it (see parse_set).
+  pre: List<Stmt>,
+  post: List<Stmt>,
 end struct Parser
+
+// One step of the place a 'set' assigns to: '.name', or '[at]' when name is "".
+struct Step
+  name: String,
+  at: Expr,
+  pos: Pos,
+end struct Step
 
 // alias is "" and names is empty for an import that merges the whole file;
 // `import "m.vow" as m` sets alias, `import "m.vow" (a, b)` sets names.
@@ -40,7 +51,8 @@ struct Parsed
 end struct Parsed
 
 fn new_parser(toks: List<Token> where len(it) > 0, first_id: Int) -> Parser do
-  return Parser(toks: toks, pos: 0, next_id: first_id, err: Option.None, ret_kind: "", tried: false, depth: 0, blocks: 0, high: 0, ifs: 0)
+  return Parser(toks: toks, pos: 0, next_id: first_id, err: Option.None, ret_kind: "", tried: false, depth: 0, blocks: 0, high: 0, ifs: 0,
+    pre: [], post: [])
 end fn new_parser
 
 // The most levels that expressions, types and blocks can have. Every pass after the
@@ -563,13 +575,17 @@ fn parse_block(p: inout Parser) -> List<Stmt> do
   set p = p with (blocks: p.blocks + 1)
   while not at_block_end(p) do
     let s = parse_stmt(inout p)
+    let after = p.post
+    set out = out ++ p.pre
+    set p = p with (pre: [], post: [])
     if p.tried then
       set p = p with (tried: false)
       let rest = parse_block(inout p)
-      set out = out ++ desugar_try(p: inout p, s: s, rest: rest)
+      set out = out ++ desugar_try(p: inout p, s: s, rest: after ++ rest)
       break
     end if
     set out = push(list: out, item: s)
+    set out = out ++ after
   end while
   set p = p with (blocks: p.blocks - 1)
   return out
@@ -668,6 +684,136 @@ fn bare_return_follower(t: Token) -> Bool do
   return (t.kind == "keyword") and contains_str(xs: stops, x: t.text)
 end fn bare_return_follower
 
+// Whether an index is evaluated once however often it is written: one that calls
+// nothing but 'len' is, and so may be written wherever its element is read.
+fn plain_index(e: Expr) -> Bool do
+  match e.kind
+  case IntLit(value: n) then
+    return true
+  case Var(name: n) then
+    return true
+  case Field(obj: o, name: f) then
+    return plain_index(o)
+  case Index(obj: o, idx: i) then
+    return plain_index(o) and plain_index(i)
+  case Unary(op: op, x: x) then
+    return plain_index(x)
+  case Binary(op: op, l: l, r: r) then
+    return plain_index(l) and plain_index(r)
+  case Call(callee: c, args: args) then
+    match c.kind
+    case Var(name: n) then
+      if (n != "len") or (len(args) != 1) then
+        return false
+      end if
+      return plain_index(args[0].value)
+    else
+      return false
+    end match
+  else
+    return false
+  end match
+end fn plain_index
+
+// The value of 'name' followed by the first n steps: name.a[i] for n == 2.
+fn path_read(p: inout Parser, name: Token, steps: List<Step>, n: Int) -> Expr do
+  var e = mk(p: inout p, pos: name.pos, kind: EK.Var(name: name.text))
+  for k in 0..n do
+    if k < len(steps) then
+      let st = steps[k]
+      if st.name == "" then
+        var next = p.next_id
+        let at = copy_expr(e: st.at, next: inout next)
+        set p = p with (next_id: next)
+        set e = mk(p: inout p, pos: st.pos, kind: EK.Index(obj: e, idx: at))
+      else
+        set e = mk(p: inout p, pos: st.pos, kind: EK.Field(obj: e, name: st.name))
+      end if
+    end if
+  end for
+  return e
+end fn path_read
+
+// The new value of 'name' when the place 'name' followed by steps is given value:
+//   set s.count = e         is  set s = s with (count: e)
+//   set xs[i] = e           is  set xs = set_at(list: xs, at: i, value: e)
+//   set m[k] = e            is  set m = insert(map: m, key: k, value: e)
+//   set s.items[i].qty = e  is  set s = s with (items: set_at(list: s.items, at: i,
+//                               value: s.items[i] with (qty: e)))
+// The checker tells a list from a map: '0put' is its name for both.
+fn path_value(p: inout Parser, name: Token, steps: List<Step>, value: Expr) -> Expr do
+  var acc = value
+  var k = len(steps) - 1
+  while k >= 0 invariant k < len(steps) do
+    let st = steps[k]
+    let base = path_read(p: inout p, name: name, steps: steps, n: k)
+    if st.name == "" then
+      let f = mk(p: inout p, pos: st.pos, kind: EK.Var(name: "0put"))
+      let args = [Arg(name: "list", is_inout: false, value: base, pos: st.pos),
+        Arg(name: "at", is_inout: false, value: st.at, pos: st.pos),
+        Arg(name: "value", is_inout: false, value: acc, pos: st.pos)]
+      set acc = mk(p: inout p, pos: st.pos, kind: EK.Call(callee: f, args: args))
+    else
+      set acc = mk(p: inout p, pos: st.pos, kind: EK.With(obj: base, args: [Arg(name: st.name, is_inout: false, value: acc, pos: st.pos)]))
+    end if
+    set k = k - 1
+  end while
+  return acc
+end fn path_value
+
+// 'set name = e', or 'set' of a place in name: a field, an element, or a place in one
+// of those.
+fn parse_set(p: inout Parser, pos: Pos) -> Stmt do
+  let name = ident(p: inout p, ctx: "after 'set'")
+  var steps: List<Step> = []
+  var more = true
+  while more and not failed(p) do
+    if is_tok(p: p, text: ".") then
+      let dot = advance(inout p)
+      let f = ident(p: inout p, ctx: "after '.'")
+      set steps = push(list: steps, item: Step(name: f.text, at: mk(p: inout p, pos: f.pos, kind: EK.IntLit(value: 0)), pos: f.pos))
+    elif is_tok(p: p, text: "[") then
+      let open = advance(inout p)
+      let at = parse_expr(inout p)
+      let close = expect(p: inout p, text: "]", ctx: "after the index")
+      set steps = push(list: steps, item: Step(name: "", at: at, pos: open.pos))
+    else
+      set more = false
+    end if
+  end while
+  let eq = expect(p: inout p, text: "=", ctx: "in the assignment")
+  let value = parse_value(inout p)
+  if len(steps) == 0 then
+    return Stmt(pos: pos, kind: SK.Set(name: name.text, value: value))
+  end if
+  // An index that is written again where its element is read, and that is not plain,
+  // is evaluated once, before the assignment.
+  var before: List<Stmt> = []
+  var places: List<Step> = []
+  for k in 0..len(steps) do
+    let st = steps[k]
+    if (st.name == "") and ((k + 1) < len(steps)) and not plain_index(st.at) then
+      let tmp = int_to_str(p.next_id) ++ "at"
+      let ref = mk(p: inout p, pos: st.pos, kind: EK.Var(name: tmp))
+      set before = push(list: before, item: Stmt(pos: st.pos, kind: SK.Let(name: tmp, ty: Option.None, value: st.at, mutable: false)))
+      set places = push(list: places, item: Step(name: "", at: ref, pos: st.pos))
+    else
+      set places = push(list: places, item: st)
+    end if
+  end for
+  set p = p with (pre: before)
+  if p.tried then
+    // set s.f = try e: the value is taken first, and the assignment follows it.
+    let tmp = int_to_str(p.next_id) ++ "set"
+    let ref = mk(p: inout p, pos: value.pos, kind: EK.Var(name: tmp))
+    let whole = path_value(p: inout p, name: name, steps: places, value: ref)
+    set p = p with (post: [Stmt(pos: pos, kind: SK.Set(name: name.text, value: whole))])
+    return Stmt(pos: pos, kind: SK.Let(name: tmp, ty: Option.None, value: value, mutable: false))
+  end if
+  let whole = path_value(p: inout p, name: name, steps: places, value: value)
+  return Stmt(pos: pos, kind: SK.Set(name: name.text, value: whole))
+end fn parse_set
+
 fn parse_stmt(p: inout Parser) -> Stmt do
   let t = peek(p)
   let pos = t.pos
@@ -681,9 +827,7 @@ fn parse_stmt(p: inout Parser) -> Stmt do
     return parse_let(p: inout p, mutable: true)
   case "set" then
     let k = advance(inout p)
-    let name = ident(p: inout p, ctx: "after 'set'")
-    let _ = expect(p: inout p, text: "=", ctx: "in the assignment")
-    return Stmt(pos: pos, kind: SK.Set(name: name.text, value: parse_value(inout p)))
+    return parse_set(p: inout p, pos: pos)
   case "return" then
     let k = advance(inout p)
     // An 'if' or 'match' on the line of the 'return' is the value returned; on a line

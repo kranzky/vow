@@ -749,6 +749,8 @@ class Gen:
             t = env[v][0]
             if t == INT:
                 o.emit(ind, f"set {v} = {render(self.int_expr(env))}")
+            elif t == LIST and self.chance(0.3):
+                self.elem_update(ind, env, v)
             elif t == LIST:
                 o.emit(ind, f"set {v} = {render(self.list_expr(env))}")
             elif t == TREE:
@@ -903,8 +905,21 @@ class Gen:
         sname = env[v][0]
         fs = [(f, t) for f, t, _ in self.structs[sname]]
         f, t = self.r.choice(fs)
+        if t == LIST and self.chance(0.3):
+            return self.elem_update(ind, env, f"{v}.{f}")
         val = self.list_expr(env) if t == LIST else self.int_expr(env, 1)
+        if self.chance(0.5):
+            # A place: short for the 'with' below.
+            return self.o.emit(ind, f"set {v}.{f} = {render(val)}")
         self.o.emit(ind, f"set {v} = {v} with ({f}: {render(val)})")
+
+    def elem_update(self, ind, env, place):
+        """An element of the list at place (a variable, or a field of one) is given
+        another of its elements, which meets whatever the list's elements must."""
+        i = render(self.int_expr(env, 1), False)
+        self.o.emit(ind, f"if (0 <= {i}) and ({i} < len({place})) then")
+        self.o.emit(ind + 1, f"set {place}[{i}] = {place}[(len({place}) - 1) - {i}]")
+        self.o.emit(ind, "end if")
 
     def match_stmt(self, ind, env, depth, fn, loop):
         o = self.o

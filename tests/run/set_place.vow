@@ -1,0 +1,136 @@
+// language: 0.9
+// 'set' of a place in a variable: a field, an element, a key of a map, or a place in
+// one of those. It is short for the 'with', 'set_at' and 'insert' that give the
+// variable its new value, so a value that shares the old one is not changed.
+struct Item
+  name: String,
+  qty: Int where it >= 0,
+  tags: List<String>,
+end struct Item
+
+struct Shelf
+  n: Int,
+  items: List<Item>,
+end struct Shelf
+
+struct Shop
+  total: Int,
+  items: List<Item>,
+  counts: Map<String, Int>,
+  seen: HashMap<Int, String>,
+  shelf: Shelf,
+  grid: List<List<Int>>,
+end struct Shop
+
+fn pick(n: Int) -> Int uses console
+  ensures result == n
+do
+  print("pick " ++ to_str(n) ++ "\n")
+  return n
+end fn pick
+
+fn count(s: String) -> Result<Int, String> do
+  if s == "" then
+    return Result.Err(error: "empty")
+  end if
+  return Result.Ok(value: len(s))
+end fn count
+
+// A place in an inout parameter, and what the caller then knows.
+fn bump(s: inout Shop, i: Int)
+  requires (0 <= i) and (i < len(s.items))
+  ensures len(s.items) == len(old(s).items)
+  ensures s.items[i].qty == (old(s).items[i].qty + 1)
+  ensures s.total == (old(s).total + 1)
+do
+  set s.items[i].qty = s.items[i].qty + 1
+  set s.total = s.total + 1
+end fn bump
+
+// With try: nothing is assigned when the value fails.
+fn store(s: inout Shop, text: String) -> Result<Unit, String> do
+  set s.total = try count(text)
+  set s.shelf.n = try count(text)
+  return Result.Ok
+end fn store
+
+// In a generic function.
+fn put<T>(xs: List<List<T>>, i: Int, j: Int, x: T) -> List<List<T>>
+  requires (0 <= i) and (i < len(xs))
+  requires (0 <= j) and (j < len(xs[i]))
+  ensures len(result) == len(xs)
+  ensures forall k in 0..len(xs): len(result[k]) == len(xs[k])
+do
+  var out = xs
+  set out[i][j] = x
+  return out
+end fn put
+
+fn show(s: Shop) -> String
+  requires (len(s.items) == 2) and (len(s.grid) == 2) and (len(s.grid[1]) == 3)
+do
+  var parts: List<String> = [to_str(s.total)]
+  for item in s.items do
+    set parts = push(list: parts, item: item.name ++ ":" ++ to_str(item.qty) ++ ":" ++ join(parts: item.tags, sep: "+"))
+  end for
+  set parts = push(list: parts, item: to_str(value_or(opt: lookup(map: s.counts, key: "k"), default: 0)))
+  set parts = push(list: parts, item: value_or(opt: lookup(map: s.seen, key: 3), default: "?"))
+  set parts = push(list: parts, item: to_str(s.shelf.n) ++ "/" ++ to_str(len(s.shelf.items)))
+  set parts = push(list: parts, item: to_str(s.grid[1][2]))
+  return join(parts: parts, sep: " ")
+end fn show
+
+fn main() uses console do
+  var s = Shop(total: 0, items: [Item(name: "a", qty: 1, tags: ["x", "y"]), Item(name: "b", qty: 2, tags: [])], counts: {},
+    seen: {}, shelf: Shelf(n: 0, items: []), grid: [[1, 2, 3], [4, 5, 6]])
+  let before = s
+  // One step.
+  set s.total = 5
+  // Two and three steps, through structs, lists and maps.
+  set s.items[0].qty = 7
+  set s.items[1].name = "bee"
+  set s.items[0].tags[1] = "why"
+  set s.counts["k"] = 3
+  set s.counts["k"] = value_or(opt: lookup(map: s.counts, key: "k"), default: 0) + 1
+  set s.seen[3] = "three"
+  set s.shelf.n = 9
+  assert (s.total == 5) and (s.items[0].qty == 7) and (s.items[1].qty == 2) and (s.shelf.n == 9)
+  assert s.items[0].tags[0] == "x"
+  // The value may read the variable, and may be a part of it.
+  set s.shelf.items = s.items
+  // An index that is not a variable: written once, evaluated once.
+  set s.shelf.items[len(s.shelf.items) - 1].qty = 40
+  set s.shelf.items[pick(0)].qty = 41
+  assert (s.shelf.items[1].qty == 40) and (s.shelf.items[0].qty == 41) and (s.items[0].qty == 7)
+  let y = 0
+  set s.grid[y + 1][2] = 60
+  assert (s.grid[1][2] == 60) and (s.grid[0][2] == 3) and (s.grid[1][1] == 5)
+  print(show(s) ++ "\n")
+  // What shared the old value still has it.
+  print(show(before) ++ "\n")
+  bump(s: inout s, i: 1)
+  assert s.items[1].qty == 3
+  // A list and a map by themselves.
+  var xs = [1, 2, 3]
+  set xs[1] = 20
+  var m: Map<String, List<Int>> = {}
+  set m["a"] = xs
+  set xs[0] = 10
+  assert (xs[0] == 10) and (xs[1] == 20) and (xs[2] == 3)
+  var grid = put(xs: [["a", "b"], ["c", "d"]], i: 1, j: 0, x: "see")
+  let row = grid[0]
+  set grid[0][1] = "bee"
+  print(to_str(xs[0] + xs[1]) ++ " " ++ to_str(len(value_or(opt: lookup(map: m, key: "a"), default: []))) ++ " " ++ join(parts: grid[0] ++ grid[1] ++ row, sep: ",") ++ "\n")
+  match store(s: inout s, text: "four")
+  case Ok then
+    print(to_str(s.total) ++ " " ++ to_str(s.shelf.n) ++ "\n")
+  case Err(error: e) then
+    print(e ++ "\n")
+  end match
+  match store(s: inout s, text: "")
+  case Ok then
+    print("ok\n")
+  case Err(error: e) then
+    print(e ++ " " ++ to_str(s.total) ++ "\n")
+  end match
+end fn main

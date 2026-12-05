@@ -1,0 +1,19 @@
+// error: only a struct has fields to assign, but this is List<Item>
+// language: 0.9
+// The field is of an element, not of the list: set s.items[i].qty.
+struct Item
+  name: String,
+  qty: Int where it >= 0,
+end struct Item
+
+struct Shop
+  total: Int,
+  items: List<Item>,
+end struct Shop
+
+fn clear(s: inout Shop) do
+  set s.items.qty = 0
+end fn clear
+
+fn main() do
+end fn main

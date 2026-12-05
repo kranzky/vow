@@ -893,6 +893,275 @@ fn steal_candidates(g: Gen, value: Expr, name: String) -> List<Int> do
   end match
 end fn steal_candidates
 
+// ---- an update of one place inside a variable ----
+//
+// `set s.items[i].qty = e` is `set s = s with (items: set_at(list: s.items, at: i,
+// value: s.items[i] with (qty: e)))` (the parser writes it so), and that value, read
+// from the outside in, is a path into s: field items, element i, field qty. For such a
+// value the indexes and e are evaluated first, and then each step's part is taken out
+// of the part before it (moved, if that part has one owner; see vow_steal and
+// vlist_steal), the last is given e, and each is put back. So nothing is copied when
+// nothing is shared, however long the path.
+
+// One step of the path: "field", "index" (of a list) or "key" (of a map).
+struct PStep
+  kind: String,
+  // The field's name and its place in the struct.
+  name: String,
+  field: Int,
+  // The index or the key.
+  at: Expr,
+  // Whether what the step holds is a heap value.
+  heap: Bool,
+  // The type of what the step is a part of: the struct, the list or the map.
+  ty: Ty,
+end struct PStep
+
+struct PathUpdate
+  // Empty when the value is not such an update.
+  steps: List<PStep>,
+  value: Expr,
+end struct PathUpdate
+
+// Whether two indexes are the same, and are the same however often they are
+// evaluated: variables, numbers, fields, elements, arithmetic and len.
+fn same_index(a: Expr, b: Expr) -> Bool do
+  match a.kind
+  case IntLit(value: x) then
+    match b.kind
+    case IntLit(value: y) then
+      return x == y
+    else
+      return false
+    end match
+  case Var(name: n) then
+    return var_id(e: b, name: n) >= 0
+  case Field(obj: o, name: f) then
+    match b.kind
+    case Field(obj: o2, name: f2) then
+      return (f == f2) and same_index(a: o, b: o2)
+    else
+      return false
+    end match
+  case Index(obj: o, idx: i) then
+    match b.kind
+    case Index(obj: o2, idx: i2) then
+      return same_index(a: o, b: o2) and same_index(a: i, b: i2)
+    else
+      return false
+    end match
+  case Unary(op: op, x: x) then
+    match b.kind
+    case Unary(op: op2, x: x2) then
+      return (op == op2) and same_index(a: x, b: x2)
+    else
+      return false
+    end match
+  case Binary(op: op, l: l, r: r) then
+    match b.kind
+    case Binary(op: op2, l: l2, r: r2) then
+      return (op == op2) and same_index(a: l, b: l2) and same_index(a: r, b: r2)
+    else
+      return false
+    end match
+  case Call(callee: c, args: args) then
+    match b.kind
+    case Call(callee: c2, args: args2) then
+      if (var_id(e: c, name: "len") < 0) or (var_id(e: c2, name: "len") < 0) or (len(args) != 1) or (len(args2) != 1) then
+        return false
+      end if
+      return same_index(a: args[0].value, b: args2[0].value)
+    else
+      return false
+    end match
+  else
+    return false
+  end match
+end fn same_index
+
+// Whether e reads name followed by the first n steps: name.items[i] for two.
+fn is_path_read(e: Expr, name: String, steps: List<PStep>, n: Int) -> Bool do
+  if n > len(steps) then
+    return false
+  end if
+  var cur = e
+  var k = n - 1
+  while k >= 0 invariant k < len(steps) do
+    let st = steps[k]
+    match cur.kind
+    case Field(obj: o, name: f) then
+      if (st.kind != "field") or (st.name != f) then
+        return false
+      end if
+      set cur = o
+    case Index(obj: o, idx: i) then
+      if (st.kind != "index") or not same_index(a: i, b: st.at) then
+        return false
+      end if
+      set cur = o
+    else
+      return false
+    end match
+    set k = k - 1
+  end while
+  return var_id(e: cur, name: name) >= 0
+end fn is_path_read
+
+// The path that value updates in name, if it is such an update (see above).
+fn path_update(g: Gen, value: Expr, name: String) -> PathUpdate do
+  var io: List<String> = []
+  inout_in_expr(e: value, out: inout io)
+  if len(io) > 0 then
+    return PathUpdate(steps: [], value: value)
+  end if
+  var steps: List<PStep> = []
+  var cur = value
+  var going = true
+  while going do
+    var st = PStep(kind: "", name: "", field: 0, at: cur, heap: false, ty: Ty.TUnknown)
+    var base = cur
+    var next = cur
+    match cur.kind
+    case With(obj: o, args: args) then
+      if len(args) == 1 then
+        var sn = ""
+        let ot = type_of(info: g.info, e: o)
+        match ot
+        case TStruct(name: n) then
+          set sn = n
+        else
+        end match
+        let fields = struct_fields(info: g.info, name: sn)
+        let fi = find_field(fields: fields, name: args[0].name)
+        if (fi >= 0) and (fi < len(fields)) then
+          set st = PStep(kind: "field", name: args[0].name, field: fi, at: cur, heap: is_heap(fields[fi].rty.ty), ty: ot)
+          set base = o
+          set next = args[0].value
+        end if
+      end if
+    case Call(callee: c, args: args) then
+      match call_info(info: g.info, e: cur)
+      case Some(value: ci) then
+        // The list or map, the index or key and the value, written in that order,
+        // which is the order they are evaluated in.
+        let ordered = (len(ci.order) == 3) and (len(args) == 3) and int_list_eq(a: ci.order, b: [0, 1, 2])
+        if (ci.kind == "builtin") and ordered then
+          let ct = type_of(info: g.info, e: args[0].value)
+          if ci.name == "set_at" then
+            set st = PStep(kind: "index", name: "", field: 0, at: args[1].value, heap: elem_heap(ct), ty: ct)
+          elif ci.name == "insert" then
+            set st = PStep(kind: "key", name: "", field: 0, at: args[1].value, heap: heap_of(g: g, e: args[2].value), ty: ct)
+          end if
+          if st.kind != "" then
+            set base = args[0].value
+            set next = args[2].value
+          end if
+        end if
+      case None then
+      end match
+    else
+    end match
+    if st.kind == "" then
+      set going = false
+    elif not is_path_read(e: base, name: name, steps: steps, n: len(steps)) then
+      set going = false
+    else
+      set steps = push(list: steps, item: st)
+      set cur = next
+      // What a map holds at a key is not read as a place.
+      set going = st.kind != "key"
+    end if
+  end while
+  return PathUpdate(steps: steps, value: cur)
+end fn path_update
+
+fn int_list_eq(a: List<Int>, b: List<Int>) -> Bool do
+  if len(a) != len(b) then
+    return false
+  end if
+  for i in 0..len(a) do
+    if a[i] != b[i] then
+      return false
+    end if
+  end for
+  return true
+end fn int_list_eq
+
+fn gen_path_set(g: inout Gen, name: String, pu: PathUpdate) do
+  let steps = pu.steps
+  let n = len(steps)
+  if n == 0 then
+    return
+  end if
+  // The indexes, the key and the value, before anything is taken out of the variable.
+  var vals: List<Val> = []
+  for st in steps do
+    if st.kind == "field" then
+      set vals = push(list: vals, item: plain_val("0"))
+    else
+      let v = gen_expr(g: inout g, e: st.at)
+      set vals = push(list: vals, item: v)
+    end if
+  end for
+  let xv = gen_expr(g: inout g, e: pu.value)
+  var ats: List<String> = []
+  for k in 0..n do
+    if k < len(vals) then
+      if steps[k].kind == "index" then
+        let at = bind(g: inout g, rhs: vals[k].c)
+        set ats = push(list: ats, item: at)
+      elif steps[k].kind == "key" then
+        if heap_of(g: g, e: steps[k].at) then
+          let key = take(g: inout g, v: vals[k], heap: true)
+          set ats = push(list: ats, item: key)
+        else
+          let key = bind(g: inout g, rhs: vals[k].c)
+          set ats = push(list: ats, item: key)
+        end if
+      else
+        set ats = push(list: ats, item: "")
+      end if
+    end if
+  end for
+  let x = take(g: inout g, v: xv, heap: steps[n - 1].heap)
+  // Each part is taken out of the one before it.
+  var parts = [cvar(g: g, n: name)]
+  for k in 0..(n - 1) do
+    if (k < len(parts)) and (k < len(ats)) then
+      if steps[k].kind == "field" then
+        let part = bind(g: inout g, rhs: "vow_steal(" ++ parts[k] ++ ", " ++ int_to_str(steps[k].field) ++ ")")
+        set parts = push(list: parts, item: part)
+      else
+        let part = bind(g: inout g, rhs: "vlist_steal(" ++ parts[k] ++ ", " ++ ats[k] ++ ")")
+        set parts = push(list: parts, item: part)
+      end if
+    end if
+  end for
+  // The last is given the value, and each is put back.
+  var held = x
+  var k = n - 1
+  while k >= 0 invariant k < n do
+    if (k < len(parts)) and (k < len(ats)) then
+      let st = steps[k]
+      let c = parts[k]
+      if st.kind == "field" then
+        let slot = "VP(" ++ c ++ ")[" ++ int_to_str(st.field) ++ "]"
+        line(g: inout g, s: c ++ " = vow_with(" ++ c ++ ");")
+        if st.heap then
+          line(g: inout g, s: "vdrop(" ++ slot ++ ");")
+        end if
+        line(g: inout g, s: slot ++ " = " ++ held ++ ";")
+      elif st.kind == "index" then
+        line(g: inout g, s: c ++ " = vlist_set_at(" ++ c ++ ", " ++ ats[k] ++ ", " ++ held ++ ");")
+      else
+        line(g: inout g, s: c ++ " = " ++ map_ops(st.ty) ++ "_insert(" ++ c ++ ", " ++ ats[k] ++ ", " ++ held ++ ", " ++ map_flags(st.ty) ++ ");")
+      end if
+      set held = c
+    end if
+    set k = k - 1
+  end while
+end fn gen_path_set
+
 // Whether two index expressions are the same variable or the same literal.
 fn same_place(a: Expr, b: Expr) -> Bool do
   match a.kind
@@ -1821,10 +2090,22 @@ fn gen_plain_stmt(g: inout Gen, s: Stmt) do
     end if
     if heap then
       let mid = move_candidate(g: g, value: value, name: name)
-      set g = g with (move_id: mid, moved: false)
+      var ids: List<Int> = []
       if mid >= 0 then
-        set g = g with (steal_ids: steal_candidates(g: g, value: value, name: name))
+        set ids = steal_candidates(g: g, value: value, name: name)
       end if
+      if not g.contracts then
+        // A place more than two steps into the variable, or two steps that the
+        // candidates above do not cover (an element of an element).
+        let pu = path_update(g: g, value: value, name: name)
+        let deep = len(pu.steps)
+        if (deep >= 3) or ((deep == 2) and (len(ids) == 0)) then
+          gen_path_set(g: inout g, name: name, pu: pu)
+          flush(inout g)
+          return
+        end if
+      end if
+      set g = g with (move_id: mid, moved: false, steal_ids: ids)
     end if
     let v = gen_top(g: inout g, e: value)
     let moved = g.moved

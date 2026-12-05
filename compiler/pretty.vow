@@ -76,6 +76,14 @@ fn pretty_expr(e: Expr) -> String do
   case Hole(name: n) then
     return "?" ++ n
   case Call(callee: c, args: a) then
+    match c.kind
+    case Var(name: n) then
+      if n == "0put" then
+        // An assignment to an element (see path_value in the parser).
+        return "set_at(" ++ pretty_args(a) ++ ")"
+      end if
+    else
+    end match
     return pretty_expr(c) ++ "(" ++ pretty_args(a) ++ ")"
   case ListLit(items: items) then
     var parts: List<String> = []
