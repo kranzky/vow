@@ -1,0 +1,9 @@
+// error: expected 'else' in the conditional expression
+// language: 0.9
+fn larger(a: Int, b: Int) -> Int do
+  let m = if a > b then a
+  return m
+end fn larger
+
+fn main() do
+end fn main

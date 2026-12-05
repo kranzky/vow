@@ -1,0 +1,11 @@
+// error: cannot prove postcondition of 'value': result > 0
+// language: 0.9
+// What a case binds is only what the variant's field promises.
+fn value(o: Option<Int>) -> Int
+  ensures result > 0
+do
+  return match o case Some(value: v) then v case None then 1 end match
+end fn value
+
+fn main() do
+end fn main

@@ -92,6 +92,9 @@ fn types_in_expr(e: Expr, info: Info, out: inout List<String>) do
     types_in_expr(e: hi, info: info, out: inout out)
     types_in_expr(e: b, info: info, out: inout out)
   else
+    for part in branch_exprs(e) do
+      types_in_expr(e: part, info: info, out: inout out)
+    end for
   end match
 end fn types_in_expr
 

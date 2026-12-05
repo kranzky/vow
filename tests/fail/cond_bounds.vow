@@ -1,0 +1,9 @@
+// error: cannot prove index in bounds: 0 <= i < len(xs)
+// language: 0.9
+// A branch is proved where it runs: knowing i < len(xs) is not knowing 0 <= i.
+fn pick(xs: List<Int>, i: Int) -> Int do
+  return if i < len(xs) then xs[i] else 0
+end fn pick
+
+fn main() do
+end fn main

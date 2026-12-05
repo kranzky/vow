@@ -1131,6 +1131,15 @@ fn target_of(src: Source, text: String, line: Int, w: Word) -> Target do
     if q.file >= 0 then
       return Target.TQuant(pos: q)
     end if
+    // A name that a case of a match expression binds.
+    var cp = Pos(file: -1, line: 0, col: 0)
+    for e in fn_exprs(f) do
+      case_at(e: e, line: line, name: w.text, at: inout cp)
+    end for
+    if cp.file >= 0 then
+      let at = name_pos(l: line_of(text: text, line: cp.line), pos: cp, name: w.text, binder: true)
+      return Target.TLocal(l: Binding(found: true, pos: at, from: cp.line, upto: host.upto, ty: "", value: Option.None))
+    end if
   case None then
     if label then
       return Target.TNone
@@ -1400,6 +1409,7 @@ fn children(e: Expr) -> List<Expr> do
   case Quant(q: q, name: n, lo: lo, hi: hi, body: b) then
     set out = [lo, hi, b]
   else
+    set out = branch_exprs(e)
   end match
   return out
 end fn children
@@ -1445,3 +1455,28 @@ fn quant_at(e: Expr, line: Int, name: String, at: inout Pos) do
     quant_at(e: c, line: line, name: name, at: inout at)
   end for
 end fn quant_at
+
+// The case of a match expression that binds name for line: of those that begin on or
+// before the line, the last.
+fn case_at(e: Expr, line: Int, name: String, at: inout Pos) do
+  match e.kind
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    for cs in cases do
+      if (cs.pos.file == 0) and (cs.pos.line <= line) and (cs.pos.line >= at.line) then
+        match cs.pat
+        case PVariant(name: vn, binds: binds) then
+          for bd in binds do
+            if bd.binder == name then
+              set at = cs.pos
+            end if
+          end for
+        else
+        end match
+      end if
+    end for
+  else
+  end match
+  for c in children(e) do
+    case_at(e: c, line: line, name: name, at: inout at)
+  end for
+end fn case_at

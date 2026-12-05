@@ -41,6 +41,9 @@ INT, BOOL, LIST, TREE, OPT = "Int", "Bool", "List<Int>", "Tree", "Option<Int>"
 #   ("lit", n) ("bool", b) ("var", name) ("bin", op, a, b) ("neg", a) ("not", a)
 #   ("call", f, [(label, e)]) ("idx", a, i) ("field", a, name) ("len", a)
 #   ("quant", "forall"|"exists", var, lo, hi, body) ("old", name) ("raw", text)
+#   ("cond", c, a, b): if c then a else b
+#   ("optm", opt, binder, some, none): match opt case Some(value: binder) then some
+#   case None then none end match
 
 
 def render(e, top=True):
@@ -72,6 +75,13 @@ def render(e, top=True):
         return s if top else "(" + s + ")"
     if k == "old":
         return "old(" + e[1] + ")"
+    if k == "cond":
+        # As the compiler prints it: a conditional in the else branch is an elif.
+        rest = "el" + render(e[3]) if e[3][0] == "cond" else "else " + render(e[3])
+        s = f"if {render(e[1])} then {render(e[2])} {rest}"
+        return s if top else "(" + s + ")"
+    if k == "optm":
+        return f"match {render(e[1])} case Some(value: {e[2]}) then {render(e[3])} case None then {render(e[4])} end match"
     raise ValueError(k)
 
 
@@ -519,7 +529,18 @@ class Gen:
             choices += ["generic"]
         if self.tree and self.vars_of(env, lambda t: t == TREE):
             choices += ["tree"]
+        choices += ["cond"]
+        opts = self.vars_of(env, lambda t: t == OPT)
+        if opts:
+            choices += ["optm"]
         c = self.r.choice(choices)
+        if c == "cond":
+            return ("cond", self.bool_expr(env, d + 1, spec), self.int_expr(env, d + 1, spec), self.int_expr(env, d + 1, spec))
+        if c == "optm":
+            b = self.fresh("m")
+            inner = dict(env)
+            inner[b] = (INT, False)
+            return ("optm", ("var", self.r.choice(opts)), b, self.int_expr(inner, d + 1, spec), self.int_expr(env, d + 1, spec))
         if c == "lit" or (c == "var" and not ints):
             return ("lit", self.small())
         if c == "var":
@@ -586,6 +607,8 @@ class Gen:
             q = self.quant(env)
             if q:
                 return q
+        if d < 2 and r < 0.53:
+            return ("cond", self.bool_expr(env, d + 1, spec), self.bool_expr(env, d + 1, spec), self.bool_expr(env, d + 1, spec))
         bools = self.vars_of(env, lambda t: t == BOOL)
         if bools and r < 0.55:
             return ("var", self.r.choice(bools))

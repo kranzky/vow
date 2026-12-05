@@ -1,0 +1,8 @@
+// error: the 'else' branch must be Int, as the first value is, but this is String
+// language: 0.9
+fn pick(first: Bool) -> Int do
+  return if first then 1 else "two"
+end fn pick
+
+fn main() do
+end fn main

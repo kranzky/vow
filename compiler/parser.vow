@@ -19,6 +19,8 @@ struct Parser
   depth: Int,
   blocks: Int,
   high: Int,
+  // How many 'if' statements the parser is inside (see parse_if_expr).
+  ifs: Int,
 end struct Parser
 
 // alias is "" and names is empty for an import that merges the whole file;
@@ -38,7 +40,7 @@ struct Parsed
 end struct Parsed
 
 fn new_parser(toks: List<Token> where len(it) > 0, first_id: Int) -> Parser do
-  return Parser(toks: toks, pos: 0, next_id: first_id, err: Option.None, ret_kind: "", tried: false, depth: 0, blocks: 0, high: 0)
+  return Parser(toks: toks, pos: 0, next_id: first_id, err: Option.None, ret_kind: "", tried: false, depth: 0, blocks: 0, high: 0, ifs: 0)
 end fn new_parser
 
 // The most levels that expressions, types and blocks can have. Every pass after the
@@ -684,7 +686,11 @@ fn parse_stmt(p: inout Parser) -> Stmt do
     return Stmt(pos: pos, kind: SK.Set(name: name.text, value: parse_value(inout p)))
   case "return" then
     let k = advance(inout p)
-    if bare_return_follower(peek(p)) then
+    // An 'if' or 'match' on the line of the 'return' is the value returned; on a line
+    // of its own it is the next statement.
+    let nx = peek(p)
+    let value_follows = (nx.kind == "keyword") and ((nx.text == "if") or (nx.text == "match")) and (nx.pos.line == pos.line)
+    if bare_return_follower(nx) and not value_follows then
       return Stmt(pos: pos, kind: SK.Return(value: Option.None))
     end if
     return Stmt(pos: pos, kind: SK.Return(value: Option.Some(value: parse_expr(inout p))))
@@ -693,6 +699,7 @@ fn parse_stmt(p: inout Parser) -> Stmt do
     var arms: List<Arm> = []
     let c = parse_expr(inout p)
     let th = expect(p: inout p, text: "then", ctx: "after the if condition")
+    set p = p with (ifs: p.ifs + 1)
     set arms = push(list: arms, item: Arm(cond: c, body: parse_block(inout p)))
     var els: Option<List<Stmt>> = Option.None
     var more = true
@@ -709,6 +716,7 @@ fn parse_stmt(p: inout Parser) -> Stmt do
       end if
     end while
     close_block(p: inout p, what: "if", name: "", opened: pos)
+    set p = p with (ifs: p.ifs - 1)
     return Stmt(pos: pos, kind: SK.If(arms: arms, els: els))
   case "while" then
     let k = advance(inout p)
@@ -884,6 +892,7 @@ fn parse_expr_ops(p: inout Parser, ops: List<String>) -> Expr do
       end if
     end if
     let _ = advance(inout p)
+    bare_if(p: inout p, op: op)
     let right = parse_unary(inout p)
     set left = mk(p: inout p, pos: left.pos, kind: EK.Binary(op: op, l: left, r: right))
     set first = op
@@ -892,6 +901,16 @@ fn parse_expr_ops(p: inout Parser, ops: List<String>) -> Expr do
   end while
   return left
 end fn parse_expr_ops
+
+// A conditional expression has no end of its own, so as the operand of an operator
+// it is in parentheses: in 'x + if c then a else b * 2' it would not be clear what
+// the '*' multiplies.
+fn bare_if(p: inout Parser, op: String) do
+  if is_tok(p: p, text: "if") then
+    let d = diag(pos: peek(p).pos, msg: "a conditional expression after '" ++ op ++ "' needs parentheses")
+    fail(p: inout p, d: with_note(d: d, note: "write '" ++ op ++ " (if c then a else b)'"))
+  end if
+end fn bare_if
 
 fn parse_unary(p: inout Parser) -> Expr do
   let t = peek(p)
@@ -909,6 +928,7 @@ fn parse_unary(p: inout Parser) -> Expr do
     set p = p with (high: 1)
   elif ((t.kind == "sym") and (t.text == "-")) or ((t.kind == "keyword") and (t.text == "not")) then
     let _ = advance(inout p)
+    bare_if(p: inout p, op: t.text)
     let x = parse_unary(inout p)
     set e = mk(p: inout p, pos: t.pos, kind: EK.Unary(op: t.text, x: x))
     rise(p: inout p, pos: t.pos, h: p.high + 1)
@@ -1022,6 +1042,10 @@ fn parse_primary(p: inout Parser) -> Expr do
       return parse_quant(p: inout p, q: t.text, pos: pos)
     case "exists" then
       return parse_quant(p: inout p, q: t.text, pos: pos)
+    case "if" then
+      return parse_if_expr(p: inout p, pos: pos)
+    case "match" then
+      return parse_match_expr(p: inout p, pos: pos)
     else
     end match
   elif t.kind == "sym" then
@@ -1049,13 +1073,7 @@ fn parse_primary(p: inout Parser) -> Expr do
     else
     end match
   end if
-  var d = diag(pos: pos, msg: "expected an expression, found " ++ describe(t))
-  if (t.kind == "keyword") and ((t.text == "if") or (t.text == "match")) then
-    // What an author of other languages writes for a value that depends on a
-    // condition.
-    set d = with_note(d: d, note: "'" ++ t.text ++ "' is a statement, not an expression: declare a 'var' and 'set' it in each branch")
-  end if
-  fail(p: inout p, d: d)
+  fail(p: inout p, d: diag(pos: pos, msg: "expected an expression, found " ++ describe(t)))
   return mk(p: inout p, pos: pos, kind: EK.IntLit(value: 0))
 end fn parse_primary
 
@@ -1072,3 +1090,64 @@ fn parse_quant(p: inout Parser, q: String, pos: Pos) -> Expr do
   rise(p: inout p, pos: pos, h: higher(p: p, h: h) + 1)
   return mk(p: inout p, pos: pos, kind: EK.Quant(q: q, name: v.text, lo: lo, hi: hi, body: body))
 end fn parse_quant
+
+// A conditional expression, after its 'if' (or an 'elif', which continues one):
+// 'if c then a else b'. It has no 'end', and each branch is a whole expression, so as
+// an operand of an operator it needs parentheses.
+fn parse_if_expr(p: inout Parser, pos: Pos) -> Expr do
+  let c = parse_expr(inout p)
+  var h = p.high
+  let _ = expect(p: inout p, text: "then", ctx: "after the condition")
+  let a = parse_expr(inout p)
+  set h = higher(p: p, h: h)
+  var b = Expr(id: -1, pos: pos, kind: EK.IntLit(value: 0))
+  let t = peek(p)
+  if is_tok(p: p, text: "elif") then
+    let k = advance(inout p)
+    set b = parse_if_expr(p: inout p, pos: k.pos)
+  elif is_tok(p: p, text: "else") then
+    let k = advance(inout p)
+    set b = parse_expr(inout p)
+    let e1 = peek(p)
+    let e2 = peek_at(p: p, k: 1)
+    // An 'end if' here closes an 'if' statement, if the expression is in one;
+    // otherwise it was written for the expression, which has none.
+    if (p.ifs == 0) and (e1.kind == "keyword") and (e1.text == "end") and (e2.kind == "keyword") and (e2.text == "if") then
+      let d = diag(pos: e1.pos, msg: "a conditional expression has no 'end if'")
+      fail(p: inout p, d: with_note(d: d, note: "it is 'if c then a else b', and ends where the expression after 'else' ends"))
+    end if
+  else
+    let d = diag(pos: t.pos, msg: "expected 'else' in the conditional expression, found " ++ describe(t))
+    fail(p: inout p, d: with_note(d: d, note: "an 'if' that gives a value is 'if c then a else b': each branch is one expression, and there is always an 'else'"))
+  end if
+  rise(p: inout p, pos: pos, h: higher(p: p, h: h) + 1)
+  return mk(p: inout p, pos: pos, kind: EK.IfE(cond: c, yes: a, no: b))
+end fn parse_if_expr
+
+// A match expression, after its 'match':
+// 'match x case A then a case B(f: v) then b else c end match'.
+fn parse_match_expr(p: inout Parser, pos: Pos) -> Expr do
+  let scrut = parse_expr(inout p)
+  var h = p.high
+  var cases: List<ECase> = []
+  while is_tok(p: p, text: "case") do
+    let cpos = advance(inout p).pos
+    let pat = parse_pattern(inout p)
+    let _ = expect(p: inout p, text: "then", ctx: "after the pattern")
+    let value = parse_expr(inout p)
+    set h = higher(p: p, h: h)
+    set cases = push(list: cases, item: ECase(pat: pat, value: value, pos: cpos))
+  end while
+  var els: Option<Expr> = Option.None
+  if accept(p: inout p, text: "else") then
+    set els = Option.Some(value: parse_expr(inout p))
+    set h = higher(p: p, h: h)
+  end if
+  if (len(cases) == 0) and not failed(p) then
+    let t = peek(p)
+    fail(p: inout p, d: diag(pos: t.pos, msg: "expected 'case' in the match expression, found " ++ describe(t)))
+  end if
+  close_block(p: inout p, what: "match", name: "", opened: pos)
+  rise(p: inout p, pos: pos, h: h + 1)
+  return mk(p: inout p, pos: pos, kind: EK.MatchE(scrut: scrut, cases: cases, els: els))
+end fn parse_match_expr

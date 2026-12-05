@@ -82,8 +82,15 @@ each, with seven more cases; both programs pass all 100.
   wanted says what to write.
 - `TASK.md` and the tests, as above.
 
-Not changed, because each is a decision about the language or the library: 1, 2, 4, 5
-and 7, and the library functions in 3.
+Not changed at the time, because each is a decision about the language or the
+library: 1, 2, 4, 5 and 7, and the library functions in 3. Decided since, and done:
+
+- 3: `std/text` has `trim_any`, `skip_any`, `skip_to_any`, `find_any`, `split_any`,
+  `fields`, `pad_int`, `decimal` and `parse_decimal`, and `std/time` has `parse_date`.
+- 1 and half of 5: `if` and `match` are expressions as well as statements
+  (`let w = if t > 0 then t else 0`), and a contract can look inside an `Option` or a
+  `Result` with a match expression, which is what made the author use sentinel
+  integers.
 
 ### Limits of this run
 

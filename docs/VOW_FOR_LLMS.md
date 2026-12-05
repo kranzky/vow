@@ -117,11 +117,16 @@ Check your code against this list before running the compiler.
     for `x + 1.0` is not provable (it is false for NaN and large `x`). Test what you need
     with `check` (`check total >= 0.0`), then rely on it.
 14. **Statements start with a keyword or a call.** `x = 1` is not a statement; use
-    `set x = 1`. A bare expression that is not a call is an error. `if` and `match`
-    are statements only: there is no conditional expression, so a value that depends
-    on a condition is a `var` set in the branches (`var w = 0`, then `if t > 0 then
-    set w = t end if`). A function returns one value: for two, declare a struct, or
-    return an `Option` or a `Result`.
+    `set x = 1`. A bare expression that is not a call is an error. A function returns
+    one value: for two, declare a struct, or return an `Option` or a `Result`.
+    **`if` and `match` are also expressions.** `let w = if t > 0 then t else 0` (with
+    `elif` for more conditions) has no `end` and always an `else`; inside an operator
+    it is in parentheses: `n + (if up then 1 else -1)`. `let code = match cmd case
+    "check" then 0 case "balance" then 1 else 2 end match` ends with `end match` and
+    binds names as the statement does (`case Some(value: v) then v + 1`). Only the
+    value chosen is evaluated, and it is proved where it is chosen, so
+    `if (0 <= i) and (i < len(xs)) then xs[i] else 0` is in bounds. Both may be used
+    in contracts. A value may not pass a variable `inout`.
 15. **`exit` and `panic` end a path.** Code after them in the same block is an
     "unreachable statement" error, and a function that returns a value may end a
     branch with either in place of a `return`.
@@ -708,10 +713,20 @@ fn parse_line(text: String, line: Int) -> Result<Setting, String> do
 end fn parse_line
 ```
 
-Contracts cannot look inside a `Result` (or an `Option`), but its type can: a function
-returning `Result<Nat, String>` must return an `Ok` value that is a `Nat`, and
-`let n = try f(...)` then knows `n >= 0`. For a fact that relates the value to the
-arguments, return a struct whose field refinement says it.
+A contract says what a `Result` or an `Option` holds with a match expression, and a
+caller that matches on the result, or takes it with `try`, then knows it:
+
+```
+fn index_of(s: String, c: Int) -> Option<Int>
+  ensures match result case Some(value: i) then (0 <= i) and (i < len(s)) and (s[i] == c) case None then true end match
+do
+  let at = find_byte(s: s, c: c, from: 0)
+  return if at >= 0 then Option.Some(value: at) else Option.None
+end fn index_of
+```
+
+(The type can say it too, when the fact is about the value alone: a function returning
+`Result<Nat, String>` must return an `Ok` value that is a `Nat`.)
 
 A function that can only succeed or fail returns `Result<Unit, E>`, writes
 `return Result.Ok` (no value), and its callers write `try check(...)` as a statement.
@@ -782,6 +797,9 @@ field too. Several fields may be updated in one `with`, as long as no field's ne
 value reads another field that is being moved. What copies: reading the field into a
 `let` first and updating from that (the `let` shares it), and `s.counts` passed to a
 function of your own.
+
+The same updates stay in place in a branch of a conditional or match expression:
+`set xs = if keep then push(list: xs, item: v) else xs` copies nothing.
 
 **Performance: update in place with `set x = op(x, ...)`.** Values are immutable, but
 when a value has only one reference, `push`, `set_at`, `with`, `insert` and `++` update

@@ -521,6 +521,9 @@ fn inout_in_expr(e: Expr, out: inout List<String>) do
     inout_in_expr(e: hi, out: inout out)
     inout_in_expr(e: b, out: inout out)
   else
+    for part in branch_exprs(e) do
+      inout_in_expr(e: part, out: inout out)
+    end for
   end match
 end fn inout_in_expr
 
@@ -785,6 +788,9 @@ fn uses_of(e: Expr, name: String, out: inout List<String>) do
     uses_of(e: hi, name: name, out: inout out)
     uses_of(e: b, name: name, out: inout out)
   else
+    for part in branch_exprs(e) do
+      uses_of(e: part, name: name, out: inout out)
+    end for
   end match
 end fn uses_of
 
@@ -1405,6 +1411,9 @@ fn fast_expr(g: Gen, e: Expr, name: String, bad: inout Bool) do
     fast_expr(g: g, e: hi, name: name, bad: inout bad)
     fast_expr(g: g, e: b, name: name, bad: inout bad)
   else
+    for part in branch_exprs(e) do
+      fast_expr(g: g, e: part, name: name, bad: inout bad)
+    end for
   end match
 end fn fast_expr
 
@@ -1529,7 +1538,24 @@ fn indexed_expr(g: Gen, e: Expr, reads: inout List<String>, types: inout Map<Str
     indexed_expr(g: g, e: lo, reads: inout reads, types: inout types)
     indexed_expr(g: g, e: hi, reads: inout reads, types: inout types)
     indexed_expr(g: g, e: b, reads: inout reads, types: inout types)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    for part in branch_exprs(e) do
+      indexed_expr(g: g, e: part, reads: inout reads, types: inout types)
+    end for
+    // A name a case binds is not a variable the loop could hold a pointer into. (No
+    // other variable in scope has its name: there is no shadowing.)
+    let bound = case_binders(cases)
+    var kept: List<String> = []
+    for n in reads do
+      if not contains_str(xs: bound, x: n) then
+        set kept = push(list: kept, item: n)
+      end if
+    end for
+    set reads = kept
   else
+    for part in branch_exprs(e) do
+      indexed_expr(g: g, e: part, reads: inout reads, types: inout types)
+    end for
   end match
 end fn indexed_expr
 
@@ -1789,6 +1815,11 @@ fn gen_plain_stmt(g: inout Gen, s: Stmt) do
     end if
     let heap = heap_of(g: g, e: value)
     if heap then
+      if gen_set_branches(g: inout g, s: s, name: name, value: value) then
+        return
+      end if
+    end if
+    if heap then
       let mid = move_candidate(g: g, value: value, name: name)
       set g = g with (move_id: mid, moved: false)
       if mid >= 0 then
@@ -1978,6 +2009,36 @@ end fn gen_plain_stmt
 
 // Code that panics unless the specification e holds. It can be generated in the middle
 // of an expression: it keeps its own temporaries and leaves the statement's state alone.
+// `set x = if c then a else b` (or a match expression) for a value on the heap is
+// generated as the statement that sets x in each branch: then a branch that updates x,
+// as in `set xs = if keep then push(list: xs, item: v) else xs`, moves x's old value
+// into the update, as the statement `set xs = push(list: xs, item: v)` does, and does
+// not copy it. True if value was one of these, and then it is generated.
+fn gen_set_branches(g: inout Gen, s: Stmt, name: String, value: Expr) -> Bool do
+  match value.kind
+  case IfE(cond: c, yes: a, no: b) then
+    let yes = [Stmt(pos: s.pos, kind: SK.Set(name: name, value: a))]
+    let no = [Stmt(pos: s.pos, kind: SK.Set(name: name, value: b))]
+    gen_if(g: inout g, arms: [Arm(cond: c, body: yes)], els: Option.Some(value: no))
+    return true
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    var out: List<Case> = []
+    for cs in cases do
+      set out = push(list: out, item: Case(pat: cs.pat, body: [Stmt(pos: s.pos, kind: SK.Set(name: name, value: cs.value))], pos: cs.pos))
+    end for
+    var rest: Option<List<Stmt>> = Option.None
+    match els
+    case Some(value: x) then
+      set rest = Option.Some(value: [Stmt(pos: s.pos, kind: SK.Set(name: name, value: x))])
+    case None then
+    end match
+    gen_match(g: inout g, scrut: sc, cases: out, els: rest)
+    return true
+  else
+    return false
+  end match
+end fn gen_set_branches
+
 fn gen_check(g: inout Gen, e: Expr, what: String) do
   let io = g.inout_vars
   let mid = g.move_id
@@ -3105,8 +3166,116 @@ fn gen_expr(g: inout Gen, e: Expr) -> Val do
     dedent(inout g)
     line(g: inout g, s: "}")
     return plain_val(t)
+  case IfE(cond: c, yes: x, no: y) then
+    let heap = heap_of(g: g, e: e)
+    let cv = gen_expr(g: inout g, e: c)
+    let t = bind(g: inout g, rhs: "0")
+    line(g: inout g, s: "if (" ++ cv.c ++ ") {")
+    gen_branch(g: inout g, e: x, t: t, heap: heap)
+    line(g: inout g, s: "} else {")
+    gen_branch(g: inout g, e: y, t: t, heap: heap)
+    line(g: inout g, s: "}")
+    return branch_result(g: inout g, t: t, heap: heap)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    return gen_match_expr(g: inout g, e: e, scrut: sc, cases: cases, els: els)
   end match
 end fn gen_expr
+
+// One branch of a conditional or match expression: only the branch chosen is
+// evaluated, and its value goes to t, which owns it (a borrowed value is counted
+// once more; what else the branch made is released before the branch ends).
+fn gen_branch(g: inout Gen, e: Expr, t: String, heap: Bool) do
+  indent(inout g)
+  push_frame(inout g)
+  let v = gen_expr(g: inout g, e: e)
+  let o = take(g: inout g, v: v, heap: heap)
+  line(g: inout g, s: t ++ " = " ++ o ++ ";")
+  pop_frame(inout g)
+  dedent(inout g)
+end fn gen_branch
+
+fn branch_result(g: inout Gen, t: String, heap: Bool) -> Val do
+  if heap then
+    set g = g with (temps: push(list: g.temps, item: t))
+  end if
+  return Val(c: t, owned: heap)
+end fn branch_result
+
+// A match expression, as a chain of C ifs: each pattern's test is one comparison. A
+// case's names are C variables of their own, read from the value matched, which
+// outlives the expression: it is a variable no case can change (a case's value has
+// no inout argument) or a temporary of the statement.
+fn gen_match_expr(g: inout Gen, e: Expr, scrut: Expr, cases: List<ECase>, els: Option<Expr>) -> Val do
+  let heap = heap_of(g: g, e: e)
+  let st = type_of(info: g.info, e: scrut)
+  let sv = gen_expr(g: inout g, e: scrut)
+  var variants: List<VariantInfo> = []
+  var tag = sv.c
+  match variants_of(info: g.info, t: st)
+  case Some(value: vs) then
+    set variants = vs
+    set tag = bind(g: inout g, rhs: "VP(" ++ sv.c ++ ")[0]")
+  case None then
+  end match
+  let t = bind(g: inout g, rhs: "0")
+  var first = true
+  for cs in cases do
+    var cond = ""
+    match cs.pat
+    case PInt(value: n) then
+      set cond = "VI(" ++ tag ++ ") == " ++ c_int(n)
+    case PStr(value: s) then
+      let l = str_lit(g: inout g, s: s)
+      set cond = "vstr_eq(" ++ tag ++ ", " ++ l ++ ")"
+    case PVariant(name: name, binds: binds) then
+      set cond = tag ++ " == " ++ int_to_str(find_variant(vs: variants, name: name))
+    end match
+    if first then
+      line(g: inout g, s: "if (" ++ cond ++ ") {")
+    else
+      line(g: inout g, s: "} else if (" ++ cond ++ ") {")
+    end if
+    set first = false
+    let saved = g.spec_binds
+    match cs.pat
+    case PVariant(name: name, binds: binds) then
+      let vi = find_variant(vs: variants, name: name)
+      if vi >= 0 then
+        let fields = variants[vi].fields
+        for b in binds do
+          let fi = find_field(fields: fields, name: b.field)
+          let cn = "m_" ++ fresh_tmp(inout g) ++ "_" ++ b.binder
+          indent(inout g)
+          line(g: inout g, s: "V " ++ cn ++ " = VP(" ++ sv.c ++ ")[" ++ int_to_str(fi + 1) ++ "];")
+          dedent(inout g)
+          set g = g with (spec_binds: insert(map: g.spec_binds, key: b.binder, value: cn))
+        end for
+      end if
+    else
+    end match
+    gen_branch(g: inout g, e: cs.value, t: t, heap: heap)
+    set g = g with (spec_binds: saved)
+  end for
+  match els
+  case Some(value: x) then
+    if first then
+      line(g: inout g, s: "{")
+    else
+      line(g: inout g, s: "} else {")
+    end if
+    gen_branch(g: inout g, e: x, t: t, heap: heap)
+    line(g: inout g, s: "}")
+  case None then
+    if not first then
+      line(g: inout g, s: "} else {")
+      indent(inout g)
+      line(g: inout g, s: "vow_panic(\"unreachable: corrupt enum tag\");")
+      dedent(inout g)
+      line(g: inout g, s: "}")
+    end if
+  end match
+  return branch_result(g: inout g, t: t, heap: heap)
+end fn gen_match_expr
 
 fn gen_binary(g: inout Gen, op: String, l: Expr, r: Expr) -> Val do
   if (op == "and") or (op == "or") or (op == "implies") then

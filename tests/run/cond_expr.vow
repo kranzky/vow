@@ -1,0 +1,134 @@
+// language: 0.9
+// 'if' and 'match' as values: a conditional expression and a match expression.
+import "std/text.vow" (pad_int)
+
+enum Shape
+  Circle(r: Int where it >= 0),
+  Rect(w: Int, h: Int),
+  Dot,
+end enum Shape
+
+struct Acc
+  names: List<String>,
+  best: Option<Int>,
+end struct Acc
+
+struct Tally
+  seen: HashMap<Int, Int>,
+  odd: List<Int>,
+end struct Tally
+
+fn abs(n: Int) -> Int do
+  return if n < 0 then 0 - n else n
+end fn abs
+
+fn sign(n: Int) -> Int
+  ensures result == (if n < 0 then -1 elif n == 0 then 0 else 1)
+do
+  return if n < 0 then -1 elif n == 0 then 0 else 1
+end fn sign
+
+fn at(xs: List<Int>, i: Int) -> Int
+  ensures ((0 <= i) and (i < len(xs))) implies (result == xs[i])
+do
+  // Only the branch chosen is evaluated, and proved in bounds where it is chosen.
+  return if (0 <= i) and (i < len(xs)) then xs[i] else 0
+end fn at
+
+fn area(s: Shape) -> Int
+  ensures match s case Circle(r: r) then result >= 0 else true end match
+do
+  return match s
+  case Circle(r: r) then (r * r) * 3
+  case Rect(w: w, h: h) then w * h
+  case Dot then 0
+  end match
+end fn area
+
+fn code(cmd: String) -> Int
+  ensures (0 <= result) and (result <= 3)
+do
+  let c = match cmd case "check" then 0 case "balance" then 1 case "register" then 2 else 3 end match
+  return c
+end fn code
+
+fn first_or(xs: List<String>, default: String) -> String do
+  return if len(xs) > 0 then xs[0] else default
+end fn first_or
+
+fn value(o: Option<Int>) -> Int
+  ensures match o case Some(value: v) then result == v case None then result == 0 end match
+do
+  return match o case Some(value: v) then v case None then 0 end match
+end fn value
+
+fn checked(o: Option<Int>) -> Option<Int>
+  ensures match result case Some(value: v) then v >= 0 case None then true end match
+do
+  return match o
+  case Some(value: v) then if v >= 0 then Option.Some(value: v) else Option.None
+  case None then Option.None
+  end match
+end fn checked
+
+// A conditional expression that ends an 'if' statement's block: the 'end if' after it
+// is the statement's.
+fn nested(a: Int, b: Int) -> Int do
+  var out = 0
+  if a > 0 then
+    set out = if b > 0 then a else b
+  end if
+  if a > 5 then
+    let y = if b > 1 then 1 else 2
+    set out = out + y
+  elif a > 3 then
+    set out = if b > 0 then 1 elif b < -5 then 2 else 3
+  else
+    set out = 0 - (if b > 0 then a else b)
+  end if
+  return out
+end fn nested
+
+fn main() uses console do
+  print(to_str(abs(-5)) ++ " " ++ to_str(sign(-9)) ++ to_str(sign(0)) ++ to_str(sign(4)) ++ " " ++ to_str(at(xs: [1, 2, 3], i: 2)) ++ to_str(at(xs: [1, 2, 3], i: 7)) ++ "\n")
+  print(to_str(area(Shape.Circle(r: 2))) ++ " " ++ to_str(area(Shape.Rect(w: 3, h: 4))) ++ " " ++ to_str(area(Shape.Dot)) ++ "\n")
+  print(to_str(code("check")) ++ to_str(code("balance")) ++ to_str(code("register")) ++ to_str(code("x")) ++ "\n")
+  let none: List<String> = []
+  print(first_or(xs: ["a", "b"], default: "z") ++ first_or(xs: none, default: "z") ++ "\n")
+  print(to_str(value(Option.Some(value: 7))) ++ to_str(value(Option.None)) ++ " " ++ to_str(value(checked(Option.Some(value: -3)))) ++ to_str(value(checked(Option.Some(value: 3)))) ++ "\n")
+  // As an operand, a conditional is in parentheses.
+  let n = 10 + (if code("check") == 0 then 1 else 2)
+  let label = "n is " ++ (if (n % 2) == 0 then "even" else "odd")
+  print(label ++ " " ++ to_str(n) ++ "\n")
+  // The empty list takes its type from the other branch.
+  let ys = if n > 100 then [] else [n, n + 1]
+  let names = if n > 100 then ["big"] else []
+  print(to_str(len(ys)) ++ to_str(len(names)) ++ "\n")
+  var acc = Acc(names: [], best: Option.None)
+  for i in 0..4 do
+    set acc = acc with (names: push(list: acc.names, item: if (i % 2) == 0 then "even" else pad_int(n: i, width: 2)),
+      best: match acc.best case Some(value: b) then Option.Some(value: if i > b then i else b) case None then Option.Some(value: i) end match)
+  end for
+  print(join(parts: acc.names, sep: ",") ++ " " ++ to_str(value(acc.best)) ++ "\n")
+  let s = Shape.Rect(w: 2, h: 5)
+  let kind = match s
+  case Circle(r: r) then "circle " ++ to_str(r)
+  case Rect(w: w, h: h) then
+      if w == h then "square" else "rect " ++ to_str(w) ++ "x" ++ to_str(h)
+  case Dot then "dot"
+  end match
+  print(kind ++ "\n")
+  var kept: List<Int> = []
+  var tally = Tally(seen: {}, odd: [])
+  var last: Option<Int> = Option.None
+  for i in 0..300000 do
+    // An update in one branch of a conditional: in place, as the statement is.
+    set kept = if (i % 3) == 0 then kept else push(list: kept, item: i)
+    set tally = if (i % 2) == 1 then tally with (odd: push(list: tally.odd, item: i)) else tally with (seen: insert(map: tally.seen, key: i % 1000, value: i))
+    set last = match last case Some(value: v) then Option.Some(value: v + 1) case None then Option.Some(value: 0) end match
+  end for
+  print(to_str(len(kept)) ++ " " ++ to_str(len(tally.odd)) ++ " " ++ to_str(len(tally.seen)) ++ " " ++ to_str(value_or(opt: last, default: -1)) ++ "\n")
+  print(to_str(nested(a: 7, b: 2)) ++ " " ++ to_str(nested(a: 4, b: -9)) ++ " " ++ to_str(nested(a: -1, b: 3)) ++ "\n")
+  assert abs(-3) == 3
+  assert sign(5) == 1
+end fn main

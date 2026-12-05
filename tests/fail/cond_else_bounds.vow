@@ -1,0 +1,9 @@
+// error: cannot prove index in bounds: 0 <= 0 < len(xs)
+// language: 0.9
+// The 'else' branch knows only that the condition was false.
+fn first(xs: List<Int>) -> Int do
+  return if len(xs) > 0 then 0 else xs[0]
+end fn first
+
+fn main() do
+end fn main

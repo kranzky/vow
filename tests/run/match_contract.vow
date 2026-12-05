@@ -1,0 +1,49 @@
+// language: 0.9
+// Contracts that look inside an Option and a Result, with a match expression: what
+// they say is known to a caller that matches on the result, or takes it with try.
+import "std/text.vow" (find_byte)
+
+// A contract that looks inside the Option: where the result is Some, the index is
+// in the string and holds the byte.
+fn index_of(s: String, c: Int) -> Option<Int>
+  ensures match result case Some(value: i) then (0 <= i) and (i < len(s)) and (s[i] == c) case None then true end match
+do
+  let at = find_byte(s: s, c: c, from: 0)
+  return if at >= 0 then Option.Some(value: at) else Option.None
+end fn index_of
+
+fn digits(s: String) -> Result<Int, String>
+  ensures match result case Ok(value: n) then n >= 0 case Err(error: e) then len(e) > 0 end match
+do
+  var n = 0
+  for i in 0..len(s) invariant n >= 0 do
+    if (s[i] < '0') or (s[i] > '9') then
+      return Result.Err(error: "not a number: " ++ s)
+    end if
+    set n = (n * 10) + (s[i] - '0')
+  end for
+  return Result.Ok(value: n)
+end fn digits
+
+fn before(s: String, c: Int) -> String do
+  match index_of(s: s, c: c)
+  case Some(value: i) then
+    // In bounds by index_of's contract.
+    return slice(of: s, from: 0, to: i)
+  case None then
+    return s
+  end match
+end fn before
+
+fn twice(s: String) -> Result<Int, String> do
+  let n = try digits(s)
+  assert n >= 0
+  return Result.Ok(value: n * 2)
+end fn twice
+
+fn main() uses console do
+  print(before(s: "key=value", c: '=') ++ " " ++ before(s: "plain", c: '=') ++ "\n")
+  let t = twice("21")
+  print(match t case Ok(value: n) then to_str(n) case Err(error: e) then e end match ++ "\n")
+  print((match twice("x1") case Ok(value: n) then to_str(n) case Err(error: e) then e end match) ++ "\n")
+end fn main

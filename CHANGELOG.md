@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- `if` and `match` are expressions as well as statements:
+  ```
+  let w = if t > 0 then t else 0
+  let sign = if n < 0 then -1 elif n == 0 then 0 else 1
+  let code = match cmd case "check" then 0 case "balance" then 1 else 2 end match
+  ```
+  - A conditional expression has no `end` and always an `else`; as the operand of an
+    operator it is in parentheses. A match expression ends with `end match`, binds
+    names as the statement does, and must cover every case as the statement must.
+  - Only the value chosen is evaluated, and it is proved where it is chosen:
+    `if (0 <= i) and (i < len(xs)) then xs[i] else 0` is in bounds.
+  - Both are allowed in contracts, so a contract can say what an `Option` or a
+    `Result` holds, which it could not: `ensures match result case Some(value: i) then
+    s[i] == c case None then true end match`. A caller that matches on the result, or
+    takes it with `try`, knows it.
+  - `set xs = if keep then push(list: xs, item: v) else xs` updates in place.
+  - A value may not pass a variable `inout`; a `return` takes an `if` or `match` on
+    its own line as its value.
+  - `vowc fmt` lays them out, and the language server finds the names a case binds.
 - Extern functions: a C function is declared in Vow and called like any other.
   ```
   extern fn checksum(seed: Int, data: String, size: Int) -> Int
@@ -31,7 +50,6 @@
   results of a first dry run (`bench/agent/RESULTS.md`). What it found is in the
   guide: a name may be used again once its block has ended, a variable may have a
   built-in's name, `print` is buffered, and which updates of a field stay in place.
-  The error for `if` or `match` where a value is wanted says what to write.
 - `remove(map: m, key: k)`: a `Map` or `HashMap` without a key, which there was no
   way to make.
 - `to_str(x)`: the text of an `Int`, a `Float`, a `Bool` or a `String`. (A `Bool` had

@@ -467,12 +467,51 @@ shorthand for the `match` it expands to, and the verifier sees that `match`.
 - Unary: `-e`, `not e`.
 - Bounded quantifiers: `forall i in a..b: P` and `exists i in a..b: P` over `a <= i < b`.
   They are proved symbolically in specifications and run as loops at runtime.
+- A conditional expression: `if c then a else b`, and with more conditions
+  `if c then a elif d then b else e`. See below.
+- A match expression: `match e case P then a case Q then b else c end match`. See below.
 - Binary: `+ - * / %` (Int), `+ - * /` (Float), `++` (String or List concatenation),
   `== !=` (any two values of the same type without maps; see Equality), `< <= > >=`
   (Int, Float, String, or a type parameter declared `Ord`; strings are ordered byte by
   byte, so `"B" < "a"` and `"a" < "aa"`). `Int` and `Float` never mix: convert with
   `int_to_float`.
   `and or implies` (Bool, short-circuit).
+
+**Conditional and match expressions.** `if` and `match` are statements, and are also
+expressions, which give a value:
+
+```
+let w = if t > 0 then t else 0
+let sign = if n < 0 then -1 elif n == 0 then 0 else 1
+let code = match cmd case "check" then 0 case "balance" then 1 else 2 end match
+let area = match s
+case Circle(r: r) then (r * r) * 3
+case Rect(w: w, h: h) then w * h
+end match
+```
+
+- A conditional expression has no `end`: its `else`, which it always has, takes the
+  whole expression after it. So as the operand of an operator it is in parentheses,
+  `10 + (if up then 1 else -1)`, and `if c then a else b + 1` adds 1 in the `else`
+  branch only. A match expression ends with `end match`, and its cases follow the
+  rules of the statement's: every variant or an `else`, and an `else` always for an
+  `Int` or a `String`.
+- The values have one type. If the context gives none (`let x = ...` with no
+  annotation), the first value that has a type of its own decides, so
+  `if c then [] else xs` is a list of what `xs` holds.
+- Only the value chosen is evaluated, and each is proved where it is chosen:
+  `if i < len(xs) then xs[i] else 0` needs no more than `0 <= i` to be in bounds.
+- A name that a case binds is in scope in that case's value only.
+- A value may not pass a variable `inout`: use the statement for a branch that
+  changes a variable.
+- Both are allowed in specifications, where a match expression is how a contract says
+  something of what an `Option`, a `Result` or another enum holds:
+  `ensures match result case Some(value: i) then s[i] == c case None then true end match`.
+  A caller that then matches on the result, or takes it with `try`, knows it.
+- `return` followed on its line by `if` or `match` returns that expression's value; on
+  the next line they are statements.
+- `set x = if c then push(list: x, item: v) else x` updates `x` in place, as the
+  statement `set x = push(list: x, item: v)` in an `if` would.
 
 **Equality.** `==` is structural: strings are equal when their bytes are; lists when
 they have the same length and equal elements; structs when every field is equal;
@@ -661,12 +700,13 @@ obligations to Z3 in SMT-LIB 2.
 Specification expressions (`requires`, `ensures`, `where`, `invariant`, `decreases`,
 `assert`, `check`) are restricted to pure, total-in-the-logic forms: literals,
 variables, `it`, `result`, arithmetic, comparisons, boolean operators, quantifiers,
-field access, indexing, the built-ins `len`, `value_or`, `is_some` and `is_none`,
-calls to specification functions, and (in `ensures` and loop invariants) `old(x)`.
+conditional and match expressions, field access, indexing, the built-ins `len`,
+`value_or`, `is_some` and `is_none`, calls to specification functions, and (in
+`ensures` and loop invariants) `old(x)`.
 A specification must also be defined wherever it is checked: its indexes in range, its
 `Int` divisors not zero and the preconditions of the functions it calls met, counting
 only what runs (the right side of `and`, `or` and `implies` only where the left side
-lets it run). The verifier proves this alongside the specification itself
+lets it run, and of a conditional or match expression the value chosen). The verifier proves this alongside the specification itself
 ("cannot prove 'xs[i] > 0' is defined"), because a build with `--check-contracts`
 evaluates it. A `requires` may rely on the ones before it: `requires len(xs) > 0`
 then `requires xs[0] > 0`; a function's `decreases` measure, evaluated on entry, on all
@@ -866,7 +906,9 @@ to the same tokens and has the same comments. `--check` reports instead of writi
   their header. A line that continues a statement (inside an open bracket, or after a
   line ending in a binary operator) is indented one step past the statement, or two
   when the statement opens a block (`fn`, `if`, `elif`, `while`, `for`, `match`,
-  `case`).
+  `case`). A conditional expression opens no block: a line that continues one is a
+  continuing line. A match expression is laid out as the statement is, its `case`
+  lines and `end match` under the line it begins on.
 - One space separates tokens, except: none just inside `()`, `[]`, `{}`; none before
   `,`, `:` or `.`, or after `.`; none around `..`; none after a unary `-`; none before
   the `(` or `[` of a call or index; none inside type arguments (`Map<String, Int>`). A

@@ -1,0 +1,1 @@
+vow: panic at panic/cond_contract.vow:6: postcondition failed: match o case Some(value: v) then result == (if v < low then low else v) case None then result == low end match

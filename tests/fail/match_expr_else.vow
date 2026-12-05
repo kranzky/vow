@@ -1,0 +1,8 @@
+// error: a match on String needs an 'else' arm
+// language: 0.9
+fn code(s: String) -> Int do
+  return match s case "a" then 1 case "b" then 2 end match
+end fn code
+
+fn main() do
+end fn main

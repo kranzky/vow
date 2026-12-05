@@ -443,6 +443,9 @@ fn assigned_expr(e: Expr, out: inout List<String>) do
     assigned_expr(e: hi, out: inout out)
     assigned_expr(e: b, out: inout out)
   else
+    for part in branch_exprs(e) do
+      assigned_expr(e: part, out: inout out)
+    end for
   end match
 end fn assigned_expr
 
@@ -864,6 +867,19 @@ fn named_values(v: Verifier, e: Expr, sp: Spec, out: inout List<NamedTerm>) do
     named_values(v: v, e: lo, sp: sp, out: inout out)
     named_values(v: v, e: hi, sp: sp, out: inout out)
     named_values(v: v, e: b, sp: sp with (binds: insert(map: sp.binds, key: qn, value: "")), out: inout out)
+  case IfE(cond: c, yes: x, no: y) then
+    named_values(v: v, e: c, sp: sp, out: inout out)
+    named_values(v: v, e: x, sp: sp, out: inout out)
+    named_values(v: v, e: y, sp: sp, out: inout out)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    // The names the cases bind stand for no term of the caller's.
+    var inner = sp
+    for bn in case_binders(cases) do
+      set inner = inner with (binds: insert(map: inner.binds, key: bn, value: ""))
+    end for
+    for part in branch_exprs(e) do
+      named_values(v: v, e: part, sp: inner, out: inout out)
+    end for
   else
   end match
   if len(term) == 0 then
@@ -1066,10 +1082,91 @@ fn sexpr(v: inout Verifier, e: Expr, sp: Spec) -> String do
       end if
     end if
     return binop_term(op: op, a: a, b: b)
+  case IfE(cond: c, yes: x, no: y) then
+    let ct = sexpr(v: inout v, e: c, sp: sp)
+    let xt = sexpr(v: inout v, e: x, sp: sp)
+    let yt = sexpr(v: inout v, e: y, sp: sp)
+    return "(ite " ++ ct ++ " " ++ xt ++ " " ++ yt ++ ")"
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    let sv = sexpr(v: inout v, e: sc, sp: sp)
+    let stype = type_of(info: v.info, e: sc)
+    // The last value is the default: with no 'else', the cases are exhaustive.
+    var t = ""
+    var k = len(cases)
+    match els
+    case Some(value: x) then
+      set t = sexpr(v: inout v, e: x, sp: sp)
+    case None then
+      if k > 0 then
+        set k = k - 1
+        let last = pat_spec(v: inout v, pat: cases[k].pat, sv: sv, stype: stype, sp: sp)
+        set t = sexpr(v: inout v, e: cases[k].value, sp: last)
+      end if
+    end match
+    while k > 0 invariant k <= len(cases) do
+      set k = k - 1
+      let g = pat_guard(v: inout v, pat: cases[k].pat, sv: sv, stype: stype)
+      let inner = pat_spec(v: inout v, pat: cases[k].pat, sv: sv, stype: stype, sp: sp)
+      let a = sexpr(v: inout v, e: cases[k].value, sp: inner)
+      set t = "(ite " ++ g ++ " " ++ a ++ " " ++ t ++ ")"
+    end while
+    return t
   else
     return "false"
   end match
 end fn sexpr
+
+// The name of the enum a value of type t belongs to, as vfield_fn wants it.
+fn enum_name(t: Ty) -> String do
+  match t
+  case TOpt(inner: x) then
+    return "Option"
+  else
+    return ty_show(t)
+  end match
+end fn enum_name
+
+// When a pattern matches the value sv, of type stype.
+fn pat_guard(v: inout Verifier, pat: Pat, sv: String, stype: Ty) -> String do
+  match pat
+  case PInt(value: n) then
+    return "(= " ++ sv ++ " " ++ int_lit(n) ++ ")"
+  case PStr(value: x) then
+    return "(= " ++ sv ++ " " ++ str_const(v: inout v, s: x) ++ ")"
+  case PVariant(name: name, binds: bs) then
+    match variants_of(info: v.info, t: stype)
+    case Some(value: vs) then
+      return "(= (tag " ++ sv ++ ") " ++ int_to_str(find_variant(vs: vs, name: name)) ++ ")"
+    case None then
+      return "false"
+    end match
+  end match
+end fn pat_guard
+
+// sp with the names a pattern binds, each the field of sv it names.
+fn pat_spec(v: inout Verifier, pat: Pat, sv: String, stype: Ty, sp: Spec) -> Spec do
+  var cur = sp
+  match pat
+  case PVariant(name: name, binds: bs) then
+    match variants_of(info: v.info, t: stype)
+    case Some(value: vs) then
+      let vi = find_variant(vs: vs, name: name)
+      if vi >= 0 then
+        for fl in vs[vi].fields do
+          for b in bs do
+            if b.field == fl.name then
+              let f = vfield_fn(v: inout v, ename: enum_name(stype), vname: name, field: fl.name, t: fl.rty.ty)
+              set cur = cur with (binds: insert(map: cur.binds, key: b.binder, value: "(" ++ f ++ " " ++ sv ++ ")"))
+            end if
+          end for
+        end for
+      end if
+    case None then
+    end match
+  else
+  end match
+  return cur
+end fn pat_spec
 
 // When a specification can be evaluated: its indexes are in range, its Int divisors are
 // not zero and the preconditions of the functions it calls hold. sexpr treats these
@@ -1161,6 +1258,41 @@ fn swd(v: inout Verifier, e: Expr, sp: Spec) -> String do
       return wd_and([wl, wr, "(not (= " ++ sexpr(v: inout v, e: r, sp: sp) ++ " 0))"])
     end if
     return wd_and([wl, wr])
+  case IfE(cond: c, yes: x, no: y) then
+    let ct = sexpr(v: inout v, e: c, sp: sp)
+    var conds = [swd(v: inout v, e: c, sp: sp)]
+    let wx = swd(v: inout v, e: x, sp: sp)
+    if wx != "true" then
+      set conds = push(list: conds, item: "(=> " ++ ct ++ " " ++ wx ++ ")")
+    end if
+    let wy = swd(v: inout v, e: y, sp: sp)
+    if wy != "true" then
+      set conds = push(list: conds, item: "(=> (not " ++ ct ++ ") " ++ wy ++ ")")
+    end if
+    return wd_and(conds)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    let sv = sexpr(v: inout v, e: sc, sp: sp)
+    let stype = type_of(info: v.info, e: sc)
+    var conds = [swd(v: inout v, e: sc, sp: sp)]
+    var others: List<String> = []
+    for cs in cases do
+      let g = pat_guard(v: inout v, pat: cs.pat, sv: sv, stype: stype)
+      set others = push(list: others, item: "(not " ++ g ++ ")")
+      let inner = pat_spec(v: inout v, pat: cs.pat, sv: sv, stype: stype, sp: sp)
+      let w = swd(v: inout v, e: cs.value, sp: inner)
+      if w != "true" then
+        set conds = push(list: conds, item: "(=> " ++ g ++ " " ++ w ++ ")")
+      end if
+    end for
+    match els
+    case Some(value: x) then
+      let w = swd(v: inout v, e: x, sp: sp)
+      if w != "true" then
+        set conds = push(list: conds, item: "(=> " ++ and_all(others) ++ " " ++ w ++ ")")
+      end if
+    case None then
+    end match
+    return wd_and(conds)
   else
     return "true"
   end match
@@ -1501,6 +1633,15 @@ fn translatable(v: Verifier, e: Expr) -> Bool do
     return true
   case Quant(q: q, name: n, lo: lo, hi: hi, body: b) then
     return translatable(v: v, e: lo) and translatable(v: v, e: hi) and translatable(v: v, e: b)
+  case IfE(cond: c, yes: x, no: y) then
+    return translatable(v: v, e: c) and translatable(v: v, e: x) and translatable(v: v, e: y)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    for part in branch_exprs(e) do
+      if not translatable(v: v, e: part) then
+        return false
+      end if
+    end for
+    return true
   else
     return false
   end match
@@ -1908,6 +2049,16 @@ fn closed_expr(info: Info, e: Expr, bound: List<String>) -> Bool do
   case Quant(q: q, name: n, lo: lo, hi: hi, body: b) then
     return closed_expr(info: info, e: lo, bound: bound) and closed_expr(info: info, e: hi, bound: bound)
     and closed_expr(info: info, e: b, bound: push(list: bound, item: n))
+  case IfE(cond: c, yes: x, no: y) then
+    return closed_expr(info: info, e: c, bound: bound) and closed_expr(info: info, e: x, bound: bound) and closed_expr(info: info, e: y, bound: bound)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    let inner = bound ++ case_binders(cases)
+    for part in branch_exprs(e) do
+      if not closed_expr(info: info, e: part, bound: inner) then
+        return false
+      end if
+    end for
+    return true
   else
     return true
   end match
@@ -3105,8 +3256,121 @@ fn vexpr(v: inout Verifier, e: Expr, st: inout St) -> String do
       return define(v: inout v, sort: "Bool", term: binop_term(op: op, a: a, b: b))
     end if
     return define(v: inout v, sort: "Int", term: binop_term(op: op, a: a, b: b))
+  case IfE(cond: c, yes: x, no: y) then
+    let ct = vexpr(v: inout v, e: c, st: inout st)
+    var yes = st
+    add_fact(st: inout yes, f: ct)
+    let xt = vexpr(v: inout v, e: x, st: inout yes)
+    learn(st: inout st, arm: yes, guard: ct)
+    var no = st
+    add_fact(st: inout no, f: "(not " ++ ct ++ ")")
+    let yt = vexpr(v: inout v, e: y, st: inout no)
+    learn(st: inout st, arm: no, guard: "(not " ++ ct ++ ")")
+    return define(v: inout v, sort: sort_of(type_of(info: v.info, e: e)), term: "(ite " ++ ct ++ " " ++ xt ++ " " ++ yt ++ ")")
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    return vmatch_expr(v: inout v, e: e, scrut: sc, cases: cases, els: els, st: inout st)
   end match
 end fn vexpr
+
+// Keeps in st what a branch of an expression learned, for the case that the branch
+// ran. arm began as st with the guard as its first new fact.
+fn learn(st: inout St, arm: St, guard: String) do
+  let k = len(st.facts) + 1
+  if k < len(arm.facts) then
+    add_fact(st: inout st, f: "(=> " ++ guard ++ " " ++ and_all(slice(of: arm.facts, from: k, to: len(arm.facts))) ++ ")")
+  end if
+end fn learn
+
+// A match expression: each case's value is checked where its pattern matched, with
+// the pattern's names bound and what the fields' types promise known (as vmatch does
+// for a match statement), and the value is the one the first matching case gives.
+fn vmatch_expr(v: inout Verifier, e: Expr, scrut: Expr, cases: List<ECase>, els: Option<Expr>, st: inout St) -> String do
+  let sv = vexpr(v: inout v, e: scrut, st: inout st)
+  let stype = type_of(info: v.info, e: scrut)
+  var variants: List<VariantInfo> = []
+  var is_enum = false
+  match variants_of(info: v.info, t: stype)
+  case Some(value: vs) then
+    set variants = vs
+    set is_enum = true
+  case None then
+  end match
+  if is_enum then
+    // The tag is one of the variants.
+    add_fact(st: inout st, f: "(and (<= 0 (tag " ++ sv ++ ")) (< (tag " ++ sv ++ ") " ++ int_to_str(len(variants)) ++ "))")
+  end if
+  let ename = enum_name(stype)
+  var guards: List<String> = []
+  var terms: List<String> = []
+  for cs in cases do
+    let g = pat_guard(v: inout v, pat: cs.pat, sv: sv, stype: stype)
+    var arm = st
+    add_fact(st: inout arm, f: g)
+    match cs.pat
+    case PVariant(name: name, binds: binds) then
+      let vi = find_variant(vs: variants, name: name)
+      if vi >= 0 then
+        let vinfo = variants[vi]
+        var fbinds: Map<String, String> = {}
+        for fl in vinfo.fields do
+          let fnn = vfield_fn(v: inout v, ename: ename, vname: name, field: fl.name, t: fl.rty.ty)
+          set fbinds = insert(map: fbinds, key: fl.name, value: "(" ++ fnn ++ " " ++ sv ++ ")")
+        end for
+        add_src(st: inout arm, f: pretty_expr(scrut) ++ " is " ++ name)
+        for fl in vinfo.fields do
+          let ft = bind_of(binds: fbinds, n: fl.name)
+          for p in fl.rty.preds do
+            let t = spec_with(v: inout v, e: p, binds: fbinds, subj: ft)
+            add_fact(st: inout arm, f: t)
+          end for
+          for f in inner_facts(v: inout v, r: fl.rty, term: ft) do
+            add_fact(st: inout arm, f: f)
+          end for
+          let rk = rank_part(v: inout v, t: fl.rty.ty, part: ft, whole: sv, strict: true)
+          if len(rk) > 0 then
+            add_fact(st: inout arm, f: rk)
+          end if
+          for b in binds do
+            if b.field == fl.name then
+              set arm = arm with (env: insert(map: arm.env, key: b.binder, value: VVar(term: ft, ty: fl.rty.ty, preds: [], args: [])))
+            end if
+          end for
+        end for
+      end if
+    else
+    end match
+    let t = vexpr(v: inout v, e: cs.value, st: inout arm)
+    learn(st: inout st, arm: arm, guard: g)
+    set guards = push(list: guards, item: g)
+    set terms = push(list: terms, item: t)
+  end for
+  var out = ""
+  var k = len(terms)
+  match els
+  case Some(value: x) then
+    var negs: List<String> = []
+    for g in guards do
+      set negs = push(list: negs, item: "(not " ++ g ++ ")")
+    end for
+    let none = and_all(negs)
+    var arm = st
+    add_fact(st: inout arm, f: none)
+    set out = vexpr(v: inout v, e: x, st: inout arm)
+    learn(st: inout st, arm: arm, guard: none)
+  case None then
+    if k > 0 then
+      set k = k - 1
+      set out = terms[k]
+    end if
+  end match
+  while k > 0 invariant k <= len(terms) do
+    set k = k - 1
+    if k < len(guards) then
+      set out = "(ite " ++ guards[k] ++ " " ++ terms[k] ++ " " ++ out ++ ")"
+    end if
+  end while
+  return define(v: inout v, sort: sort_of(type_of(info: v.info, e: e)), term: out)
+end fn vmatch_expr
 
 fn construct_struct(v: inout Verifier, st: inout St, pos: Pos, sn: String, binds: Map<String, String>) -> String do
   let fields = struct_fields(info: v.info, name: sn)

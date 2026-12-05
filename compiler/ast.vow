@@ -29,7 +29,19 @@ enum EK
   Binary(op: String, l: Expr, r: Expr),
   // q is "forall" or "exists".
   Quant(q: String, name: String, lo: Expr, hi: Expr, body: Expr),
+  // A value chosen by a condition: 'if c then a else b'. An 'elif' is an IfE in no.
+  IfE(cond: Expr, yes: Expr, no: Expr),
+  // A value chosen by a pattern: 'match x case A then a case B then b end match'.
+  // Without els the cases cover every variant.
+  MatchE(scrut: Expr, cases: List<ECase>, els: Option<Expr>),
 end enum EK
+
+// A case of a match expression.
+struct ECase
+  pat: Pat,
+  value: Expr,
+  pos: Pos,
+end struct ECase
 
 // name is "" for a positional argument.
 struct Arg
@@ -246,10 +258,60 @@ fn copy_expr(e: Expr, next: inout Int) -> Expr do
     let lo2 = copy_expr(e: lo, next: inout next)
     let hi2 = copy_expr(e: hi, next: inout next)
     return Expr(id: id, pos: e.pos, kind: EK.Quant(q: q, name: n, lo: lo2, hi: hi2, body: copy_expr(e: b, next: inout next)))
+  case IfE(cond: c, yes: a, no: b) then
+    let c2 = copy_expr(e: c, next: inout next)
+    let a2 = copy_expr(e: a, next: inout next)
+    return Expr(id: id, pos: e.pos, kind: EK.IfE(cond: c2, yes: a2, no: copy_expr(e: b, next: inout next)))
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    let s2 = copy_expr(e: sc, next: inout next)
+    var out: List<ECase> = []
+    for cs in cases do
+      set out = push(list: out, item: cs with (value: copy_expr(e: cs.value, next: inout next)))
+    end for
+    return Expr(id: id, pos: e.pos, kind: EK.MatchE(scrut: s2, cases: out, els: copy_opt_expr(e: els, next: inout next)))
   else
     return e with (id: id)
   end match
 end fn copy_expr
+
+// The expressions inside a conditional or a match expression, in the order they are
+// written; none for any other expression. A pass that only walks an expression's
+// parts handles both kinds with one loop over these.
+fn branch_exprs(e: Expr) -> List<Expr> do
+  match e.kind
+  case IfE(cond: c, yes: a, no: b) then
+    return [c, a, b]
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    var out = [sc]
+    for cs in cases do
+      set out = push(list: out, item: cs.value)
+    end for
+    match els
+    case Some(value: x) then
+      set out = push(list: out, item: x)
+    case None then
+    end match
+    return out
+  else
+    let none: List<Expr> = []
+    return none
+  end match
+end fn branch_exprs
+
+// The names a match expression's cases bind.
+fn case_binders(cases: List<ECase>) -> List<String> do
+  var out: List<String> = []
+  for cs in cases do
+    match cs.pat
+    case PVariant(name: n, binds: binds) then
+      for b in binds do
+        set out = push(list: out, item: b.binder)
+      end for
+    else
+    end match
+  end for
+  return out
+end fn case_binders
 
 fn copy_args(args: List<Arg>, next: inout Int) -> List<Arg> do
   var out: List<Arg> = []

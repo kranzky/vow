@@ -1,0 +1,15 @@
+// language: 0.9
+// A contract written with 'if' and 'match' is evaluated as written in a checked build.
+// vowflags: --no-verify --check-contracts
+
+fn clamp_low(o: Option<Int>, low: Int) -> Int
+  ensures match o case Some(value: v) then result == (if v < low then low else v) case None then result == low end match
+do
+  return match o case Some(value: v) then v case None then low end match
+end fn clamp_low
+
+fn main() uses console do
+  print(to_str(clamp_low(o: Option.None, low: 3)))
+  print(to_str(clamp_low(o: Option.Some(value: 9), low: 3)))
+  print(to_str(clamp_low(o: Option.Some(value: 1), low: 3)))
+end fn main

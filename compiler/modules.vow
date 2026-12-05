@@ -715,6 +715,23 @@ fn res_expr(r: inout Resolver, e: Expr) -> Expr do
     let lo2 = res_expr(r: inout r, e: lo)
     let hi2 = res_expr(r: inout r, e: hi)
     return e with (kind: EK.Quant(q: q, name: n, lo: lo2, hi: hi2, body: res_expr(r: inout r, e: b)))
+  case IfE(cond: c, yes: a, no: b) then
+    let c2 = res_expr(r: inout r, e: c)
+    let a2 = res_expr(r: inout r, e: a)
+    return e with (kind: EK.IfE(cond: c2, yes: a2, no: res_expr(r: inout r, e: b)))
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    let s2 = res_expr(r: inout r, e: sc)
+    var out: List<ECase> = []
+    for cs in cases do
+      set out = push(list: out, item: cs with (value: res_expr(r: inout r, e: cs.value)))
+    end for
+    var els2: Option<Expr> = Option.None
+    match els
+    case Some(value: x) then
+      set els2 = Option.Some(value: res_expr(r: inout r, e: x))
+    case None then
+    end match
+    return e with (kind: EK.MatchE(scrut: s2, cases: out, els: els2))
   else
     return e
   end match
@@ -849,7 +866,23 @@ fn expr_binders(e: Expr, out: inout List<Bound>) do
     expr_binders(e: lo, out: inout out)
     expr_binders(e: hi, out: inout out)
     expr_binders(e: b, out: inout out)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    for cs in cases do
+      match cs.pat
+      case PVariant(name: vn, binds: binds) then
+        for bd in binds do
+          set out = push(list: out, item: Bound(name: bd.binder, pos: cs.pos))
+        end for
+      else
+      end match
+    end for
+    for part in branch_exprs(e) do
+      expr_binders(e: part, out: inout out)
+    end for
   else
+    for part in branch_exprs(e) do
+      expr_binders(e: part, out: inout out)
+    end for
   end match
 end fn expr_binders
 

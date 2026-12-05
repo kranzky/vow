@@ -1,0 +1,8 @@
+// error: a conditional expression after '+' needs parentheses
+// language: 0.9
+fn next(a: Int, up: Bool) -> Int do
+  return a + if up then 1 else -1
+end fn next
+
+fn main() do
+end fn main

@@ -1,0 +1,11 @@
+// error: an inout argument cannot be inside a conditional or match expression
+// language: 0.9
+fn bump(n: inout Int) -> Int do
+  set n = n + 1
+  return n
+end fn bump
+
+fn main() do
+  var k = 0
+  let x = if k == 0 then bump(inout k) else 2
+end fn main

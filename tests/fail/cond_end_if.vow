@@ -1,0 +1,9 @@
+// error: a conditional expression has no 'end if'
+// language: 0.9
+fn larger(a: Int, b: Int) -> Int do
+  let m = if a > b then a else b end if
+  return m
+end fn larger
+
+fn main() do
+end fn main

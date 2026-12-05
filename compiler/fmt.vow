@@ -4,7 +4,9 @@
 //   the line that opened the block; 'requires', 'ensures', 'invariant', 'decreases' and
 //   'uses' lines are indented one step under their header; a line continuing an open
 //   bracket one step past its statement, or two when the statement opens a block (fn,
-//   if, elif, while, for, match, case), to set it apart from the body;
+//   if, elif, while, for, match, case), to set it apart from the body; the lines of a
+//   conditional expression ('if c then a else b', which has no 'end') are continuing
+//   lines, and a match expression is laid out as a match statement is;
 // - one space between tokens, but none just inside brackets, before ',' ':' '.', around
 //   '..', after a unary '-', before the '(' or '[' of a call or index, or inside type
 //   arguments (List<Int>);
@@ -265,6 +267,20 @@ fn structural(toks: List<RawTok>, i: Int) -> Bool do
   return true
 end fn structural
 
+fn last_of(xs: List<String>) -> String do
+  if len(xs) == 0 then
+    return ""
+  end if
+  return xs[len(xs) - 1]
+end fn last_of
+
+fn drop_last(xs: List<String>) -> List<String> do
+  if len(xs) == 0 then
+    return xs
+  end if
+  return slice(of: xs, from: 0, to: len(xs) - 1)
+end fn drop_last
+
 fn format_source(src: String) -> String do
   var out: List<String> = []
   // Blank lines ("") and comment lines waiting for the indentation of the next code line.
@@ -280,6 +296,17 @@ fn format_source(src: String) -> String do
   // Whether the lines are those of an extern function, which has clauses and an 'end'
   // but no block.
   var in_extern = false
+  // 'if' and 'match' are statements, which open a block, and expressions, which give
+  // a value: 'let w = if t > 0 then t else 0'. A conditional expression has no 'end',
+  // and its 'then' opens no block. Which one a keyword belongs to is told from where
+  // it stands:
+  // - open holds the match statements ("match"), match expressions ("matchx") and
+  //   conditional expressions that have not reached their 'else' ("ifx") that the
+  //   line is inside, innermost last;
+  // - waiting holds the 'if', 'elif' and 'case' whose 'then' is still to come, with
+  //   an x on those of expressions.
+  var open: List<String> = []
+  var waiting: List<String> = []
   // A byte order mark stays where it is, before the first line.
   var text = src
   var mark = ""
@@ -315,8 +342,11 @@ fn format_source(src: String) -> String do
     // indented as 'requires' is.
     let extern_end = in_extern and head and (first == "end") and (depth == 0)
     let extern_clause = in_extern and (len(toks) > 1) and (toks[1].kind == "str") and contains_str(xs: ["symbol", "header", "link", "source"], x: first)
+    // A line inside brackets, after a line that ended in an operator (or in the 'then'
+    // or 'else' of an expression), or inside a conditional expression.
+    let continuing = (depth > 0) or trailing_op or (last_of(open) == "ifx")
     var ind = lvl
-    if (depth > 0) or trailing_op then
+    if continuing then
       set ind = cont
     elif extern_end then
       set ind = lvl
@@ -347,40 +377,113 @@ fn format_source(src: String) -> String do
     end for
     set pending = []
     set out = push(list: out, item: layout_line(toks: toks, ind: ind))
-    if (depth == 0) and not trailing_op then
+    if not continuing then
       set cont = ind + 1
       if head and contains_str(xs: ["fn", "if", "elif", "while", "for", "match", "case"], x: first) then
         set cont = ind + 2
       end if
     end if
     let reopens = head and contains_str(xs: ["elif", "case"], x: first)
+    // What the token before was: "stmt" for a 'do', or a 'then' or 'else' that
+    // statements follow; "expr" for a 'then' or 'else' that a value follows; "end".
+    var after = ""
     for i in 0..len(toks) do
       let t = toks[i].text
+      if toks[i].kind == "comment" then
+        continue
+      end if
       if contains_str(xs: ["(", "[", "{"], x: t) then
         set depth = depth + 1
       elif contains_str(xs: [")", "]", "}"], x: t) and (depth > 0) then
         set depth = depth - 1
       end if
+      var now = ""
       if structural(toks: toks, i: i) then
-        if (t == "do") or ((t == "then") and not reopens) then
+        let top = last_of(open)
+        if t == "do" then
           set lvl = lvl + 1
+          set now = "stmt"
+        elif ((t == "if") or (t == "match")) and (after != "end") then
+          // A statement begins a line that continues nothing (and is not a case's
+          // value in a match expression), or follows a keyword that statements follow.
+          let stmt = (after == "stmt") or ((i == lead) and (not continuing) and (top != "matchx"))
+          if t == "match" then
+            set lvl = lvl + 1
+            if stmt then
+              set open = push(list: open, item: "match")
+            else
+              set open = push(list: open, item: "matchx")
+            end if
+          elif stmt then
+            set waiting = push(list: waiting, item: "if")
+          else
+            set waiting = push(list: waiting, item: "ifx")
+            set open = push(list: open, item: "ifx")
+          end if
+        elif t == "elif" then
+          if top == "ifx" then
+            set waiting = push(list: waiting, item: "elifx")
+          else
+            set waiting = push(list: waiting, item: "elif")
+          end if
+        elif t == "case" then
+          if top == "matchx" then
+            set waiting = push(list: waiting, item: "casex")
+          else
+            set waiting = push(list: waiting, item: "case")
+          end if
+        elif t == "then" then
+          let w = last_of(waiting)
+          set waiting = drop_last(waiting)
+          set now = "stmt"
+          if w == "if" then
+            set lvl = lvl + 1
+          elif (w == "") and not reopens then
+            set lvl = lvl + 1
+          elif (w == "ifx") or (w == "elifx") or (w == "casex") then
+            set now = "expr"
+          end if
+        elif t == "else" then
+          set now = "stmt"
+          if top == "ifx" then
+            set open = drop_last(open)
+            set now = "expr"
+          elif top == "matchx" then
+            set now = "expr"
+          end if
         elif (t == "end") and not extern_end then
           set lvl = lvl - 1
-        elif (i == lead) and contains_str(xs: ["match", "struct", "enum"], x: t) then
+          set now = "end"
+          if ((i + 1) < len(toks)) and (toks[i + 1].text == "match") then
+            while last_of(open) == "ifx" do
+              set open = drop_last(open)
+            end while
+            set open = drop_last(open)
+          end if
+        elif (i == lead) and contains_str(xs: ["struct", "enum"], x: t) then
           set lvl = lvl + 1
         end if
       end if
+      set after = now
     end for
     var last = toks[len(toks) - 1]
     if (last.kind == "comment") and (len(toks) > 1) then
       set last = toks[len(toks) - 2]
     end if
     set item_ended = head and (first == "end") and (lvl == 0)
+    if item_ended then
+      set open = []
+      set waiting = []
+    end if
     if extern_end then
       set in_extern = false
     end if
     let ops = ["++", "+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "=", "->", "and", "or", "implies"]
     set trailing_op = (last.kind != "comment") and contains_str(xs: ops, x: last.text) and not ends_type_args(toks)
+    if after == "expr" then
+      // 'let w = if a then' and the value on the next line.
+      set trailing_op = true
+    end if
   end for
   // Comments at the end of the file; trailing blank lines are dropped.
   for p in pending do

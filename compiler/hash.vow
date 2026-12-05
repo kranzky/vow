@@ -61,6 +61,9 @@ fn collect_expr(e: Expr, info: Info, what: String, out: inout List<String>) do
     collect_expr(e: hi, info: info, what: what, out: inout out)
     collect_expr(e: b, info: info, what: what, out: inout out)
   else
+    for part in branch_exprs(e) do
+      collect_expr(e: part, info: info, what: what, out: inout out)
+    end for
   end match
 end fn collect_expr
 

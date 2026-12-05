@@ -2836,6 +2836,15 @@ fn spec_safe(c: Checker, e: Expr, cand: Map<String, Bool>) -> Bool do
     end match
   case Quant(q: q, name: v, lo: lo, hi: hi, body: b) then
     return spec_safe(c: c, e: lo, cand: cand) and spec_safe(c: c, e: hi, cand: cand) and spec_safe(c: c, e: b, cand: cand)
+  case IfE(cond: cond, yes: a, no: b) then
+    return spec_safe(c: c, e: cond, cand: cand) and spec_safe(c: c, e: a, cand: cand) and spec_safe(c: c, e: b, cand: cand)
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    for part in branch_exprs(e) do
+      if not spec_safe(c: c, e: part, cand: cand) then
+        return false
+      end if
+    end for
+    return true
   else
     return false
   end match
@@ -2867,6 +2876,9 @@ fn callees(e: Expr, out: inout List<String>) do
     callees(e: hi, out: inout out)
     callees(e: b, out: inout out)
   else
+    for part in branch_exprs(e) do
+      callees(e: part, out: inout out)
+    end for
   end match
 end fn callees
 
@@ -3516,6 +3528,9 @@ fn inout_vars(e: Expr, out: inout List<String>) do
     inout_vars(e: hi, out: inout out)
     inout_vars(e: b, out: inout out)
   else
+    for part in branch_exprs(e) do
+      inout_vars(e: part, out: inout out)
+    end for
   end match
 end fn inout_vars
 
@@ -3810,8 +3825,172 @@ fn check_expr_inner(c: inout Checker, e: Expr, expected: Option<Ty>) -> Ty do
     expect_ty(c: inout c, pos: body.pos, got: t, want: Ty.TBool, what: "the body of '" ++ q ++ "'")
     leave(inout c)
     return Ty.TBool
+  case IfE(cond: cond, yes: yes, no: no) then
+    let ct = check_expr(c: inout c, e: cond, expected: Option.Some(value: Ty.TBool))
+    expect_ty(c: inout c, pos: cond.pos, got: ct, want: Ty.TBool, what: "the condition")
+    let none: List<NamedTy> = []
+    return check_arms(c: inout c, arms: [VArm(value: yes, binds: none, pos: yes.pos), VArm(value: no, binds: none, pos: no.pos)], expected: expected,
+      what: "the 'else' branch")
+  case MatchE(scrut: scrut, cases: cases, els: els) then
+    return check_match_expr(c: inout c, e: e, scrut: scrut, cases: cases, els: els, expected: expected)
   end match
 end fn check_expr_inner
+
+// A value that a conditional or a match expression may give, and the names its
+// pattern binds for it.
+struct VArm
+  value: Expr,
+  binds: List<NamedTy>,
+  pos: Pos,
+end struct VArm
+
+// The type of an expression that gives one of several values: they must all have one
+// type. If nothing outside says which, the first value whose type can be found
+// without help decides (so that in 'if c then [] else xs' the list decides).
+fn check_arms(c: inout Checker, arms: List<VArm> where len(it) > 0, expected: Option<Ty>, what: String) -> Ty do
+  var lead = 0
+  if is_none(expected) then
+    var found = false
+    for i in 0..len(arms) do
+      if (not found) and not needs_context(c: c, e: arms[i].value) then
+        set lead = i
+        set found = true
+      end if
+    end for
+  end if
+  if (lead < 0) or (lead >= len(arms)) then
+    return Ty.TUnknown
+  end if
+  var t = check_arm(c: inout c, arm: arms[lead], expected: expected)
+  var want = expected
+  match expected
+  case Some(value: x) then
+    expect_ty(c: inout c, pos: arms[lead].value.pos, got: t, want: x, what: "this value")
+    set t = x
+  case None then
+    if not is_unknown(t) then
+      set want = Option.Some(value: t)
+    end if
+  end match
+  for i in 0..len(arms) do
+    if i != lead then
+      let got = check_arm(c: inout c, arm: arms[i], expected: want)
+      if not (is_unknown(t) or compatible(got: got, want: t)) then
+        let d = diag(pos: arms[i].value.pos, msg: what ++ " must be " ++ ty_show(t) ++ ", as the first value is, but this is " ++ ty_show(got))
+        err_d(c: inout c, d: with_note(d: d, note: "every value such an expression can give has the same type"))
+      end if
+    end if
+  end for
+  return t
+end fn check_arms
+
+fn check_arm(c: inout Checker, arm: VArm, expected: Option<Ty>) -> Ty do
+  no_inout(c: inout c, e: arm.value, msg: "an inout argument cannot be inside a conditional or match expression",
+    note: "use an 'if' or 'match' statement: a variable that changes in one branch only is clearer there")
+  enter(inout c)
+  for b in arm.binds do
+    declare(c: inout c, pos: arm.pos, name: b.name, t: b.ty, mutable: false)
+  end for
+  let t = check_expr(c: inout c, e: arm.value, expected: expected)
+  leave(inout c)
+  return t
+end fn check_arm
+
+// A match expression: the cases are checked as those of a match statement are (the
+// patterns fit the value matched, none twice, all covered or an 'else'), and their
+// values as the branches of a conditional expression.
+fn check_match_expr(c: inout Checker, e: Expr, scrut: Expr, cases: List<ECase>, els: Option<Expr>, expected: Option<Ty>) -> Ty do
+  let st = check_expr(c: inout c, e: scrut, expected: Option.None)
+  let sts = ty_show(st)
+  var arms: List<VArm> = []
+  let none: List<NamedTy> = []
+  var variants: List<VariantInfo> = []
+  let literal = (sts == "Int") or (sts == "String")
+  var known = sts != "?"
+  if known and not literal then
+    match variants_of(info: c.info, t: st)
+    case Some(value: vs) then
+      set variants = vs
+    case None then
+      err(c: inout c, pos: scrut.pos, msg: "cannot match on a value of type " ++ sts)
+      set known = false
+    end match
+  end if
+  var seen: List<String> = []
+  var covered: List<Int> = []
+  for cs in cases do
+    var binds: List<NamedTy> = []
+    match cs.pat
+    case PInt(value: n) then
+      if known and (sts != "Int") then
+        err(c: inout c, pos: cs.pos, msg: "this pattern does not match a " ++ sts)
+      elif contains_str(xs: seen, x: int_to_str(n)) then
+        err(c: inout c, pos: cs.pos, msg: "duplicate case")
+      end if
+      set seen = push(list: seen, item: int_to_str(n))
+    case PStr(value: x) then
+      if known and (sts != "String") then
+        err(c: inout c, pos: cs.pos, msg: "this pattern does not match a " ++ sts)
+      elif contains_str(xs: seen, x: quote_key(x)) then
+        err(c: inout c, pos: cs.pos, msg: "duplicate case")
+      end if
+      set seen = push(list: seen, item: quote_key(x))
+    case PVariant(name: name, binds: bs) then
+      if known and literal then
+        err(c: inout c, pos: cs.pos, msg: "this pattern does not match a " ++ sts)
+      elif known then
+        let vi = find_variant(vs: variants, name: name)
+        if vi < 0 then
+          err(c: inout c, pos: cs.pos, msg: sts ++ " has no variant '" ++ name ++ "'")
+        else
+          if int_list_contains(xs: covered, x: vi) then
+            err(c: inout c, pos: cs.pos, msg: "duplicate case '" ++ name ++ "'")
+          end if
+          set covered = push(list: covered, item: vi)
+          var used: List<String> = []
+          let fields = variants[vi].fields
+          for b in bs do
+            if contains_str(xs: used, x: b.field) then
+              err(c: inout c, pos: cs.pos, msg: "field '" ++ b.field ++ "' is bound twice")
+            end if
+            set used = push(list: used, item: b.field)
+            let fi = find_field(fields: fields, name: b.field)
+            if fi >= 0 then
+              set binds = push(list: binds, item: NamedTy(name: b.binder, ty: fields[fi].rty.ty))
+            else
+              err(c: inout c, pos: cs.pos, msg: "variant '" ++ name ++ "' has no field '" ++ b.field ++ "'")
+              set binds = push(list: binds, item: NamedTy(name: b.binder, ty: Ty.TUnknown))
+            end if
+          end for
+        end if
+      end if
+    end match
+    set arms = push(list: arms, item: VArm(value: cs.value, binds: binds, pos: cs.pos))
+  end for
+  var missing: List<String> = []
+  for i in 0..len(variants) do
+    if not int_list_contains(xs: covered, x: i) then
+      set missing = push(list: missing, item: variants[i].name)
+    end if
+  end for
+  match els
+  case Some(value: x) then
+    if known and (not literal) and (len(missing) == 0) then
+      err(c: inout c, pos: x.pos, msg: "every variant is already covered; remove the 'else' arm")
+    end if
+    set arms = push(list: arms, item: VArm(value: x, binds: none, pos: x.pos))
+  case None then
+    if known and literal then
+      err(c: inout c, pos: e.pos, msg: "a match on " ++ sts ++ " needs an 'else' arm")
+    elif known and (len(missing) > 0) then
+      err(c: inout c, pos: e.pos, msg: "match is not exhaustive; missing " ++ join(parts: missing, sep: ", "))
+    end if
+  end match
+  if len(arms) == 0 then
+    return Ty.TUnknown
+  end if
+  return check_arms(c: inout c, arms: arms, expected: expected, what: "this case's value")
+end fn check_match_expr
 
 // The expected type for an operand that may be Int or Float: Int for a hole, so that its
 // report is useful; otherwise none, since the operand decides.

@@ -47,6 +47,8 @@ fn pretty_operand(e: Expr) -> String do
     return "(" ++ pretty_expr(e) ++ ")"
   case Quant(q: q, name: v, lo: lo, hi: hi, body: b) then
     return "(" ++ pretty_expr(e) ++ ")"
+  case IfE(cond: c, yes: a, no: b) then
+    return "(" ++ pretty_expr(e) ++ ")"
   else
     return pretty_expr(e)
   end match
@@ -98,6 +100,29 @@ fn pretty_expr(e: Expr) -> String do
     return pretty_operand(l) ++ " " ++ op ++ " " ++ pretty_operand(r)
   case Quant(q: q, name: v, lo: lo, hi: hi, body: b) then
     return q ++ " " ++ v ++ " in " ++ pretty_expr(lo) ++ ".." ++ pretty_expr(hi) ++ ": " ++ pretty_expr(b)
+  case IfE(cond: c, yes: a, no: b) then
+    var rest = " else " ++ pretty_expr(b)
+    match b.kind
+    case IfE(cond: c2, yes: a2, no: b2) then
+      // An 'elif': the inner conditional's own text, less its first two letters.
+      let inner = pretty_expr(b)
+      if len(inner) >= 2 then
+        set rest = " el" ++ inner
+      end if
+    else
+    end match
+    return "if " ++ pretty_expr(c) ++ " then " ++ pretty_expr(a) ++ rest
+  case MatchE(scrut: sc, cases: cases, els: els) then
+    var out = "match " ++ pretty_expr(sc)
+    for cs in cases do
+      set out = out ++ " case " ++ pretty_pat(cs.pat) ++ " then " ++ pretty_expr(cs.value)
+    end for
+    match els
+    case Some(value: x) then
+      set out = out ++ " else " ++ pretty_expr(x)
+    case None then
+    end match
+    return out ++ " end match"
   end match
 end fn pretty_expr
 

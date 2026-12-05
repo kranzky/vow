@@ -1,0 +1,8 @@
+// error: 'v' is already defined in this scope (Vow has no shadowing)
+// language: 0.9
+fn value(o: Option<Int>, v: Int) -> Int do
+  return match o case Some(value: v) then v case None then 0 end match
+end fn value
+
+fn main() do
+end fn main

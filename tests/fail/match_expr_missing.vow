@@ -1,0 +1,14 @@
+// error: match is not exhaustive; missing Blue
+// language: 0.9
+enum Color
+  Red,
+  Green,
+  Blue,
+end enum Color
+
+fn name(c: Color) -> String do
+  return match c case Red then "red" case Green then "green" end match
+end fn name
+
+fn main() do
+end fn main
