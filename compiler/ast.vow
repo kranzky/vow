@@ -277,6 +277,32 @@ end fn copy_expr
 // The expressions inside a conditional or a match expression, in the order they are
 // written; none for any other expression. A pass that only walks an expression's
 // parts handles both kinds with one loop over these.
+// A record type, (ok: Bool, cents: Int), is the type "(ok, cents)" with the types of its
+// fields as its arguments, and a record, (ok: true, cents: n), a value made by that
+// name: the name of the fields in the order written.
+fn record_name(fields: List<String>) -> String do
+  return "(" ++ join(parts: fields, sep: ", ") ++ ")"
+end fn record_name
+
+fn is_record_name(name: String) -> Bool do
+  return (len(name) > 0) and (name[0] == '(')
+end fn is_record_name
+
+// The fields that a record's name lists.
+fn record_fields(name: String) -> List<String> do
+  var out: List<String> = []
+  var from = 1
+  for i in 1..len(name) do
+    if (name[i] == ',') or (name[i] == ')') then
+      if (from <= i) and (from >= 0) then
+        set out = push(list: out, item: slice(of: name, from: from, to: i))
+      end if
+      set from = i + 2
+    end if
+  end for
+  return out
+end fn record_fields
+
 fn branch_exprs(e: Expr) -> List<Expr> do
   match e.kind
   case IfE(cond: c, yes: a, no: b) then

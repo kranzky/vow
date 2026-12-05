@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Records, for a function that gives two results or more:
+  ```
+  fn parse_amount(s: String) -> (ok: Bool, cents: Int)
+    ensures result.ok implies (result.cents >= 0)
+  do
+    ...
+    return (ok: true, cents: n)
+  end fn parse_amount
+
+  let (ok, cents) = parse_amount(text)
+  ```
+  - A record type, `(ok: Bool, cents: Int)`, is a struct that needs no declaration:
+    fields are read with `.`, a contract says `result.cents`, and the type may be
+    written wherever a type is. Two record types with the same fields are the same
+    type, in every file.
+  - A field may be refined (`cents: Nat`), and may be of the function's type parameter
+    (`-> (left: List<T>, right: List<T>)`).
+  - `let (a, b) = e` binds fields by name, of a record or of any struct;
+    `let (cents: c) = e` binds one to another name. Also with `var` and with `try`.
+  - There are no tuples: `(1, 2)` and `-> (Int, Int)` are errors that say so.
 - `set` assigns to a place in a variable: a field, an element of a list, what a map
   holds at a key, or a place in one of those.
   ```

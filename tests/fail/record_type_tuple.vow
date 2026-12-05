@@ -1,0 +1,8 @@
+// error: a record type names its fields: (ok: Bool, cents: Int)
+// language: 0.9
+fn pair() -> (Int, Int) do
+  return (a: 1, b: 2)
+end fn pair
+
+fn main() do
+end fn main

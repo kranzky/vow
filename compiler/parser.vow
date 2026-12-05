@@ -285,21 +285,50 @@ fn parse_type_in(p: inout Parser, in_args: Bool) -> TypeExpr do
     too_deep(p: inout p, pos: peek(p).pos, what: "this type is", note: "give the inner type a name by wrapping it in a struct")
   end if
   set p = p with (depth: p.depth + 1)
-  let name = ident(p: inout p, ctx: "for a type")
-  // A type from a module imported with `as`: m.Name.
-  var full = name.text
-  if is_tok(p: p, text: ".") and (peek_at(p: p, k: 1).kind == "ident") then
-    let _ = advance(inout p)
-    set full = full ++ "." ++ ident(p: inout p, ctx: "after '.'").text
-  end if
+  let first = peek(p)
+  var full = ""
   var args: List<TypeExpr> = []
-  if accept(p: inout p, text: "<") then
-    var more = true
-    while more do
-      set args = push(list: args, item: parse_type_in(p: inout p, in_args: true))
-      set more = accept(p: inout p, text: ",")
-    end while
-    let _ = expect(p: inout p, text: ">", ctx: "to close the type arguments")
+  if first.text == "(" then
+    // A record type, (ok: Bool, cents: Int): the type named by its fields, "(ok, cents)",
+    // with their types as its arguments (see ensure_record in the checker).
+    let open = advance(inout p)
+    let colon = peek_at(p: p, k: 1)
+    if (not is_tok(p: p, text: ")")) and not ((colon.kind == "sym") and (colon.text == ":")) then
+      let d = diag(pos: peek(p).pos, msg: "a record type names its fields: (ok: Bool, cents: Int)")
+      fail(p: inout p, d: with_note(d: d, note: "Vow has no tuples: each field of a record has a name"))
+    end if
+    let fields = parse_fields(p: inout p, closer: ")", labels: true)
+    let close = expect(p: inout p, text: ")", ctx: "to close the record type")
+    var names: List<String> = []
+    for f in fields do
+      if f.is_inout then
+        fail(p: inout p, d: diag(pos: f.pos, msg: "a field of a record type cannot be inout"))
+      elif contains_str(xs: names, x: f.name) then
+        fail(p: inout p, d: diag(pos: f.pos, msg: "field '" ++ f.name ++ "' is in the record type twice"))
+      end if
+      set names = push(list: names, item: f.name)
+      set args = push(list: args, item: f.ty)
+    end for
+    if len(names) == 0 then
+      fail(p: inout p, d: diag(pos: first.pos, msg: "a record type names its fields: (ok: Bool, cents: Int)"))
+    end if
+    set full = record_name(names)
+  else
+    let name = ident(p: inout p, ctx: "for a type")
+    // A type from a module imported with `as`: m.Name.
+    set full = name.text
+    if is_tok(p: p, text: ".") and (peek_at(p: p, k: 1).kind == "ident") then
+      let dot = advance(inout p)
+      set full = full ++ "." ++ ident(p: inout p, ctx: "after '.'").text
+    end if
+    if accept(p: inout p, text: "<") then
+      var more = true
+      while more do
+        set args = push(list: args, item: parse_type_in(p: inout p, in_args: true))
+        set more = accept(p: inout p, text: ",")
+      end while
+      let closed = expect(p: inout p, text: ">", ctx: "to close the type arguments")
+    end if
   end if
   var refine: Option<Expr> = Option.None
   if accept(p: inout p, text: "where") then
@@ -323,7 +352,7 @@ fn parse_type_in(p: inout Parser, in_args: Bool) -> TypeExpr do
     end if
   end if
   set p = p with (depth: p.depth - 1)
-  return TypeExpr(name: full, args: args, refine: refine, pos: name.pos)
+  return TypeExpr(name: full, args: args, refine: refine, pos: first.pos)
 end fn parse_type_in
 
 // A struct's fields end at 'end', which may also label a field: it does when a ':'
@@ -770,7 +799,7 @@ fn parse_set(p: inout Parser, pos: Pos) -> Stmt do
   while more and not failed(p) do
     if is_tok(p: p, text: ".") then
       let dot = advance(inout p)
-      let f = ident(p: inout p, ctx: "after '.'")
+      let f = label(p: inout p, ctx: "after '.'")
       set steps = push(list: steps, item: Step(name: f.text, at: mk(p: inout p, pos: f.pos, kind: EK.IntLit(value: 0)), pos: f.pos))
     elif is_tok(p: p, text: "[") then
       let open = advance(inout p)
@@ -935,8 +964,50 @@ fn parse_stmt(p: inout Parser) -> Stmt do
   end match
 end fn parse_stmt
 
+// let (ok, cents) = e binds the fields of e's value that it names, each to a variable
+// of the field's name, or to another: let (ok: fine, cents: c) = e. It is
+//   let <n>rec = e
+//   let ok = <n>rec.ok
+//   let cents = <n>rec.cents
+fn parse_let_fields(p: inout Parser, pos: Pos, mutable: Bool) -> Stmt do
+  let open = advance(inout p)
+  var fields: List<Token> = []
+  var binders: List<Token> = []
+  var more = true
+  while more and not failed(p) do
+    let f = label(p: inout p, ctx: "for a field")
+    var b = f
+    if accept(p: inout p, text: ":") then
+      set b = ident(p: inout p, ctx: "for the binding")
+    elif f.kind != "ident" then
+      let d = diag(pos: f.pos, msg: "'" ++ f.text ++ "' is a keyword, and cannot name the variable for the field")
+      fail(p: inout p, d: with_note(d: d, note: "name the variable after the field: (" ++ f.text ++ ": name)"))
+    end if
+    set fields = push(list: fields, item: f)
+    set binders = push(list: binders, item: b)
+    set more = accept(p: inout p, text: ",") and not is_tok(p: p, text: ")")
+  end while
+  let close = expect(p: inout p, text: ")", ctx: "to close the fields")
+  let eq = expect(p: inout p, text: "=", ctx: "in the binding")
+  let value = parse_value(inout p)
+  let tmp = int_to_str(p.next_id) ++ "rec"
+  var after: List<Stmt> = []
+  for i in 0..len(fields) do
+    if i < len(binders) then
+      let whole = mk(p: inout p, pos: fields[i].pos, kind: EK.Var(name: tmp))
+      let read = mk(p: inout p, pos: fields[i].pos, kind: EK.Field(obj: whole, name: fields[i].text))
+      set after = push(list: after, item: Stmt(pos: binders[i].pos, kind: SK.Let(name: binders[i].text, ty: Option.None, value: read, mutable: mutable)))
+    end if
+  end for
+  set p = p with (post: after)
+  return Stmt(pos: pos, kind: SK.Let(name: tmp, ty: Option.None, value: value, mutable: false))
+end fn parse_let_fields
+
 fn parse_let(p: inout Parser, mutable: Bool) -> Stmt do
   let pos = advance(inout p).pos
+  if is_tok(p: p, text: "(") then
+    return parse_let_fields(p: inout p, pos: pos, mutable: mutable)
+  end if
   let name = ident(p: inout p, ctx: "for the binding")
   var ty: Option<TypeExpr> = Option.None
   if accept(p: inout p, text: ":") then
@@ -1195,7 +1266,30 @@ fn parse_primary(p: inout Parser) -> Expr do
   elif t.kind == "sym" then
     match t.text
     case "(" then
+      let f = peek(p)
+      let colon = peek_at(p: p, k: 1)
+      if ((f.kind == "ident") or (f.kind == "keyword")) and (colon.kind == "sym") and (colon.text == ":") then
+        // A record, (ok: true, cents: n): a value of the type its fields name.
+        let args = parse_args(inout p)
+        var names: List<String> = []
+        for a in args do
+          if a.is_inout then
+            fail(p: inout p, d: diag(pos: a.pos, msg: "a field of a record cannot be inout"))
+          elif a.name == "" then
+            fail(p: inout p, d: diag(pos: a.pos, msg: "every field of a record is named: (ok: true, cents: n)"))
+          elif contains_str(xs: names, x: a.name) then
+            fail(p: inout p, d: diag(pos: a.pos, msg: "field '" ++ a.name ++ "' is in the record twice"))
+          end if
+          set names = push(list: names, item: a.name)
+        end for
+        let maker = mk(p: inout p, pos: pos, kind: EK.Var(name: record_name(names)))
+        return mk(p: inout p, pos: pos, kind: EK.Call(callee: maker, args: args))
+      end if
       let e = parse_expr(inout p)
+      if is_tok(p: p, text: ",") then
+        let d = diag(pos: peek(p).pos, msg: "expected ')' to close the parenthesis, found ','")
+        fail(p: inout p, d: with_note(d: d, note: "Vow has no tuples: a record names its fields, (ok: true, cents: n)"))
+      end if
       let _ = expect(p: inout p, text: ")", ctx: "to close the parenthesis")
       return e
     case "[" then

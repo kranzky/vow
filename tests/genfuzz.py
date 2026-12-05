@@ -691,7 +691,7 @@ class Gen:
         self.o.spec(ind, "assert ", fn.name, "assert", self.bool_expr(env, 0, True))
 
     def stmt(self, ind, env, depth, fn, loop):
-        kinds = ["let", "let", "assert", "assert", "set", "if", "call", "float"]
+        kinds = ["let", "let", "assert", "assert", "set", "if", "call", "float", "record"]
         if depth < 2:
             kinds += ["for", "while", "foreach", "if"]
         if self.enum or self.tree:
@@ -884,6 +884,16 @@ class Gen:
             else:
                 o.emit(ind, f"{'var' if mut else 'let'} {name} = {render(self.struct_ctor(sname, args))}")
                 env[name] = (sname, mut)
+        elif k == "record":
+            # A record, and its fields bound by name (in the other order).
+            r, a, b = self.fresh("r"), self.fresh("v"), self.fresh("v")
+            x, y = self.int_expr(env), self.bool_expr(env)
+            o.emit(ind, f"let {r} = (n: {render(x)}, on: {render(y)})")
+            o.emit(ind, f"let (on: {b}, n: {a}) = {r}")
+            env[a] = (INT, False)
+            env[b] = (BOOL, False)
+            if self.chance(0.5):
+                o.spec(ind, "assert ", fn.name, "assert", B("==", ("var", a), ("field", ("var", r), "n")))
         elif k == "with":
             muts = [v for v, (t, m) in env.items() if m and t in self.structs]
             if muts:
@@ -916,7 +926,10 @@ class Gen:
     def elem_update(self, ind, env, place):
         """An element of the list at place (a variable, or a field of one) is given
         another of its elements, which meets whatever the list's elements must."""
-        i = render(self.int_expr(env, 1), False)
+        # The index is bound first: a function called twice is not known to give the
+        # same value twice.
+        i = self.fresh("at")
+        self.o.emit(ind, f"let {i} = {render(self.int_expr(env, 1))}")
         self.o.emit(ind, f"if (0 <= {i}) and ({i} < len({place})) then")
         self.o.emit(ind + 1, f"set {place}[{i}] = {place}[(len({place}) - 1) - {i}]")
         self.o.emit(ind, "end if")

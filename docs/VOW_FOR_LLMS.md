@@ -117,8 +117,13 @@ Check your code against this list before running the compiler.
     for `x + 1.0` is not provable (it is false for NaN and large `x`). Test what you need
     with `check` (`check total >= 0.0`), then rely on it.
 14. **Statements start with a keyword or a call.** `x = 1` is not a statement; use
-    `set x = 1`. A bare expression that is not a call is an error. A function returns
-    one value: for two, declare a struct, or return an `Option` or a `Result`.
+    `set x = 1`. A bare expression that is not a call is an error.
+    **Two results or more are a record.** `fn parse(s: String) -> (ok: Bool, cents: Int)`
+    returns `(ok: true, cents: n)`; the caller writes `let (ok, cents) = parse(s)`
+    (the fields by name; `let (cents: c) = ...` to name the variable otherwise), or
+    keeps it whole and reads `r.ok`; a contract says `result.cents >= 0`. A record is a
+    struct that needs no declaration, and its type may be written anywhere
+    (`List<(key: String, n: Int)>`). There are no tuples: `(1, 2)` is an error.
     **`set` assigns to a place in a variable too:** a field, an element, what a map
     holds at a key, or a place in one of those. `set s.total = s.total + n`,
     `set xs[i] = 0`, `set counts[w] = n`, `set s.items[i].qty = q`,

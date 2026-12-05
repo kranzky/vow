@@ -1,0 +1,13 @@
+// error: 'cents' is already defined in this scope
+// language: 0.9
+// A field is bound to a variable of its name: give it another, (cents: c), where
+// that name is taken.
+fn amount() -> (ok: Bool, cents: Int) do
+  return (ok: true, cents: 5)
+end fn amount
+
+fn main() uses console do
+  let cents = 1
+  let (ok, cents) = amount()
+  print(to_str(cents))
+end fn main

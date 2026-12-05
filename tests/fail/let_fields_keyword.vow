@@ -1,0 +1,10 @@
+// error: 'set' is a keyword, and cannot name the variable for the field
+// language: 0.9
+fn sizes() -> (set: Int, it: Int) do
+  return (set: 1, it: 2)
+end fn sizes
+
+fn main() uses console do
+  let (set, it: n) = sizes()
+  print(to_str(n))
+end fn main

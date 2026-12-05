@@ -183,6 +183,7 @@ error, so no C comes with a package, and what its functions may do is what their
 | `Map<K, V>` | immutable ordered map (a balanced tree); `K` is `Int` or `String` |
 | `HashMap<K, V>` | the same values as `Map`, stored in a hash table; `K` is `Int` or `String` |
 | `Option<T>` | built-in enum: `Some(value: T)` and `None` |
+| `(a: T, b: U)` | a record: a struct that needs no declaration (see Records) |
 | `Result<T, E>` | predeclared generic enum: `Ok(value: T)` and `Err(error: E)` (see Generics) |
 | `Output` | built-in struct: `code: Int, out: String` (result of `run`) |
 | `Conn`, `Listener` | built-in structs, each `id: Int`: a network connection and a listening socket (results of `tcp_connect`, `tcp_accept` and `tcp_listen`) |
@@ -420,6 +421,8 @@ function that can only succeed or fail returns `Result<Unit, E>` and writes
 let x = e                  // immutable binding
 let _ = e                  // evaluate and discard
 let x: T = e               // annotated (annotation may be refined)
+let (a, b) = e             // bind fields a and b of e's value, each to a variable of its name
+let (a: x, b: y) = e       // or to variables of other names (var for both forms too)
 var x = e                  // reassignable binding
 set x = e                  // reassign a var
 set x.f = e                // assign a field of it: set x = x with (f: e)
@@ -448,6 +451,36 @@ A name may not be re-declared while it is in scope (no shadowing). A function wh
 return type is not `Unit` must return on every path. A `while` condition, which is
 evaluated before every iteration, and the body of a `forall` or `exists` may not pass a
 variable inout: call the function in a statement of its own and test its result.
+
+**Records.** A record type names its fields and their types, `(ok: Bool, cents: Int)`,
+and a record gives each a value, `(ok: true, cents: n)`. It is how a function gives two
+results or more:
+
+```
+fn parse_amount(s: String) -> (ok: Bool, cents: Int)
+  ensures result.ok implies (result.cents >= 0)
+do
+  ...
+  return (ok: true, cents: n)
+end fn parse_amount
+
+let (ok, cents) = parse_amount(text)      // or: let r = parse_amount(text), then r.ok
+```
+
+- A record is a struct without a declaration: its fields are read with `.`, changed
+  with `with` and `set r.f = e`, and compared with `==`, and a record type may be
+  written wherever a type is (a parameter, a field, `List<(key: String, n: Int)>`).
+- Two record types are the same type when they have the same fields, of the same
+  types, in the same order; in every file. A record written with the fields in another
+  order is of the type that is wanted there.
+- A field's type may be refined (`cents: Int where it >= 0`, or an alias that is): the
+  refinement is proved where a record of that type is made and known where the field
+  is read, as for the `T` of `Option<T>`. A field may be of a type parameter of the
+  function (`fn halves<T>(xs: List<T>) -> (left: List<T>, right: List<T>)`).
+- There are no tuples: every field has a name.
+- `let (a, b) = e` binds the fields named, of a record or of any struct; fields not
+  named are left. A name that is taken, or a field named by a keyword, is bound to
+  another: `let (cents: c) = e`. With `try`, `let (a, b) = try e`.
 
 **`set` of a place.** After the variable's name, `set` takes any number of fields
 (`.f`) and indexes (`[i]`): the place they lead to is given the value, and the variable
@@ -492,7 +525,7 @@ shorthand for the `match` it expands to, and the verifier sees that `match`.
 - Variables, `result` (in `ensures`), `it` (in refinements).
 - Calls: `f(a: 1, b: 2)` or `f(x)` for single-parameter functions.
 - Construction: `Point(x: 1, y: 2)`, `Shape.Rect(w: 1, h: 2)`, `Shape.Empty`,
-  `Option.Some(value: 3)`, `Option.None`.
+  `Option.Some(value: 3)`, `Option.None`; a record, `(ok: true, cents: 3)`.
 - Field access `p.x`, index `xs[i]` (lists give elements, strings give the byte as `Int`;
   a map is read with `lookup`, not indexed), functional update `p with (x: 3, y: 4)`.
 - Unary: `-e`, `not e`.

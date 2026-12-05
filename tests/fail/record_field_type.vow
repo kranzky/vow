@@ -1,0 +1,8 @@
+// error: field 'ok' must be Bool, but this is Int
+// language: 0.9
+fn none() -> (ok: Bool, cents: Int) do
+  return (ok: 0, cents: 0)
+end fn none
+
+fn main() do
+end fn main

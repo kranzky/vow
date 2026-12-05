@@ -82,6 +82,9 @@ fn pretty_expr(e: Expr) -> String do
         // An assignment to an element (see path_value in the parser).
         return "set_at(" ++ pretty_args(a) ++ ")"
       end if
+      if is_record_name(n) then
+        return "(" ++ pretty_args(a) ++ ")"
+      end if
     else
     end match
     return pretty_expr(c) ++ "(" ++ pretty_args(a) ++ ")"
@@ -136,7 +139,15 @@ end fn pretty_expr
 
 fn pretty_type(t: TypeExpr) -> String do
   var s = t.name
-  if len(t.args) > 0 then
+  let fields = record_fields(t.name)
+  if is_record_name(t.name) and (len(fields) == len(t.args)) then
+    // A record type, as it is written.
+    var parts: List<String> = []
+    for i in 0..len(fields) do
+      set parts = push(list: parts, item: fields[i] ++ ": " ++ pretty_type(t.args[i]))
+    end for
+    set s = "(" ++ join(parts: parts, sep: ", ") ++ ")"
+  elif len(t.args) > 0 then
     var parts: List<String> = []
     for a in t.args do
       set parts = push(list: parts, item: pretty_type(a))

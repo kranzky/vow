@@ -91,6 +91,8 @@ library: 1, 2, 4, 5 and 7, and the library functions in 3. Decided since, and do
   (`let w = if t > 0 then t else 0`), and a contract can look inside an `Option` or a
   `Result` with a match expression, which is what made the author use sentinel
   integers.
+- 2: a function returns a record, `-> (ok: Bool, cents: Int)`, and the caller binds
+  its fields with `let (ok, cents) = ...`: no struct is declared to carry a result.
 - The rest of 5: `set s.field = e`, and `set xs[i] = e`, `set m[k] = e` and places in
   those (`set s.items[i].qty = e`), updated in place however deep.
 

@@ -440,6 +440,85 @@ end fn type_args_end
 // names, a file's display names. A declaration the file cannot name (others has the
 // file it is in) is shown with that file: "Point (from lib/geo.vow)".
 fn show_names(text: String, names: Map<String, String>, others: Map<String, String>) -> String do
+  return show_records(show_decl_names(text: text, names: names, others: others))
+end fn show_names
+
+// The parts of text between the commas that are in no brackets, without the space
+// after each comma.
+fn split_top(text: String) -> List<String> do
+  var out: List<String> = []
+  var depth = 0
+  var from = 0
+  for i in 0..len(text) do
+    let ch = text[i]
+    if (ch == '<') or (ch == '(') then
+      set depth = depth + 1
+    elif (ch == '>') or (ch == ')') then
+      set depth = depth - 1
+    elif (ch == ',') and (depth == 0) then
+      if (from >= 0) and (from <= i) then
+        set out = push(list: out, item: slice(of: text, from: from, to: i))
+      end if
+      set from = i + 1
+      if ((i + 1) < len(text)) and (text[i + 1] == ' ') then
+        set from = i + 2
+      end if
+    end if
+  end for
+  if (from >= 0) and (from <= len(text)) then
+    set out = push(list: out, item: slice(of: text, from: from, to: len(text)))
+  end if
+  return out
+end fn split_top
+
+// A record type is an instance of the generic struct that its fields name (see
+// ensure_record in the checker), "(ok, cents)<Bool, Int>": a message shows it as it is
+// written, (ok: Bool, cents: Int).
+fn show_records(text: String) -> String do
+  var any = false
+  for i in 1..len(text) do
+    if (text[i] == '<') and (text[i - 1] == ')') then
+      set any = true
+    end if
+  end for
+  if not any then
+    return text
+  end if
+  var parts: List<String> = []
+  var i = 0
+  while i < len(text) invariant i >= 0 do
+    var done = false
+    if text[i] == '(' then
+      var j = i + 1
+      while (j < len(text)) and (is_alnum(text[j]) or (text[j] == '_') or (text[j] == ',') or (text[j] == ' ')) invariant j > i invariant j <= len(text) do
+        set j = j + 1
+      end while
+      if ((j + 1) < len(text)) and (text[j] == ')') and (text[j + 1] == '<') then
+        let close = type_args_end(text: text, from: j + 1)
+        if close > (j + 2) then
+          let names = split_top(slice(of: text, from: i + 1, to: j))
+          let args = split_top(slice(of: text, from: j + 2, to: close - 1))
+          if len(names) == len(args) then
+            var fs: List<String> = []
+            for k in 0..len(names) do
+              set fs = push(list: fs, item: names[k] ++ ": " ++ show_records(args[k]))
+            end for
+            set parts = push(list: parts, item: "(" ++ join(parts: fs, sep: ", ") ++ ")")
+            set i = close
+            set done = true
+          end if
+        end if
+      end if
+    end if
+    if not done then
+      set parts = push(list: parts, item: char(text[i]))
+      set i = i + 1
+    end if
+  end while
+  return join(parts: parts, sep: "")
+end fn show_records
+
+fn show_decl_names(text: String, names: Map<String, String>, others: Map<String, String>) -> String do
   if (len(names) == 0) and (len(others) == 0) then
     return text
   end if
@@ -486,7 +565,7 @@ fn show_names(text: String, names: Map<String, String>, others: Map<String, Stri
         end if
         // And with its type arguments: Result<Int, String> (from <std>/prelude.vow).
         let close = type_args_end(text: text, from: m)
-        let targs = show_names(text: slice(of: text, from: m, to: close), names: names, others: others)
+        let targs = show_decl_names(text: slice(of: text, from: m, to: close), names: names, others: others)
         set parts = push(list: parts, item: slice(of: text, from: j + 1, to: m) ++ targs ++ " (from " ++ path ++ ")")
         set k = close
       else
@@ -496,7 +575,7 @@ fn show_names(text: String, names: Map<String, String>, others: Map<String, Stri
     set i = k
   end while
   return join(parts: parts, sep: "")
-end fn show_names
+end fn show_decl_names
 
 // Why name is not one of the public declarations of file f.
 fn not_public(r: Resolver, f: Int, name: String) -> String do

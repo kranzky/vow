@@ -700,8 +700,31 @@ end fn call_info
 
 // ---- type resolution ----
 
+// A record type is an instance of a generic struct that no file declares: "(ok, cents)"
+// has a field and a type parameter for each name. So two record types are the same
+// when their fields are, a function may return one of its own type parameters, and a
+// field's refinement is a refined type argument, as in Result<Nat, String>.
+fn ensure_record(info: inout Info, name: String, pos: Pos) do
+  if has(map: info.gstructs, key: name) then
+    return
+  end if
+  var tps: List<String> = []
+  var fields: List<Param> = []
+  let names = record_fields(name)
+  for i in 0..len(names) do
+    let tp = "T" ++ int_to_str(i + 1)
+    set tps = push(list: tps, item: tp)
+    set fields = push(list: fields, item: Param(name: names[i], is_inout: false, ty: TypeExpr(name: tp, args: [], refine: Option.None, pos: pos), pos: pos))
+  end for
+  let decl = StructDecl(name: name, tparams: tps, eq: [], ord: [], fields: fields, pos: pos)
+  set info = info with (gstructs: insert(map: info.gstructs, key: name, value: decl))
+end fn ensure_record
+
 fn resolve_type(info: inout Info, te: TypeExpr, errs: inout List<Diag>) -> RTy do
   var base = plain(Ty.TUnknown)
+  if is_record_name(te.name) then
+    ensure_record(info: inout info, name: te.name, pos: te.pos)
+  end if
   let n = len(te.args)
   let msg = "'" ++ te.name ++ "' takes "
   var is_param = false
@@ -999,6 +1022,19 @@ fn inst_name(base: String, args: List<Ty>) -> String do
 end fn inst_name
 
 // The name a generic instance was made from: "Pair" for "Pair<Int, String>".
+// Whether two lists hold the same strings, in any order (neither has one twice).
+fn same_strs(a: List<String>, b: List<String>) -> Bool do
+  if len(a) != len(b) then
+    return false
+  end if
+  for x in a do
+    if not contains_str(xs: b, x: x) then
+      return false
+    end if
+  end for
+  return true
+end fn same_strs
+
 fn generic_base(name: String) -> String do
   for i in 0..len(name) do
     if name[i] == '<' then
@@ -1030,6 +1066,10 @@ fn mangle(name: String) -> String do
       set parts = push(list: parts, item: "_C")
     elif ch == '.' then
       set parts = push(list: parts, item: "_D")
+    elif ch == '(' then
+      set parts = push(list: parts, item: "_P")
+    elif ch == ')' then
+      set parts = push(list: parts, item: "_Q")
     elif ch != ' ' then
       set parts = push(list: parts, item: char(ch))
     end if
@@ -4234,6 +4274,26 @@ fn check_call(c: inout Checker, e: Expr, callee: Expr, args: List<Arg>, expected
   if name == "0put" then
     return check_put(c: inout c, e: e, args: args, expected: expected)
   end if
+  if is_record_name(name) then
+    // A record. Where one of the same fields in another order is wanted, it is that.
+    match expected
+    case Some(value: et) then
+      match et
+      case TStruct(name: en) then
+        let eb = generic_base(en)
+        if is_record_name(eb) and same_strs(a: record_fields(eb), b: record_fields(name)) then
+          set name = eb
+        end if
+      else
+      end match
+    case None then
+    end match
+    if not has(map: c.info.gstructs, key: name) then
+      var info = c.info
+      ensure_record(info: inout info, name: name, pos: e.pos)
+      set c = c with (info: info)
+    end if
+  end if
   match builtin_params(name)
   case Some(value: params) then
     if c.spec and not spec_builtin(name) then
@@ -4432,7 +4492,16 @@ fn type_args(c: inout Checker, pos: Pos, tps: List<String>, subst: Map<String, T
     case Some(value: x) then
       set out = push(list: out, item: x)
     case None then
-      let d = diag(pos: pos, msg: "cannot infer the type parameter " ++ t ++ " of " ++ what)
+      var d = diag(pos: pos, msg: "cannot infer the type parameter " ++ t ++ " of " ++ what)
+      if starts_with(s: what, p: "struct '(") and (len(what) > 9) then
+        // A record: its type parameters are the types of its fields, in order.
+        let fields = record_fields(slice(of: what, from: 8, to: len(what) - 1))
+        for k in 0..len(tps) do
+          if (tps[k] == t) and (k < len(fields)) then
+            set d = diag(pos: pos, msg: "cannot infer the type of field '" ++ fields[k] ++ "' of this record")
+          end if
+        end for
+      end if
       err_d(c: inout c, d: with_note(d: d, note: "add a type annotation to the variable this value is bound to"))
       return Option.None
     end match

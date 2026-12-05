@@ -1,0 +1,9 @@
+// error: cannot prove field 'cents' of the return value of 'amount' satisfies it >= 0
+// language: 0.9
+// A field's refinement is proved where the record is made.
+fn amount(n: Int) -> (ok: Bool, cents: Int where it >= 0) do
+  return (ok: true, cents: n)
+end fn amount
+
+fn main() do
+end fn main

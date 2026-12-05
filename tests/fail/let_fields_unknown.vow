@@ -1,0 +1,11 @@
+// error: (ok: Bool, cents: Int) has no field 'pence'
+// language: 0.9
+// let binds fields by their names.
+fn amount() -> (ok: Bool, cents: Int) do
+  return (ok: true, cents: 5)
+end fn amount
+
+fn main() uses console do
+  let (ok, pence) = amount()
+  print(to_str(pence))
+end fn main

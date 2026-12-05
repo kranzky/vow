@@ -1,0 +1,7 @@
+// error: cannot infer the type of field 'items' of this record
+// language: 0.9
+// Nothing says what the Option holds: annotate the variable, or return the record.
+fn main() uses console do
+  let r = (items: Option.None, n: 0)
+  print(to_str(r.n))
+end fn main

@@ -1,0 +1,9 @@
+// error: expected ')' to close the parenthesis, found ','
+// language: 0.9
+// There are no tuples: the fields of a record are named.
+fn pair() -> (a: Int, b: Int) do
+  return (1, 2)
+end fn pair
+
+fn main() do
+end fn main

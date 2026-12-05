@@ -1,0 +1,91 @@
+// language: 0.9
+// Record types: a type that names its fields, for a function that gives two results or
+// more. Two are the same type when their fields are; a field may be refined, and may be
+// of a type parameter; let binds the fields by name.
+type Nat = Int where it >= 0
+
+// Two results, named.
+fn parse_amount(s: String) -> (ok: Bool, cents: Int)
+  ensures result.ok implies (result.cents >= 0)
+do
+  var n = 0
+  for i in 0..len(s) invariant n >= 0 do
+    if (s[i] < '0') or (s[i] > '9') then
+      return (ok: false, cents: 0)
+    end if
+    set n = (n * 10) + (s[i] - '0')
+  end for
+  return (ok: len(s) > 0, cents: n)
+end fn parse_amount
+
+// A refined field, a list, and the fields in another order.
+fn span(xs: List<Int>) -> (count: Nat, items: List<Int>, first: Option<Int>) do
+  if len(xs) == 0 then
+    return (items: [], count: 0, first: Option.None)
+  end if
+  return (count: len(xs), items: xs, first: Option.Some(value: xs[0]))
+end fn span
+
+// Of a type parameter.
+fn halves<T>(xs: List<T>) -> (left: List<T>, right: List<T>)
+  ensures (len(result.left) + len(result.right)) == len(xs)
+do
+  let mid = len(xs) / 2
+  return (left: slice(of: xs, from: 0, to: mid), right: slice(of: xs, from: mid, to: len(xs)))
+end fn halves
+
+// With try, and passed on whole.
+fn twice(s: String) -> Option<(ok: Bool, cents: Int)> do
+  let r = parse_amount(s)
+  if not r.ok then
+    return Option.None
+  end if
+  return Option.Some(value: (ok: true, cents: r.cents * 2))
+end fn twice
+
+fn total(s: String) -> Option<Int> do
+  let (cents) = try twice(s)
+  return Option.Some(value: cents)
+end fn total
+
+struct Point
+  x: Int,
+  y: Int,
+end struct Point
+
+// A field named by a keyword, and a record changed as a struct is.
+fn sizes(p: Point) -> (set: Int, it: Int)
+  ensures result.set == (p.x + 1)
+do
+  var r = (set: p.x, it: p.y)
+  set r.set = r.set + 1
+  return r with (it: r.it * 2)
+end fn sizes
+
+fn main() uses console do
+  // The fields of a struct that is declared are bound the same way.
+  let (y: height, x) = Point(x: 3, y: 4)
+  let (set: first_size, it: second_size) = sizes(Point(x: x, y: height))
+  assert first_size == 4
+  print(to_str(x) ++ " " ++ to_str(height) ++ " " ++ to_str(first_size) ++ " " ++ to_str(second_size) ++ "\n")
+  let (ok, cents) = parse_amount("1250")
+  assert ok implies (cents >= 0)
+  print(to_str(ok) ++ " " ++ to_str(cents) ++ "\n")
+  let (ok: fine, cents: c) = parse_amount("12x")
+  print(to_str(fine) ++ " " ++ to_str(c) ++ "\n")
+  let whole = span([4, 5, 6])
+  assert whole.count >= 0
+  var (count, first) = whole
+  set count = count + 1
+  print(to_str(count) ++ " " ++ to_str(value_or(opt: first, default: -1)) ++ " " ++ to_str(len(whole.items)) ++ "\n")
+  let (left, right) = halves(["a", "b", "c"])
+  print(join(parts: left, sep: "") ++ "|" ++ join(parts: right, sep: "") ++ "\n")
+  let hs = halves([1, 2, 3, 4])
+  print(to_str(len(hs.left)) ++ " " ++ to_str(hs == (left: [1, 2], right: [3, 4])) ++ "\n")
+  print(to_str(value_or(opt: total("21"), default: -1)) ++ " " ++ to_str(value_or(opt: total("x"), default: -1)) ++ "\n")
+  var pairs: List<(key: String, n: Int)> = []
+  set pairs = push(list: pairs, item: (key: "a", n: 1))
+  set pairs = push(list: pairs, item: (n: 2, key: "b"))
+  set pairs[0].n = 10
+  print(pairs[0].key ++ to_str(pairs[0].n) ++ pairs[1].key ++ to_str(pairs[1].n) ++ "\n")
+end fn main

@@ -1,0 +1,9 @@
+// error: the returned value must be (ok: Bool, cents: Int), but this is (ok: Bool)
+// language: 0.9
+// A record has every field of its type.
+fn none() -> (ok: Bool, cents: Int) do
+  return (ok: false)
+end fn none
+
+fn main() do
+end fn main

@@ -35,6 +35,9 @@ fn main() uses console do
     print(geo.label(c) ++ "\n")
   case None then
   end match
+  let (from: start, width) = geo.spread(a: geo.origin(), b: p)
+  let same: (from: geo.Point, width: Int) = (from: start, width: width)
+  print(geo.label(same.from) ++ " " ++ int_to_str(same.width) ++ "\n")
   let q = geo.swap(geo.Pair(a: 1, b: 2))
   print(int_to_str(q.a) ++ int_to_str(q.b) ++ "\n")
   if p == geo.Point(x: 3, y: 4) then

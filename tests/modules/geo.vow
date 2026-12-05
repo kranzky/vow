@@ -56,3 +56,8 @@ end fn swap
 fn label(p: Point) -> String do
   return "(" ++ show(p.x) ++ ", " ++ show(p.y) ++ ")"
 end fn label
+
+// A record type is the same type in every file.
+fn spread(a: Point, b: Point) -> (from: Point, width: Int) do
+  return (from: a, width: b.x - a.x)
+end fn spread
