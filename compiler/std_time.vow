@@ -298,5 +298,16 @@ fn std_time() -> String do
     "  end if\n" ++
     "  return Option.Some(value: instant + offset)\n" ++
     "end fn parse\n" ++
+    "\n" ++
+    "// Reads a date alone, exactly as `date_text` writes it: the ten bytes of \"2026-11-28\"\n" ++
+    "// and nothing more. The result is the first instant of that day, in UTC. None for\n" ++
+    "// anything else (a time after the date, a space, a two-digit year) and for a date the\n" ++
+    "// calendar does not have.\n" ++
+    "fn parse_date(s: String) -> Option<Int> do\n" ++
+    "  if len(s) != 10 then\n" ++
+    "    return Option.None\n" ++
+    "  end if\n" ++
+    "  return parse(s)\n" ++
+    "end fn parse_date\n" ++
     "")
 end fn std_time

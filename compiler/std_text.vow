@@ -364,5 +364,275 @@ fn std_text() -> String do
     "  end for\n" ++
     "  return out\n" ++
     "end fn to_upper\n" ++
+    "\n" ++
+    "// ---- sets of bytes ----\n" ++
+    "//\n" ++
+    "// The `_any` functions take a set of bytes written as a string: \" \\t\" is \"a space or a\n" ++
+    "// tab\", \"0123456789\" is \"a digit\". `has_byte` is transparent, so their contracts tell\n" ++
+    "// a caller which bytes a result can and cannot hold.\n" ++
+    "\n" ++
+    "// True if the byte `c` occurs in `s`.\n" ++
+    "fn has_byte(s: String, c: Int) -> Bool do\n" ++
+    "  return exists i in 0..len(s): s[i] == c\n" ++
+    "end fn has_byte\n" ++
+    "\n" ++
+    "// The first index at or after `from` whose byte is one of `of`, or -1.\n" ++
+    "fn find_any(s: String, of: String, from: Int where it >= 0) -> Int\n" ++
+    "  ensures (-1 <= result) and (result < len(s))\n" ++
+    "  ensures (result >= 0) implies ((from <= result) and has_byte(s: of, c: s[result]))\n" ++
+    "  ensures (result == -1) implies (forall i in from..len(s): not has_byte(s: of, c: s[i]))\n" ++
+    "do\n" ++
+    "  for i in from..len(s) invariant forall j in from..i: not has_byte(s: of, c: s[j]) do\n" ++
+    "    if has_byte(s: of, c: s[i]) then\n" ++
+    "      return i\n" ++
+    "    end if\n" ++
+    "  end for\n" ++
+    "  return -1\n" ++
+    "end fn find_any\n" ++
+    "\n" ++
+    "// The first index at or after `from` whose byte is not one of `of`, or len(s) if\n" ++
+    "// every byte from there on is one: the end of a run of blanks, or of digits.\n" ++
+    "fn skip_any(s: String, of: String, from: Int where (0 <= it) and (it <= len(s))) -> Int\n" ++
+    "  ensures (from <= result) and (result <= len(s))\n" ++
+    "  ensures forall i in from..result: has_byte(s: of, c: s[i])\n" ++
+    "  ensures (result < len(s)) implies not has_byte(s: of, c: s[result])\n" ++
+    "do\n" ++
+    "  var i = from\n" ++
+    "  while (i < len(s)) and has_byte(s: of, c: s[i])\n" ++
+    "    invariant (from <= i) and (i <= len(s))\n" ++
+    "    invariant forall j in from..i: has_byte(s: of, c: s[j])\n") ++
+    ("    decreases len(s) - i\n" ++
+    "  do\n" ++
+    "    set i = i + 1\n" ++
+    "  end while\n" ++
+    "  return i\n" ++
+    "end fn skip_any\n" ++
+    "\n" ++
+    "// The first index at or after `from` whose byte is one of `of`, or len(s) if there\n" ++
+    "// is none: the end of a word that the bytes of `of` end. With `skip_any` it walks a\n" ++
+    "// line word by word, with no list made.\n" ++
+    "fn skip_to_any(s: String, of: String, from: Int where (0 <= it) and (it <= len(s))) -> Int\n" ++
+    "  ensures (from <= result) and (result <= len(s))\n" ++
+    "  ensures forall i in from..result: not has_byte(s: of, c: s[i])\n" ++
+    "  ensures (result < len(s)) implies has_byte(s: of, c: s[result])\n" ++
+    "do\n" ++
+    "  var i = from\n" ++
+    "  while (i < len(s)) and not has_byte(s: of, c: s[i])\n" ++
+    "    invariant (from <= i) and (i <= len(s))\n" ++
+    "    invariant forall j in from..i: not has_byte(s: of, c: s[j])\n" ++
+    "    decreases len(s) - i\n" ++
+    "  do\n" ++
+    "    set i = i + 1\n" ++
+    "  end while\n" ++
+    "  return i\n" ++
+    "end fn skip_to_any\n" ++
+    "\n" ++
+    "// `s` without the bytes of `of` at its start: trim_start_any(s: \"  x \", of: \" \\t\").\n" ++
+    "fn trim_start_any(s: String, of: String) -> String\n" ++
+    "  ensures len(result) <= len(s)\n" ++
+    "  ensures (len(result) > 0) implies not has_byte(s: of, c: result[0])\n" ++
+    "do\n" ++
+    "  return slice(of: s, from: skip_any(s: s, of: of, from: 0), to: len(s))\n" ++
+    "end fn trim_start_any\n" ++
+    "\n" ++
+    "// `s` without the bytes of `of` at its end.\n" ++
+    "fn trim_end_any(s: String, of: String) -> String\n" ++
+    "  ensures len(result) <= len(s)\n" ++
+    "  ensures (len(result) > 0) implies not has_byte(s: of, c: result[len(result) - 1])\n" ++
+    "do\n" ++
+    "  var b = len(s)\n" ++
+    "  while (b > 0) and has_byte(s: of, c: s[b - 1]) invariant (0 <= b) and (b <= len(s)) decreases b do\n" ++
+    "    set b = b - 1\n" ++
+    "  end while\n" ++
+    "  return slice(of: s, from: 0, to: b)\n" ++
+    "end fn trim_end_any\n" ++
+    "\n" ++
+    "// `s` without the bytes of `of` at either end. `trim` removes spaces, tabs and line\n" ++
+    "// ends; trim_any(s: line, of: \" \\t\") removes spaces and tabs only.\n" ++
+    "fn trim_any(s: String, of: String) -> String\n" ++
+    "  ensures len(result) <= len(s)\n" ++
+    "  ensures (len(result) > 0) implies not has_byte(s: of, c: result[0])\n" ++
+    "  ensures (len(result) > 0) implies not has_byte(s: of, c: result[len(result) - 1])\n" ++
+    "do\n" ++
+    "  var a = 0\n" ++
+    "  var b = len(s)\n" ++
+    "  while (a < b) and has_byte(s: of, c: s[a]) invariant 0 <= a invariant a <= b invariant b <= len(s) decreases b - a do\n" ++
+    "    set a = a + 1\n" ++
+    "  end while\n" ++
+    "  while (b > a) and has_byte(s: of, c: s[b - 1]) invariant 0 <= a invariant a <= b invariant b <= len(s) decreases b - a do\n" ++
+    "    set b = b - 1\n" ++
+    "  end while\n" ++
+    "  return slice(of: s, from: a, to: b)\n" ++
+    "end fn trim_any\n" ++
+    "\n" ++
+    "// The pieces of `s` between bytes of `of`, as `split` gives them for one byte:\n" ++
+    "// split_any(s: \"a,b;;c\", of: \",;\") gives four pieces, one of them empty.\n" ++
+    "fn split_any(s: String, of: String) -> List<String>\n" ++
+    "  ensures len(result) >= 1\n" ++
+    "  ensures forall i in 0..len(result): forall j in 0..len(result[i]): not has_byte(s: of, c: result[i][j])\n" ++
+    "do\n" ++
+    "  var out: List<String> = []\n" ++
+    "  var start = 0\n" ++
+    "  for i in 0..len(s)\n" ++
+    "    invariant (0 <= start) and (start <= i)\n" ++
+    "    invariant forall j in start..i: not has_byte(s: of, c: s[j])\n" ++
+    "    invariant forall a in 0..len(out): forall b in 0..len(out[a]): not has_byte(s: of, c: out[a][b])\n" ++
+    "  do\n" ++
+    "    if has_byte(s: of, c: s[i]) then\n" ++
+    "      set out = push(list: out, item: slice(of: s, from: start, to: i))\n" ++
+    "      set start = i + 1\n" ++
+    "    end if\n" ++
+    "  end for\n" ++
+    "  return push(list: out, item: slice(of: s, from: start, to: len(s)))\n" ++
+    "end fn split_any\n" ++
+    "\n" ++
+    "// The words of `s`: the pieces between runs of bytes of `of`, none of them empty.\n" ++
+    "// fields_any(s: \" a  b\\tc \", of: \" \\t\") gives [\"a\", \"b\", \"c\"]; a text of nothing but\n" ++
+    "// bytes of `of` gives [].\n" ++
+    "fn fields_any(s: String, of: String) -> List<String>\n" ++
+    "  ensures forall i in 0..len(result): len(result[i]) > 0\n" ++
+    "  ensures forall i in 0..len(result): forall j in 0..len(result[i]): not has_byte(s: of, c: result[i][j])\n" ++
+    "do\n" ++
+    "  var out: List<String> = []\n" ++
+    "  var i = skip_any(s: s, of: of, from: 0)\n" ++
+    "  while i < len(s)\n" ++
+    "    invariant (0 <= i) and (i <= len(s))\n" ++
+    "    invariant (i < len(s)) implies not has_byte(s: of, c: s[i])\n" ++
+    "    invariant forall a in 0..len(out): len(out[a]) > 0\n" ++
+    "    invariant forall a in 0..len(out): forall b in 0..len(out[a]): not has_byte(s: of, c: out[a][b])\n" ++
+    "    decreases len(s) - i\n" ++
+    "  do\n" ++
+    "    let stop = skip_to_any(s: s, of: of, from: i)\n" ++
+    "    set out = push(list: out, item: slice(of: s, from: i, to: stop))\n" ++
+    "    set i = skip_any(s: s, of: of, from: stop)\n" ++
+    "  end while\n" ++
+    "  return out\n" ++
+    "end fn fields_any\n" ++
+    "\n" ++
+    "// The words of `s` between runs of spaces, tabs and line ends, none of them empty:\n" ++
+    "// fields(\"  to be \\t or\\n\") gives [\"to\", \"be\", \"or\"].\n" ++
+    "fn fields(s: String) -> List<String>\n" ++
+    "  ensures forall i in 0..len(result): len(result[i]) > 0\n" ++
+    "  ensures forall i in 0..len(result): forall j in 0..len(result[i]): not is_space(result[i][j])\n" ++
+    "do\n" ++
+    "  var out: List<String> = []\n" ++
+    "  var i = 0\n" ++
+    "  while i < len(s)\n" ++
+    "    invariant (0 <= i) and (i <= len(s))\n" ++
+    "    invariant forall a in 0..len(out): len(out[a]) > 0\n" ++
+    "    invariant forall a in 0..len(out): forall b in 0..len(out[a]): not is_space(out[a][b])\n" ++
+    "    decreases len(s) - i\n" ++
+    "  do\n" ++
+    "    if is_space(s[i]) then\n" ++
+    "      set i = i + 1\n" ++
+    "    else\n" ++
+    "      var stop = i + 1\n" ++
+    "      while (stop < len(s)) and not is_space(s[stop])\n" ++
+    "        invariant (i < stop) and (stop <= len(s))\n" ++
+    "        invariant forall k in i..stop: not is_space(s[k])\n" ++
+    "        decreases len(s) - stop\n" ++
+    "      do\n" ++
+    "        set stop = stop + 1\n" ++
+    "      end while\n" ++
+    "      set out = push(list: out, item: slice(of: s, from: i, to: stop))\n" ++
+    "      set i = stop\n" ++
+    "    end if\n" ++
+    "  end while\n" ++
+    "  return out\n" ++
+    "end fn fields\n" ++
+    "\n" ++
+    "// ---- numbers as text ----\n" ++
+    "\n" ++
+    "// `n` in decimal with zeros before its digits to make at least `width` of them:\n" ++
+    "// pad_int(n: 7, width: 2) is \"07\", pad_int(n: -7, width: 3) is \"-007\", and\n" ++
+    "// pad_int(n: 1234, width: 2) is \"1234\".\n" ++
+    "fn pad_int(n: Int, width: Int) -> String do\n" ++
+    "  let t = int_to_str(n)\n" ++
+    "  if (n < 0) and (len(t) > 0) then\n" ++
+    "    return \"-\" ++ pad_start(s: slice(of: t, from: 1, to: len(t)), width: width, fill: '0')\n" ++
+    "  end if\n" ++
+    "  return pad_start(s: t, width: width, fill: '0')\n" ++
+    "end fn pad_int\n" ++
+    "\n" ++
+    "// A whole number of small units written in the large unit, with `places` digits after\n" ++
+    "// the point: cents as dollars are decimal(n: 4250, places: 2), which is \"42.50\".\n" ++
+    "// decimal(n: -7, places: 2) is \"-0.07\", decimal(n: 5, places: 0) is \"5\". Exact for\n" ++
+    "// every Int, which a Float is not.\n" ++
+    "fn decimal(n: Int, places: Int where it >= 0) -> String\n" ++
+    "  ensures len(result) >= (places + 1)\n" ++
+    "do\n" ++
+    "  let t = int_to_str(n)\n" ++
+    "  var sign = \"\"\n" ++
+    "  var digits = t\n" ++
+    "  if (n < 0) and (len(t) > 0) then\n" ++
+    "    set sign = \"-\"\n" ++
+    "    set digits = slice(of: t, from: 1, to: len(t))\n" ++
+    "  end if\n" ++
+    "  set digits = pad_start(s: digits, width: places + 1, fill: '0')\n" ++
+    "  if places == 0 then\n" ++
+    "    return sign ++ digits\n" ++
+    "  end if\n" ++
+    "  let point = len(digits) - places\n" ++
+    "  return sign ++ slice(of: digits, from: 0, to: point) ++ \".\" ++ slice(of: digits, from: point, to: len(digits))\n" ++
+    "end fn decimal\n" ++
+    "\n" ++
+    "// Reads what `decimal` writes: an optional '-', one or more digits, and optionally a\n" ++
+    "// '.' and one to `places` digits. The result is in the small unit:\n" ++
+    "// parse_decimal(s: \"42.5\", places: 2) is Some(4250). None for anything else (\"\", \"-\",\n" ++
+    "// \".5\", \"1.\", \"1.234\" at two places, a space anywhere), and for a number of more than\n" ++
+    "// 18 digits in the small unit, which an Int might not hold.\n" ++
+    "fn parse_decimal(s: String, places: Int where (0 <= it) and (it <= 17)) -> Option<Int> do\n" ++
+    "  var i = 0\n" ++
+    "  var negative = false\n" ++
+    "  if (len(s) > 0) and (s[0] == '-') then\n" ++
+    "    set negative = true\n" ++
+    "    set i = 1\n" ++
+    "  end if\n" ++
+    "  let first = i\n" ++
+    "  var n = 0\n" ++
+    "  while (i < len(s)) and is_digit(s[i])\n" ++
+    "    invariant (first <= i) and (i <= len(s))\n" ++
+    "    decreases len(s) - i\n" ++
+    "  do\n" ++
+    "    if (i - first) >= (18 - places) then\n" ++
+    "      return Option.None\n" ++
+    "    end if\n" ++
+    "    set n = (n * 10) + (s[i] - '0')\n" ++
+    "    set i = i + 1\n" ++
+    "  end while\n" ++
+    "  if i == first then\n") ++
+    ("    return Option.None\n" ++
+    "  end if\n" ++
+    "  var after = 0\n" ++
+    "  if i < len(s) then\n" ++
+    "    if s[i] != '.' then\n" ++
+    "      return Option.None\n" ++
+    "    end if\n" ++
+    "    set i = i + 1\n" ++
+    "    let start = i\n" ++
+    "    while (i < len(s)) and is_digit(s[i])\n" ++
+    "      invariant (start <= i) and (i <= len(s))\n" ++
+    "      invariant after == (i - start)\n" ++
+    "      decreases len(s) - i\n" ++
+    "    do\n" ++
+    "      if after >= places then\n" ++
+    "        return Option.None\n" ++
+    "      end if\n" ++
+    "      set n = (n * 10) + (s[i] - '0')\n" ++
+    "      set i = i + 1\n" ++
+    "      set after = after + 1\n" ++
+    "    end while\n" ++
+    "    if (after == 0) or (i < len(s)) then\n" ++
+    "      return Option.None\n" ++
+    "    end if\n" ++
+    "  end if\n" ++
+    "  for k in after..places do\n" ++
+    "    set n = n * 10\n" ++
+    "  end for\n" ++
+    "  if negative then\n" ++
+    "    return Option.Some(value: 0 - n)\n" ++
+    "  end if\n" ++
+    "  return Option.Some(value: n)\n" ++
+    "end fn parse_decimal\n" ++
     "")
 end fn std_text

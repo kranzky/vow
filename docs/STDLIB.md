@@ -52,14 +52,41 @@ so a caller that tests `starts_with(s: line, p: "# ")` learns the bounds and the
 | `split(s: s, sep: c) -> List<String>` | at least one piece; no piece contains `sep` |
 | `lines(s) -> List<String>` | handles `\n` and `\r\n`; no line contains `\n` |
 | `trim(s)`, `trim_start(s)`, `trim_end(s)` | no longer than `s`; no surrounding space |
+| `has_byte(s: set, c: c) -> Bool` | transparent: whether the byte `c` occurs in `set` |
+| `find_any(s: s, of: set, from: i) -> Int` | `-1`, or an index `>= from` whose byte is one of `set`; `-1` means none at or after `from` |
+| `skip_any(s: s, of: set, from: i) -> Int` | the end of the run of bytes of `set` that starts at `i`: between `i` and `len(s)`, every byte before it is one of `set`, and the byte at it (if there is one) is not |
+| `skip_to_any(s: s, of: set, from: i) -> Int` | the first index at or after `i` whose byte is one of `set`, or `len(s)`: no byte before it is one of `set` |
+| `trim_any(s: s, of: set)`, `trim_start_any(s: s, of: set)`, `trim_end_any(s: s, of: set)` | no longer than `s`; no byte of `set` at the ends |
+| `split_any(s: s, of: set) -> List<String>` | the pieces between bytes of `set` (`"a,b;;c"` with `",;"` gives four); at least one piece; no piece contains a byte of `set` |
+| `fields(s) -> List<String>` | the words between runs of spaces, tabs and line ends; no word is empty or contains one |
+| `fields_any(s: s, of: set) -> List<String>` | the words between runs of bytes of `set`; no word is empty or contains one |
 | `replace(s: s, old: o, new: n)` | the same length when `o` and `n` have the same length; the same bytes when `o` does not occur |
 | `repeat(s: s, n: k)` | length `k * len(s)` for `k >= 0`; empty for `k <= 0` |
 | `pad_start(s: s, width: w, fill: ' ')`, `pad_end(s: s, width: w, fill: ' ')` | `s` with the byte `fill` before (after) it to make `w` bytes: length `w`, or `len(s)` if that is more |
 | `to_lower(s)`, `to_upper(s)` | same length; no upper (lower) case letters |
 | `compare(a: x, b: y) -> Int` | byte-wise order: -1, 0 or 1 (the same order as `<` on strings); 0 for equal strings, and 0 means the same length and bytes |
+| `pad_int(n: n, width: w) -> String` | `n` with zeros before its digits to make at least `w` of them: `07`, `-007`, `1234` |
+| `decimal(n: n, places: p) -> String` | a whole number of small units written in the large one: `decimal(n: 4250, places: 2)` is `42.50`, and `-7` gives `-0.07`. At least `p + 1` bytes. Exact for every `Int` |
+| `parse_decimal(s: s, places: p) -> Option<Int>` | reads what `decimal` writes (an optional `-`, digits, and optionally a point and one to `p` digits) into the small unit: `"42.5"` at two places is `Some(4250)`. `None` for anything else, and for more than 18 digits in all |
 
 The verifier cannot conclude that two strings are equal from their bytes, so a contract
 about "the same text" is stated as the same length and the same byte at each index.
+
+A set of bytes is written as a string: `" \t"` is "a space or a tab". Because
+`has_byte` is transparent and the set is a literal, what the `_any` functions promise
+is known byte by byte:
+
+```
+let from = skip_any(s: line, of: " \t", from: 0)       // past the indentation
+let to = skip_to_any(s: line, of: " \t", from: from)   // the end of the first word
+if from < len(line) then
+  assert (line[from] != ' ') and (line[from] != '\t')  // proved
+end if
+let word = slice(of: line, from: from, to: to)         // in bounds: from <= to <= len(line)
+```
+
+Money and other exact amounts are `Int`s of the smallest unit (cents), read with
+`parse_decimal` and written with `decimal`; a `Float` cannot hold `0.10` exactly.
 
 ## std/list.vow
 
@@ -234,6 +261,7 @@ let tomorrow = now + 86400000
 | `time.format(ms) -> String` | ISO 8601 and RFC 3339, in UTC: `2026-11-28T09:30:05Z`, with `.250` before the `Z` when the instant is not a whole second |
 | `time.date_text(t)`, `time.clock_text(t)` | `2026-11-28` and `09:30:05` |
 | `time.parse(s) -> Option<Int>` | reads what `format` writes and its common variations: a date alone, a space for the `T`, no seconds, a fraction of a second, a zone (`Z`, `+08:00`, `-05:30`; none means UTC). `None` for anything else, a date the calendar does not have, or a time the clock does not show |
+| `time.parse_date(s) -> Option<Int>` | a date alone, exactly the ten bytes of `2026-11-28`: the first instant of that day in UTC. `None` for anything longer or shorter, and for a date the calendar does not have |
 
 That `from_ms` and `to_ms` undo each other is proved, for every instant an `Int` can
 hold, and not only tested. For local time, add the zone's offset before `from_ms`: the

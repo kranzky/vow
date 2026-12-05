@@ -57,6 +57,8 @@ fn main() uses console do
     end if
   end for
   print(int_to_str(none) ++ " of " ++ int_to_str(len(bad)) ++ " refused\n")
+  // A date alone: what `parse` takes when it is ten bytes long, and nothing longer.
+  print(show(time.parse_date("2026-11-28")) ++ " " ++ show(time.parse_date("2024-02-29")) ++ " " ++ show(time.parse_date("2026-11-28T09:30")) ++ " " ++ show(time.parse_date("2026-02-30")) ++ " " ++ show(time.parse_date("2026-11-2")) ++ " " ++ show(time.parse_date("")) ++ "\n")
   // Every day of eight centuries around 1970 (and the leap days in them), then
   // instants a prime number of ms apart, then far from now.
   print(int_to_str(round_trips(from: -12622780800000, step: 86400000, count: 292194)) ++ " " ++ int_to_str(round_trips(from: -5000000000000, step: 99999989, count: 100000)) ++ " " ++ int_to_str(round_trips(from: -9000000000000000000, step: 180000000000000007, count: 100)) ++ "\n")

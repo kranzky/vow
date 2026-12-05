@@ -9,6 +9,15 @@ fn show(xs: List<String>) -> String do
   return join(parts: parts, sep: "")
 end fn show
 
+fn opt(o: Option<Int>) -> String do
+  match o
+  case Some(value: value) then
+    return int_to_str(value)
+  case None then
+    return "none"
+  end match
+end fn opt
+
 fn main() uses console do
   print(show(lines("one\r\ntwo\n\nthree\n")) ++ " " ++ int_to_str(len(lines(""))) ++ "\n")
   print(show(split(s: "a,b,,c", sep: ',')) ++ " " ++ show(split(s: "", sep: ',')) ++ "\n")
@@ -30,4 +39,34 @@ fn main() uses console do
   // The contract: the width asked for, so a column lines up.
   assert len(right) == 5
   print("[" ++ right ++ "][" ++ pad_end(s: "ab", width: 5, fill: '.') ++ "][" ++ pad_start(s: "long enough", width: 4, fill: ' ') ++ "][" ++ pad_start(s: "7", width: 3, fill: '0') ++ "][" ++ pad_end(s: "", width: 0, fill: ' ') ++ "]\n")
+  // Sets of bytes, words, and numbers as text.
+  let entry = "  \tassets:cash   42.50 \t"
+  let a = skip_any(s: entry, of: " \t", from: 0)
+  let b = skip_to_any(s: entry, of: " \t", from: a)
+  if a < len(entry) then
+    // has_byte is transparent: the byte is known not to be a blank.
+    assert (entry[a] != ' ') and (entry[a] != '\t')
+  end if
+  print("[" ++ slice(of: entry, from: a, to: b) ++ "][" ++ trim_any(s: entry, of: " \t") ++ "]")
+  print("[" ++ trim_start_any(s: "xxabcxx", of: "x") ++ "][" ++ trim_end_any(s: "xxabcxx", of: "x") ++ "][" ++ trim_any(s: "xxxx", of: "x") ++ "]\n")
+  let t = trim_any(s: entry, of: " \t")
+  if len(t) > 0 then
+    assert t[0] != ' '
+  end if
+  print(int_to_str(find_any(s: "key = value", of: "=:", from: 0)) ++ " " ++ int_to_str(find_any(s: "key", of: "=:", from: 0)) ++ " ")
+  print(show(split_any(s: "a,b;;c", of: ",;")) ++ " " ++ show(split_any(s: "", of: ",")) ++ " ")
+  print(show(fields_any(s: " a  b\tc ", of: " \t")) ++ " " ++ int_to_str(len(fields_any(s: " \t ", of: " \t"))) ++ " ")
+  print(show(fields("  to be \t or\nnot")) ++ " " ++ int_to_str(len(fields(""))) ++ "\n")
+  let ws = fields(entry)
+  if len(ws) > 0 then
+    // No word is empty, so its first byte is there.
+    print(char(ws[0][0]) ++ " ")
+  end if
+  print(pad_int(n: 7, width: 2) ++ " " ++ pad_int(n: -7, width: 3) ++ " " ++ pad_int(n: 1234, width: 2) ++ " " ++ pad_int(n: 0, width: 0) ++ "\n")
+  print(decimal(n: 4250, places: 2) ++ " " ++ decimal(n: -7, places: 2) ++ " " ++ decimal(n: 0, places: 2) ++ " " ++ decimal(n: 5, places: 0) ++ " ")
+  print(decimal(n: 9223372036854775807, places: 3) ++ " " ++ decimal(n: (0 - 9223372036854775807) - 1, places: 18) ++ "\n")
+  print(opt(parse_decimal(s: "42.5", places: 2)) ++ " " ++ opt(parse_decimal(s: "-0.07", places: 2)) ++ " " ++ opt(parse_decimal(s: "12", places: 2)) ++ " ")
+  print(opt(parse_decimal(s: "1.234", places: 2)) ++ " " ++ opt(parse_decimal(s: "", places: 2)) ++ " " ++ opt(parse_decimal(s: "-", places: 2)) ++ " ")
+  print(opt(parse_decimal(s: ".5", places: 2)) ++ " " ++ opt(parse_decimal(s: "1.", places: 2)) ++ " " ++ opt(parse_decimal(s: "1 ", places: 2)) ++ " ")
+  print(opt(parse_decimal(s: "1234567890123456.78", places: 2)) ++ " " ++ opt(parse_decimal(s: "12345678901234567.78", places: 2)) ++ " " ++ opt(parse_decimal(s: "007", places: 0)) ++ "\n")
 end fn main

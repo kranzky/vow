@@ -54,7 +54,7 @@ fn is_pkg_name(s: String) -> Bool do
 end fn is_pkg_name
 
 // The whitespace-separated fields of a line.
-fn fields(line: String) -> List<String> do
+fn columns(line: String) -> List<String> do
   var out: List<String> = []
   for f in split(s: replace(s: line, old: "\t", new: " "), sep: ' ') do
     if len(f) > 0 then
@@ -62,7 +62,7 @@ fn fields(line: String) -> List<String> do
     end if
   end for
   return out
-end fn fields
+end fn columns
 
 // Whether url names a repository by a path relative to some directory: it has no
 // scheme, is not host:path (as in git@github.com:someone/repo), and is not absolute.
@@ -95,7 +95,7 @@ fn parse_manifest(text: String) -> Manifest do
     if (len(line) == 0) or starts_with(s: line, p: "#") then
       continue
     end if
-    let cols = fields(line)
+    let cols = columns(line)
     let at = "line " ++ int_to_str(n) ++ ": "
     if len(cols) != 3 then
       set errs = push(list: errs, item: at ++ "expected a name, a git URL and a commit")
@@ -379,7 +379,7 @@ end struct PinnedRef
 // The hash `git ls-remote` listed for exactly the ref called name, or "".
 fn listed(rows: List<String>, name: String) -> String do
   for line in rows do
-    let cols = fields(line)
+    let cols = columns(line)
     if (len(cols) == 2) and (cols[1] == name) then
       return cols[0]
     end if
@@ -487,7 +487,7 @@ fn add_package(name: String, url: String, ref: String) -> Bool uses console, fs,
   var out: List<String> = []
   var replaced = false
   for line in lines(text) do
-    let cols = fields(line)
+    let cols = columns(line)
     if (len(cols) > 0) and (cols[0] == name) and not starts_with(s: trim(line), p: "#") then
       set out = push(list: out, item: entry)
       set replaced = true

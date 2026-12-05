@@ -44,6 +44,19 @@
   fs.read(path)` both reads the file and reports why it could not.
 - `std/sets.vow`: `Set<K>` of `Int`s or `String`s, with `add`, `discard`, `contains`,
   `members`, `union`, `intersection` and `difference`.
+- `std/text.vow`, from what the dry run's author wrote by hand:
+  - sets of bytes, written as a string: `trim_any(s: line, of: " \t")` (and
+    `trim_start_any`, `trim_end_any`) trims only the bytes named; `skip_any` and
+    `skip_to_any` find the end of a run of them (or of anything else), which walks a
+    line word by word with no list made; `find_any`, `split_any`, and `has_byte`,
+    which is transparent, so a caller knows which bytes a result can hold;
+  - `fields(s)`, the words between runs of white space, and `fields_any` for other
+    separators: no word is empty;
+  - `pad_int(n: 7, width: 2)` is `07`; `decimal(n: 4250, places: 2)` is `42.50` and
+    `parse_decimal(s: "42.5", places: 2)` is `Some(4250)`, for money and other exact
+    amounts kept as an `Int` of the smallest unit.
+- `time.parse_date(s)`: a date alone, exactly `2026-11-28`, which `time.parse` was too
+  generous to validate.
 - Faster programs:
   - a loop that reads a list's elements, or changes them with `set xs = set_at(list:
     xs, ...)`, reaches the elements directly: where the buffer is, and whether the list

@@ -210,14 +210,14 @@ the site); what follows is what to reach for.
 
 | Module | Import | Contents |
 |---|---|---|
-| `std/text.vow` | merged or by name | `find find_byte find_last_byte contains starts_with ends_with starts_at split lines trim trim_start trim_end replace repeat pad_start pad_end to_lower to_upper compare is_digit is_alpha is_alnum is_space` |
+| `std/text.vow` | merged or by name | `find find_byte find_last_byte contains starts_with ends_with starts_at split lines trim trim_start trim_end replace repeat pad_start pad_end to_lower to_upper compare is_digit is_alpha is_alnum is_space`; by a set of bytes: `has_byte find_any skip_any skip_to_any trim_any trim_start_any trim_end_any split_any fields fields_any`; numbers as text: `pad_int decimal parse_decimal` |
 | `std/list.vow` | merged or by name | `sort sort_by sort_order merge is_sorted binary_search reversed filled range includes index_of count_of min_of max_of sum` |
 | `std/math.vow` | merged or by name | `min max abs sign clamp pow gcd isqrt` (on `Int`; all usable in contracts) |
 | `std/path.vow` | merged or by name | `join_path base_name dir_name extension stem parts normalize is_absolute` |
 | `std/json.vow` | `as json` | `json.parse json.text json.quote json.get json.get_string json.get_int json.string json.int json.float`, `json.Value` |
 | `std/csv.vow` | `as csv` | `csv.parse csv.text csv.row_text csv.field_text`, `csv.Row` |
 | `std/flags.vow` | `as flags` | `flags.parse flags.given flags.value flags.values flags.int_value`, `flags.Parsed` |
-| `std/time.vow` | `as time` | `time.from_ms time.to_ms time.format time.parse time.weekday time.days_in_month time.is_date`, `time.DateTime` |
+| `std/time.vow` | `as time` | `time.from_ms time.to_ms time.format time.parse time.parse_date time.weekday time.days_in_month time.is_date`, `time.DateTime` |
 | `std/random.vow` | `as random` | `random.seeded random.below random.float random.shuffled` |
 | `std/sets.vow` | `as sets` | `sets.empty sets.of sets.add sets.discard sets.contains sets.size sets.members sets.union sets.intersection sets.difference`, `sets.Set` |
 | `std/fs.vow` | `as fs` | `fs.read fs.write fs.append fs.list fs.create_dir fs.delete fs.delete_dir fs.move fs.size`: each a `Result` whose error says why |
@@ -240,6 +240,11 @@ The contracts you will lean on most, from `std/text.vow`:
 | `split(s: s, sep: c) -> List<String>` | at least one piece; no piece contains `sep` |
 | `lines(s) -> List<String>` | handles `\n` and `\r\n`; no line contains `\n` |
 | `trim(s)`, `trim_start(s)`, `trim_end(s)` | no longer than `s`; no surrounding space |
+| `skip_any(s: s, of: " \t", from: i)`, `skip_to_any(s: s, of: " \t", from: i)` | the end of a run of the bytes of `of` (of a run of other bytes): an index between `i` and `len(s)`, with every byte passed over known to be (not to be) one of them |
+| `find_any(s: s, of: "=:", from: i)`, `has_byte(s: set, c: c)` | `-1` or an in-bounds index holding a byte of `of`; `has_byte` is transparent |
+| `trim_any(s: s, of: " \t")`, `trim_start_any`, `trim_end_any` | no longer than `s`; no byte of `of` at the ends |
+| `split_any(s: s, of: ",;")`, `fields(s)`, `fields_any(s: s, of: " \t")` | `split_any` splits at each byte of `of`; `fields` gives the words between runs of white space, none empty |
+| `pad_int(n: 7, width: 2)`, `decimal(n: 4250, places: 2)`, `parse_decimal(s: "42.5", places: 2)` | `07`; `42.50`; `Some(4250)`: exact amounts are `Int`s of the smallest unit |
 | `replace(s: s, old: o, new: n)` | the same length when `o` and `n` have the same length; the same bytes when `o` does not occur |
 | `repeat(s: s, n: k)` | length `k * len(s)` for `k >= 0`; empty for `k <= 0` |
 | `pad_start(s: s, width: w, fill: ' ')`, `pad_end(s: s, width: w, fill: ' ')` | `s` with the byte `fill` before (after) it to make `w` bytes: length `w`, or `len(s)` if that is more |
@@ -849,9 +854,24 @@ fn parse_line(line: String) -> Option<Entry> do
 **Text of a value.** `to_str(x)` is the text of an `Int`, a `Float`, a `Bool` or a
 `String`: `print(name ++ ": " ++ to_str(count) ++ " " ++ to_str(ratio) ++ "\n")`.
 (`int_to_str` and `float_to_str` remain; `float_to_fixed(x: x, digits: 2)` gives a
-fixed number of decimals.) For a number in a fixed width, pad its text:
-`pad_start(s: to_str(day), width: 2, fill: '0')` is `07`, and with `fill: ' '` it
-sets a column flush right (`std/text.vow`).
+fixed number of decimals.) From `std/text.vow`: `pad_int(n: day, width: 2)` is `07`;
+`pad_start(s: to_str(n), width: 8, fill: ' ')` sets a column flush right; and
+`decimal(n: cents, places: 2)` writes an `Int` of cents as `42.50` (keep money as an
+`Int` of the smallest unit, read with `parse_decimal`: a `Float` cannot hold `0.10`).
+
+**Words on a line.** `fields(line)` gives the words between runs of white space. To
+walk a line without making a list, alternate `skip_any` and `skip_to_any` with the
+separators as a string; their contracts keep every index in bounds:
+
+```
+let a = skip_any(s: line, of: " \t", from: 0)      // the start of the first word
+let b = skip_to_any(s: line, of: " \t", from: a)   // its end: a <= b <= len(line)
+let word = slice(of: line, from: a, to: b)
+let rest = trim_any(s: slice(of: line, from: b, to: len(line)), of: " \t")
+```
+
+`trim` removes spaces, tabs and line ends; `trim_any(s: s, of: " \t")` removes only
+the bytes you name. A date alone is read with `time.parse_date("2026-11-28")`.
 
 **Printing.** `print` is buffered: printing line by line costs no more than building
 one string and printing it once, and uses less memory. What was printed is written
