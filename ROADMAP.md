@@ -96,7 +96,11 @@ Must-have, language and proofs:
       (a generated program: nested quantifiers over `/` and `%`) holds Z3 until the
       compiler ends it, one to two minutes later, where "cannot prove" in seconds is
       wanted. Find what the limit does not count, and bound it (a time limit for one
-      query, or the tactic that loops turned off)
+      query, or the tactic that loops turned off). The compiler's own limit is not a
+      bound either: it grows with the number of queries (`-T:10170` for 283), and
+      another generated program (`docs/tasks/z3-past-work-limit-2.vow`, function
+      `fn95`) held Z3 for 17 minutes, past the 30 seconds given to a query, until Z3
+      crashed
 - [x] Diagnostics name a module's declarations by the alias the importing file chose
       (`cash.Amount` for money.vow imported `as cash`), or unqualified where the file
       merges or selects them
