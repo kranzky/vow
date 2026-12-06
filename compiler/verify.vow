@@ -1385,6 +1385,9 @@ fn layer_name(name: String, layer: Int) -> String do
   if layer >= 2 then
     return "sf_" ++ mangle(name)
   end if
+  if layer < 0 then
+    return "sfz_" ++ mangle(name)
+  end if
   return "sf" ++ int_to_str(layer) ++ "_" ++ mangle(name)
 end fn layer_name
 
@@ -1497,12 +1500,44 @@ fn arm_term(v: inout Verifier, cs: Case, sv: String, variants: List<VariantInfo>
   return tree_term(v: inout v, stmts: cs.body ++ rest, sp: cur)
 end fn arm_term
 
-// The definition of a recursive specification function f, in three layers so that
-// the solver unfolds it a bounded number of times: sf_f's body calls sf1_f, sf1_f's
-// body calls sf0_f, and sf0_f has no definition; all three are the same function.
+// What a recursive specification function f's axioms assume of its arguments (the
+// terms sa0, sa1, ...): its preconditions and its parameters' refinements, in sp.
+fn spec_fn_pre(v: inout Verifier, fi: FnInfo, sp: Spec) -> List<String> do
+  var pre: List<String> = []
+  for i in 0..len(fi.params) do
+    for p in fi.params[i].rty.preds do
+      set pre = push(list: pre, item: sexpr(v: inout v, e: p, sp: sp with (subj: "sa" ++ int_to_str(i))))
+    end for
+    // The refinements inside its parameters' types, which the body assumed too.
+    set pre = pre ++ inner_facts(v: inout v, r: fi.params[i].rty, term: "sa" ++ int_to_str(i))
+  end for
+  for r in fi.pre do
+    set pre = push(list: pre, item: sexpr(v: inout v, e: r, sp: sp))
+  end for
+  // f's body was proved assuming that its struct parameters hold real values (their
+  // field refinements, see struct_hyps), so the axioms hold only of such values. A
+  // struct no value can satisfy would otherwise make them false of every argument.
+  if v.hyps then
+    for i in 0..len(fi.params) do
+      struct_facts(v: inout v, t: fi.params[i].rty.ty, term: "sa" ++ int_to_str(i), depth: 3, out: inout pre)
+    end for
+  end if
+  return pre
+end fn spec_fn_pre
+
+// The definition of a recursive specification function f, in layers so that the
+// solver unfolds it a bounded number of times: sf_f's body calls sf1_f, sf1_f's
+// body calls sf0_f, and sf0_f has no definition; all are the same function.
 // Each layer also gets f's postconditions. The axioms hold where f's preconditions
 // do. They are left out of the queries for f's own group: their consistency rests on
 // f terminating, which those queries prove.
+//
+// What an axiom of a layer says by a call within f's group (in a postcondition, as
+// `ensures result <= f(n + 1)`, or a precondition) is said of the layer below, and
+// below sf0_f of sfz_f, which has no axioms. Said of the same layer, the axiom would
+// make the terms that match it again, each instance several more, and Z3 does not
+// count that work against its limit where it meets it in a `push`: the proof would
+// not end. (The frozen bootstrap says it of the top layer, so v0.3 does too.)
 fn spec_fn_axioms(v: inout Verifier, fi: FnInfo, body: List<Stmt>) do
   let rsort = sort_of(fi.ret.ty)
   var sorts: List<String> = []
@@ -1520,6 +1555,9 @@ fn spec_fn_axioms(v: inout Verifier, fi: FnInfo, body: List<Stmt>) do
   for layer in [0, 1, 2] do
     let _ = global_fn(v: inout v, name: layer_name(name: fi.name, layer: layer), args: join(parts: sorts, sep: " "), sort: rsort)
   end for
+  if v.hyps then
+    let _ = global_fn(v: inout v, name: layer_name(name: fi.name, layer: -1), args: join(parts: sorts, sep: " "), sort: rsort)
+  end if
   let k = scc_of_fn(info: v.info, name: fi.name)
   if (k == scc_of_fn(info: v.info, name: v.fname)) or contains_str(xs: v.sf_done, x: fi.name) or (len(vars) == 0) then
     return
@@ -1527,47 +1565,41 @@ fn spec_fn_axioms(v: inout Verifier, fi: FnInfo, body: List<Stmt>) do
   set v = v with (sf_done: push(list: v.sf_done, item: fi.name))
   let top = Spec(binds: binds, subj: "", res: "", fuel: 2, scc: -1)
   var pre: List<String> = []
-  for i in 0..len(fi.params) do
-    for p in fi.params[i].rty.preds do
-      set pre = push(list: pre, item: sexpr(v: inout v, e: p, sp: top with (subj: "sa" ++ int_to_str(i))))
-    end for
-    // The refinements inside its parameters' types, which the body assumed too.
-    set pre = pre ++ inner_facts(v: inout v, r: fi.params[i].rty, term: "sa" ++ int_to_str(i))
-  end for
-  for r in fi.pre do
-    set pre = push(list: pre, item: sexpr(v: inout v, e: r, sp: top))
-  end for
-  // f's body was proved assuming that its struct parameters hold real values (their
-  // field refinements, see struct_hyps), so the axioms hold only of such values. A
-  // struct no value can satisfy would otherwise make them false of every argument.
-  if v.hyps then
-    for i in 0..len(fi.params) do
-      struct_facts(v: inout v, t: fi.params[i].rty.ty, term: "sa" ++ int_to_str(i), depth: 3, out: inout pre)
-    end for
+  if not v.hyps then
+    set pre = spec_fn_pre(v: inout v, fi: fi, sp: top)
   end if
-  let guard = and_all(pre)
   let args = join(parts: vars, sep: " ")
   let q = "(forall (" ++ join(parts: decl, sep: " ") ++ ") (! "
   for layer in [2, 1] do
     let app = "(" ++ layer_name(name: fi.name, layer: layer) ++ " " ++ args ++ ")"
-    let def = tree_term(v: inout v, stmts: body, sp: top with (fuel: layer - 1, scc: k))
+    let below = top with (fuel: layer - 1, scc: k)
+    var guard = and_all(pre)
+    if v.hyps then
+      set guard = and_all(spec_fn_pre(v: inout v, fi: fi, sp: below))
+    end if
+    let def = tree_term(v: inout v, stmts: body, sp: below)
     add_qdef(v: inout v, d: "(assert " ++ q ++ "(=> " ++ guard ++ " (= " ++ app ++ " " ++ def ++ ")) :pattern (" ++ app ++ "))))")
     let lower = "(" ++ layer_name(name: fi.name, layer: layer - 1) ++ " " ++ args ++ ")"
     add_qdef(v: inout v, d: "(assert " ++ q ++ "(= " ++ app ++ " " ++ lower ++ ") :pattern (" ++ app ++ "))))")
   end for
   for layer in [2, 1, 0] do
     let app = "(" ++ layer_name(name: fi.name, layer: layer) ++ " " ++ args ++ ")"
+    var sp = top
+    var rpre = pre
+    if v.hyps then
+      set sp = top with (fuel: layer - 1, scc: k)
+      set rpre = spec_fn_pre(v: inout v, fi: fi, sp: sp)
+    end if
     var post: List<String> = []
     for p in fi.ret.preds do
-      set post = push(list: post, item: sexpr(v: inout v, e: p, sp: top with (subj: app)))
+      set post = push(list: post, item: sexpr(v: inout v, e: p, sp: sp with (subj: app)))
     end for
     set post = post ++ inner_facts(v: inout v, r: fi.ret, term: app)
     for en in fi.post do
-      set post = push(list: post, item: sexpr(v: inout v, e: en, sp: top with (res: app)))
+      set post = push(list: post, item: sexpr(v: inout v, e: en, sp: sp with (res: app)))
     end for
     if len(post) > 0 then
       // The postconditions were proved assuming the result is real too.
-      var rpre = pre
       if v.hyps then
         struct_facts(v: inout v, t: fi.ret.ty, term: app, depth: 3, out: inout rpre)
       end if

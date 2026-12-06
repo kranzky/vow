@@ -92,15 +92,17 @@ Must-have, language and proofs:
 - [ ] Lexicographic `Ord` on lists, options and structs (wait for a program that needs
       it: the verifier would need quantified axioms relating a list's order to its
       elements)
-- [ ] A query that Z3 does not stop at its work limit: `docs/tasks/z3-past-work-limit.vow`
-      (a generated program: nested quantifiers over `/` and `%`) holds Z3 until the
-      compiler ends it, one to two minutes later, where "cannot prove" in seconds is
-      wanted. Find what the limit does not count, and bound it (a time limit for one
-      query, or the tactic that loops turned off). The compiler's own limit is not a
-      bound either: it grows with the number of queries (`-T:10170` for 283), and
-      another generated program (`docs/tasks/z3-past-work-limit-2.vow`, function
-      `fn95`) held Z3 for 17 minutes, past the 30 seconds given to a query, until Z3
-      crashed
+- [x] A proof that did not end: a recursive specification function whose postcondition
+      calls the function (`tests/fail/spec_post_loop.vow`, cut down from two generated
+      programs) held Z3 for minutes, in one case 17, until it was ended or crashed. Each
+      use of the postcondition made the terms for more uses, and Z3 does not count
+      that work against its limits where it meets it in a `push`. What a layer's
+      axioms say of calls within the group is now said of the layer below
+- [ ] Z3's limits do not hold in a `push`: the work limit and the time limit of a query
+      are suspended while a scope is opened, so any facts that instantiate without end
+      (none are known now) would hold the proof until the script's own limit, which
+      grows with the number of queries (`-T:10170` for 283). Bound it: queries by
+      `check-sat-assuming` and no scopes, or a limit for the script that does not grow
 - [x] Diagnostics name a module's declarations by the alias the importing file chose
       (`cash.Amount` for money.vow imported `as cash`), or unqualified where the file
       merges or selects them

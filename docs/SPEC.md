@@ -303,7 +303,9 @@ fn in_order(t: Tree, out: inout List<Int>)
 A non-recursive specification function's body is translated into a term. A recursive
 one is a function of the logic defined by its body, under its preconditions, along with
 its postconditions; each use is unfolded at most twice, so a claim that needs deeper
-unfolding needs intermediate `assert`s. These definitions are left out of the proofs of
+unfolding needs intermediate `assert`s. A postcondition that calls the function itself
+(`ensures result <= fib(n + 1)`) is likewise known of a use and of the calls it names,
+two deep and no further. These definitions are left out of the proofs of
 the function's own recursive group: they are consistent only because the function
 terminates, which those proofs establish. A specification function is transparent to the
 verifier only when a specification uses it; elsewhere its calls are known by their

@@ -1711,8 +1711,27 @@ static V vread_file(V path) {
         fclose(f);
         return vnone();
     }
+    if (S_ISREG(st.st_mode) && st.st_size > 0) {
+        // A file says its size: it is read into the string itself, so that its bytes
+        // are held once. One that turns out to be of another size is read again, the
+        // way a stream is.
+        size_t want = (size_t)st.st_size, got = 0, k;
+        V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + want + 1);
+        while (got < want && (k = fread(VS(s)->data + got, 1, want - got, f)) > 0) got += k;
+        VS(s)->data[want] = 0;
+        VS(s)->len = (int64_t)want;
+        if (got == want && !ferror(f) && fgetc(f) == EOF && !ferror(f)) {
+            fclose(f);
+            return vsome(s, 1);
+        }
+        vdrop(s);
+        if (ferror(f) || fseek(f, 0, SEEK_SET) != 0) {
+            vow_fail_errno();
+            fclose(f);
+            return vnone();
+        }
+    }
     size_t cap = 4096, n = 0;
-    if (S_ISREG(st.st_mode) && st.st_size > 0) cap = (size_t)st.st_size + 1;
     char *buf = (char *)vow_xmalloc(cap);
     for (;;) {
         size_t k = fread(buf + n, 1, cap - n, f);

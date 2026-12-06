@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fixed: a proof that did not end. Where a recursive function's postcondition calls
+  the function itself (`ensures result <= f(n + 1)`), every use of it in another
+  function's proof made the terms for more uses, without limit: Z3 ran for minutes
+  (17, in one program) until the compiler stopped it or it crashed. Such a proof now
+  answers in seconds.
+- `read_file` holds a file's bytes once while it reads them, where it held them twice
+  (a 39 MB file: 42 MB at most, where it was 81 MB).
 - `checked_add(a: x, b: y)`, `checked_sub` and `checked_mul`: built-ins that give an
   `Option<Int>`, `None` where `+`, `-` or `*` would panic with an overflow, for a
   program that must not stop on numbers it does not control

@@ -1714,8 +1714,27 @@ fn runtime_header() -> String do
     "        fclose(f);\n" ++
     "        return vnone();\n" ++
     "    }\n" ++
+    "    if (S_ISREG(st.st_mode) && st.st_size > 0) {\n" ++
+    "        // A file says its size: it is read into the string itself, so that its bytes\n" ++
+    "        // are held once. One that turns out to be of another size is read again, the\n" ++
+    "        // way a stream is.\n" ++
+    "        size_t want = (size_t)st.st_size, got = 0, k;\n" ++
+    "        V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + want + 1);\n" ++
+    "        while (got < want && (k = fread(VS(s)->data + got, 1, want - got, f)) > 0) got += k;\n" ++
+    "        VS(s)->data[want] = 0;\n" ++
+    "        VS(s)->len = (int64_t)want;\n" ++
+    "        if (got == want && !ferror(f) && fgetc(f) == EOF && !ferror(f)) {\n" ++
+    "            fclose(f);\n" ++
+    "            return vsome(s, 1);\n" ++
+    "        }\n" ++
+    "        vdrop(s);\n" ++
+    "        if (ferror(f) || fseek(f, 0, SEEK_SET) != 0) {\n" ++
+    "            vow_fail_errno();\n" ++
+    "            fclose(f);\n" ++
+    "            return vnone();\n" ++
+    "        }\n" ++
+    "    }\n" ++
     "    size_t cap = 4096, n = 0;\n" ++
-    "    if (S_ISREG(st.st_mode) && st.st_size > 0) cap = (size_t)st.st_size + 1;\n" ++
     "    char *buf = (char *)vow_xmalloc(cap);\n" ++
     "    for (;;) {\n" ++
     "        size_t k = fread(buf + n, 1, cap - n, f);\n" ++
@@ -1781,8 +1800,8 @@ fn runtime_header() -> String do
     "    free(p);\n" ++
     "    return (V)ok;\n" ++
     "}\n" ++
-    "\n" ++
-    "// real_path(path): the absolute path of an existing file or directory, with symbolic\n" ++
+    "\n") ++
+    ("// real_path(path): the absolute path of an existing file or directory, with symbolic\n" ++
     "// links followed and \".\" and \"..\" gone; where file names ignore case, in the case the\n" ++
     "// names have on disk.\n" ++
     "static V vreal_path(V path) {\n" ++
@@ -1800,8 +1819,8 @@ fn runtime_header() -> String do
     "\n" ++
     "static int vow_name_cmp(const void *a, const void *b) { return vstr_cmp(*(const V *)a, *(const V *)b); }\n" ++
     "\n" ++
-    "// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\n") ++
-    ("static V vlist_dir(V path) {\n" ++
+    "// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\n" ++
+    "static V vlist_dir(V path) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
     "    if (!p) return vnone();\n" ++
     "    DIR *d = opendir(p);\n" ++
@@ -1981,8 +2000,8 @@ fn runtime_header() -> String do
     "\n" ++
     "// Bytes from the system's generator, which no one can predict.\n" ++
     "static void vow_random_fill(unsigned char *out, size_t n) {\n" ++
-    "    size_t done = 0;\n" ++
-    "    while (done < n) {\n" ++
+    "    size_t done = 0;\n") ++
+    ("    while (done < n) {\n" ++
     "        size_t k = n - done < 256 ? n - done : 256;\n" ++
     "        if (getentropy(out + done, k) != 0) break;\n" ++
     "        done += k;\n" ++
@@ -2000,8 +2019,8 @@ fn runtime_header() -> String do
     "    if (vow_random_pos + 8 > sizeof vow_random_buf) {\n" ++
     "        vow_random_fill(vow_random_buf, sizeof vow_random_buf);\n" ++
     "        vow_random_pos = 0;\n" ++
-    "    }\n") ++
-    ("    uint64_t r;\n" ++
+    "    }\n" ++
+    "    uint64_t r;\n" ++
     "    memcpy(&r, vow_random_buf + vow_random_pos, 8);\n" ++
     "    // A number is given out once: it does not stay in memory.\n" ++
     "    memset(vow_random_buf + vow_random_pos, 0, 8);\n" ++
@@ -2181,8 +2200,8 @@ fn runtime_header() -> String do
     "            close(s);\n" ++
     "            continue;\n" ++
     "        }\n" ++
-    "        fd = s;\n" ++
-    "    }\n" ++
+    "        fd = s;\n") ++
+    ("    }\n" ++
     "    if (found) freeaddrinfo(found);\n" ++
     "    if (fd < 0) return vnone();\n" ++
     "    return vsome(vow_socket_new(fd, 2), 1);\n" ++
@@ -2200,8 +2219,8 @@ fn runtime_header() -> String do
     "}\n" ++
     "\n" ++
     "// tcp_accept(listener): waits for a connection.\n" ++
-    "static V vtcp_accept(V listener) {\n") ++
-    ("    vow_flush_stdout();\n" ++
+    "static V vtcp_accept(V listener) {\n" ++
+    "    vow_flush_stdout();\n" ++
     "    VowSocket *k = vow_socket_of(listener, 2);\n" ++
     "    if (!k) {\n" ++
     "        vow_fail(\"the listener is closed\");\n" ++
@@ -2381,8 +2400,8 @@ fn runtime_header() -> String do
     "\n" ++
     "// Up to n bytes (fewer at the end of input).\n" ++
     "static V vread_bytes(V n) {\n" ++
-    "    size_t want = VI(n) > 0 ? (size_t)VI(n) : 0;\n" ++
-    "    while (vow_in_len - vow_in_pos < want && vow_in_fill()) {\n" ++
+    "    size_t want = VI(n) > 0 ? (size_t)VI(n) : 0;\n") ++
+    ("    while (vow_in_len - vow_in_pos < want && vow_in_fill()) {\n" ++
     "    }\n" ++
     "    size_t got = vow_in_len - vow_in_pos;\n" ++
     "    if (got > want) got = want;\n" ++
@@ -2400,8 +2419,8 @@ fn runtime_header() -> String do
     "    for (;;) {\n" ++
     "        fd_set fds;\n" ++
     "        FD_ZERO(&fds);\n" ++
-    "        FD_SET(0, &fds);\n") ++
-    ("        struct timeval tv;\n" ++
+    "        FD_SET(0, &fds);\n" ++
+    "        struct timeval tv;\n" ++
     "        tv.tv_sec = (time_t)(wait / 1000);\n" ++
     "        tv.tv_usec = (suseconds_t)((wait % 1000) * 1000);\n" ++
     "        int r = select(1, &fds, NULL, NULL, &tv);\n" ++

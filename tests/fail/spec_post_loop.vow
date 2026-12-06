@@ -1,0 +1,26 @@
+// error: cannot prove postcondition of 'weave'
+// language: 0.9
+// A postcondition that calls its own function. What it says of the calls it makes is
+// said of the layer below (see spec_fn_axioms), or the proof of main would not end:
+// each use of the postcondition made the terms for five more.
+fn weave(x: Int, y: Int) -> Int
+  ensures weave(x: y, y: 1 - x) <= weave(x: result, y: weave(x: 8, y: weave(x: result, y: weave(x: x, y: result / 3))))
+  decreases x
+do
+  if (x > 0) and (x < 40) then
+    let r = weave(x: x - 1, y: 5)
+    return r + (y - x)
+  end if
+  return 10
+end fn weave
+
+fn main() uses console, proc do
+  let n = len(args())
+  let a = weave(x: n, y: -3)
+  if a > 2 then
+    if weave(x: a, y: n) > 1 then
+      assert weave(x: n, y: a) >= 0
+    end if
+  end if
+  print(int_to_str(a) ++ "\n")
+end fn main
