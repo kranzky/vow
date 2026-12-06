@@ -1,0 +1,10 @@
+// error: cannot prove assertion: is_some(r)
+// language: 0.9
+// The sum of two Ints may be past what an Int holds: checked_add then gives None.
+fn main() uses console, proc do
+  let a = args()
+  let n = value_or(opt: str_to_int(if len(a) > 0 then a[0] else "1"), default: 1)
+  let r = checked_add(a: n, b: n)
+  assert is_some(r)
+  print(to_str(value_or(opt: r, default: 0)) ++ "\n")
+end fn main

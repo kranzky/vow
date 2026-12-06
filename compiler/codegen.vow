@@ -4193,6 +4193,12 @@ fn gen_builtin(g: inout Gen, e: Expr, name: String, p: List<Val>, pe: List<Expr>
     return owned_tmp(g: inout g, rhs: "vlast_error()", heap: true)
   case "str_to_int" then
     return owned_tmp(g: inout g, rhs: "vstr_to_int(" ++ v0.c ++ ")", heap: true)
+  case "checked_add" then
+    return owned_tmp(g: inout g, rhs: "vchecked_add(" ++ v0.c ++ ", " ++ v1.c ++ ")", heap: true)
+  case "checked_sub" then
+    return owned_tmp(g: inout g, rhs: "vchecked_sub(" ++ v0.c ++ ", " ++ v1.c ++ ")", heap: true)
+  case "checked_mul" then
+    return owned_tmp(g: inout g, rhs: "vchecked_mul(" ++ v0.c ++ ", " ++ v1.c ++ ")", heap: true)
   case "char" then
     return owned_tmp(g: inout g, rhs: "vchar(" ++ v0.c ++ ")", heap: true)
   case "hash" then

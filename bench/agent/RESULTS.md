@@ -95,6 +95,10 @@ library: 1, 2, 4, 5 and 7, and the library functions in 3. Decided since, and do
   its fields with `let (ok, cents) = ...`: no struct is declared to carry a result.
 - The rest of 5: `set s.field = e`, and `set xs[i] = e`, `set m[k] = e` and places in
   those (`set s.items[i].qty = e`), updated in place however deep.
+- 4: `next_line` of `std/lines.vow` gives a line and where the next starts (a record),
+  so a text is gone through holding one line at a time.
+- 7: the built-ins `checked_add`, `checked_sub` and `checked_mul` give an
+  `Option<Int>`, `None` for an overflow.
 
 ### Limits of this run
 

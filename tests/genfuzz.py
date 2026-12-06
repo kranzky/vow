@@ -691,7 +691,7 @@ class Gen:
         self.o.spec(ind, "assert ", fn.name, "assert", self.bool_expr(env, 0, True))
 
     def stmt(self, ind, env, depth, fn, loop):
-        kinds = ["let", "let", "assert", "assert", "set", "if", "call", "float", "record"]
+        kinds = ["let", "let", "assert", "assert", "set", "if", "call", "float", "record", "checked"]
         if depth < 2:
             kinds += ["for", "while", "foreach", "if"]
         if self.enum or self.tree:
@@ -894,6 +894,34 @@ class Gen:
             env[b] = (BOOL, False)
             if self.chance(0.5):
                 o.spec(ind, "assert ", fn.name, "assert", B("==", ("var", a), ("field", ("var", r), "n")))
+        elif k == "checked":
+            # Arithmetic that gives None where '+', '-' and '*' would panic: what the
+            # verifier knows of the result is checked where the program runs. The
+            # first number is sometimes near a limit, so that None is met there.
+            op, sym = self.r.choice([("add", "+"), ("sub", "-"), ("mul", "*")])
+            a, b, c, v = self.fresh("v"), self.fresh("v"), self.fresh("c"), self.fresh("v")
+            x, y = render(self.int_expr(env)), render(self.int_expr(env))
+            if self.chance(0.4):
+                limit = self.r.choice(["9223372036854775807", "(-9223372036854775807 - 1)"])
+                o.emit(ind, f"let {a} = value_or(opt: checked_sub(a: {limit}, b: {x}), default: {limit})")
+            else:
+                o.emit(ind, f"let {a} = {x}")
+            o.emit(ind, f"let {b} = {y}")
+            o.emit(ind, f"let {c} = checked_{op}(a: {a}, b: {b})")
+            o.emit(ind, f"let {v} = value_or(opt: {c}, default: {a})")
+            small = lambda n: f"(-1000000 <= {n}) and ({n} <= 1000000)"
+            facts = [f"is_some({c}) implies ({v} == ({a} {sym} {b}))"]
+            if op == "add":
+                facts.append(f"is_none({c}) implies (({a} > 0) == ({b} > 0))")
+                facts.append(f"({small(a)} and {small(b)}) implies is_some({c})")
+            elif op == "sub":
+                facts.append(f"is_none({c}) implies (({a} >= 0) != ({b} >= 0))")
+                facts.append(f"({small(a)} and {small(b)}) implies is_some({c})")
+            else:
+                facts.append(f"(({a} == 0) or ({b} == 1)) implies is_some({c})")
+                facts.append(f"is_none({c}) implies (({a} != 0) and ({b} != 0))")
+            for f in self.r.sample(facts, 2):
+                o.spec(ind, "assert ", fn.name, "assert", ("raw", f))
         elif k == "with":
             muts = [v for v, (t, m) in env.items() if m and t in self.structs]
             if muts:

@@ -2,7 +2,7 @@
 #define VOW_VERIFIED 1
 #include "vow_rt.h"
 
-static V vow_s[1787];
+static V vow_s[1803];
 static V f_vow_version(void);
 static V f_usage(void);
 static V f_file_commands(void);
@@ -604,6 +604,7 @@ static V f_std_random(void);
 static V f_std_csv(void);
 static V f_std_sets(void);
 static V f_std_fs(void);
+static V f_std_lines(void);
 static V f_prelude(void);
 static V f_new_verifier(V l_info);
 static V f_sort_of(V l_t);
@@ -721,6 +722,7 @@ static V f_construct_struct(V * l_v, V * l_st, V l_pos, V l_sn, V l_binds);
 static V f_construct_fact(V * l_v, V * l_st, V l_f);
 static V f_vcall(V * l_v, V l_e, V l_args, V * l_st);
 static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st);
+static V f_checked_term(V * l_v, V l_exact);
 static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st);
 static V f_arg_str(V l_p, V l_i);
 static V f_tested_z3_version(void);
@@ -774,7 +776,7 @@ static V f_comments_of(V l_src);
 static V f_same_strings(V l_a, V l_b);
 static V f_runtime_header(void);
 
-static const struct { const char *text; int64_t len; } vow_lit[1787] = {
+static const struct { const char *text; int64_t len; } vow_lit[1803] = {
     {"0.9.12", 6},
     {"usage: vowc <command> <file.vow> [options]   (options may also come before the file)\012\012New to Vow\? Read the guide for LLMs before writing any code:\012  https://vow.kranzky.com/llms.html (Markdown: https://vow.kranzky.com/md/VOW_FOR_LLMS.md)\012\012commands:\012  check   type-check and verify\012  build   check, verify and compile to an executable (-o <path>)\012  run     build and run (remaining arguments after -- go to the program)\012  emit-c  print the generated C\012  hash    print each function's body hash and verification key\012  test    check, verify, then run each test_... function in the file, each in its\012          own process (a failed check or panic fails only that test)\012  fmt     rewrite the file in the canonical layout (--check: only report)\012  add     vowc add <name> <git URL> [branch, tag or commit]: pin a package in\012          vow.pkg and fetch it; import its files as \"@name/file.vow\"\012  fetch   fetch the packages vow.pkg lists, and theirs, into .vow/pkg/\012  version print the compiler version (no file needed)\012  help    print this message\012\012options:\012  --json        machine-readable diagnostics (one JSON object per line)\012  --no-verify   skip the Z3 verifier (unsafe: contracts are not checked)\012  --check-contracts  with build, run and test: also check contracts, refinements,\012                loop invariants, measures and bounds while the program runs\012  --no-cache    prove everything again: neither read the proof store nor add to it\012                (the store is $VOW_CACHE, or else ~/.cache/vow)\012  --totality    with check: also report which functions are proved to terminate\012  --no-line-directives  emit C without #line directives (errors, debuggers and\012                panics then refer to the C rather than the .vow source)\012  -o <path>     with build: the executable to write; with run: keep it there\012", 1808},
     {"check", 5},
@@ -1313,6 +1315,12 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"vlast_error()", 13},
     {"str_to_int", 10},
     {"vstr_to_int(", 12},
+    {"checked_add", 11},
+    {"vchecked_add(", 13},
+    {"checked_sub", 11},
+    {"vchecked_sub(", 13},
+    {"checked_mul", 11},
+    {"vchecked_mul(", 13},
     {"vchar(", 6},
     {"vhash(", 6},
     {"_remove(", 8},
@@ -1453,6 +1461,7 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"sep", 3},
     {"n", 1},
     {"s", 1},
+    {"b", 1},
     {"code", 4},
     {"map", 3},
     {"msg", 3},
@@ -1739,6 +1748,8 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"'sep'", 5},
     {"the argument", 12},
     {"'to_str' takes an Int, a Float, a Bool or a String, not ", 56},
+    {"the first number", 16},
+    {"the second number", 17},
     {"the number", 10},
     {"the number of digits", 20},
     {"the character code", 18},
@@ -1871,6 +1882,7 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"csv.vow", 7},
     {"sets.vow", 8},
     {"fs.vow", 6},
+    {"lines.vow", 9},
     {"std/", 4},
     {"<std>/", 6},
     {"enum Result<", 12},
@@ -2190,6 +2202,7 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"// std/csv.vow: verified reading and writing of comma-separated values (RFC 4180).\012// Import it as a module: `import \"std/csv.vow\" as csv`.\012//\012//   match csv.parse(s: text, sep: ',')\012//   case Ok(value: rows) then\012//     for row in rows do\012//       print(row[0] ++ \"\\n\")          // every row has a first field\012//     end for\012//   case Err(error: e) then\012//     eprint(e ++ \"\\n\")\012//   end match\012//\012// Fields are separated by `sep` (',' for CSV, '\\t' for tab-separated values) and\012// records by \"\\n\" or \"\\r\\n\". A field in double quotes may hold separators, line\012// endings and, written twice, quotes: `\"a \"\"b\"\", c\"` is the field `a \"b\", c`.\012\012// A record: one field or more.\012type Row = List<String> where len(it) > 0\012\012// A byte that can separate fields: not a quote or a line ending.\012type Separator = Int where (0 <= it) and (it < 256) and (it != '\"') and (it != '\\n') and (it != '\\r')\012\012// The records of `s`. A line ending at the very end does not start another record;\012// an empty line is a record of one empty field; \"\" has no records. The error, for a\012// quoted field that is not closed or is followed by something other than a separator\012// or a line ending, gives the byte offset.\012fn parse(s: String, sep: Separator) -> Result<List<Row>, String> do\012  var rows: List<Row> = []\012  var row: List<String> = []\012  let n = len(s)\012  var i = 0\012  while i < n\012    invariant 0 <= i\012    decreases n - i\012  do\012    if s[i] == '\"' then\012      // A quoted field: up to the quote that is not one of a pair.\012      let opened = i\012      var field = \"\"\012      var closed = false\012      set i = i + 1\012      while (i < n) and not closed\012        invariant opened < i\012        decreases (n - i) + value_of(not closed)\012      do\012        if s[i] != '\"' then\012          var stop = i\012          while (stop < n) and (s[stop] != '\"') invariant (i <= stop) and (stop <= n) decreases n - stop do\012            set stop = stop + 1\012          end while\012          set field = field ++ slice(of: s, from: i, to: stop)\012          set i = stop\012        elif ((i + 1) < n) and (s[i + 1] == '\"') then\012          set field = field ++ \"\\\"\"\012          set i = i + 2\012        else\012          set closed = true\012          set i = i + 1\012        end if\012      end while\012      if not closed then\012        return Result.Err(error: \"the quoted field at byte \" ++ int_to_str(opened) ++ \" is not closed\")\012      end if\012      if (i < n) and (s[i] != sep) and (s[i] != '\\n') and (s[i] != '\\r') then\012        return Result.Err(error: \"unexpected text after the quoted field, at byte \" ++ int_to_str(i))\012      end if\012      set row = push(list: row, item: field)\012    else\012      var stop = i\012      while (stop < n) and (s[stop] != sep) and (s[stop] != '\\n') invariant (i <= stop) and (stop <= n) decreases n - stop do\012        set stop = stop + 1\012      end while\012      // The '\\r' of a \"\\r\\n\" is not part of the field.\012      if (stop > i) and (s[stop - 1] == '\\r') and (stop < n) and (s[stop] == '\\n') then\012        set row = push(list: row, item: slice(of: s, from: i, to: stop - 1))\012      else\012        set row = push(list: row, item: slice(of: s, from: i, to: stop))\012      end if\012      set i = stop\012    end if\012    // After a field: a separator, a line ending, or the end.\012    if i >= n then\012      break\012    end if\012    if s[i] == sep then\012      set i = i + 1\012      if i == n then\012        // A separator at the very end has an empty field after it.\012        set row = push(list: row, item: \"\")\012      end if\012      continue\012    end if\012    if s[i] == '\\r' then\012      set i = i + 1\012    end if\012    if (i < n) and (s[i] == '\\n') then\012      set i = i + 1\012    end if\012    set rows = push(list: rows, item: row)\012    set row = []\012  end while\012  if len(row) > 0 then\012    set rows = push(list: rows, item: row)\012  end if\012  return Result.Ok(value: rows)\012end fn parse\012\012private fn value_of(b: Bool) -> Int do\012  if b then\012    return 1\012  end if\012  return 0\012end fn value_of\012\012// A field as it is written in a record: in quotes if it holds the separator, a quote\012// or a line ending, and as it is otherwise.\012fn field_text(field: String, sep: Separator) -> String\012  ensures len(result) >= len(field)\012do\012  var plain = true\012  for i in 0..len(field) do\012    let c = field[i]\012    if (c == sep) or (c == '\"') or (c == '\\n') or (c == '\\r') then\012      set plain = false\012    end if\012  end for\012  if plain then\012    return field\012  end if\012  var out = \"\\\"\"\012  var start = 0\012  for i in 0..len(field)\012    invariant (0 <= start) and (start <= i)\012    invariant len(out) >= (start + 1)\012  do\012    if field[i] == '\"' then\012      set out = out ++ slice(of: field, from: start, to: i) ++ \"\\\"\\\"\"\012      set start = i + 1\012    end if\012  end for\012  return out ++ slice(of: field, from: start, to: len(field)) ++ \"\\\"\"\012end fn field_text\012\012// One record as a line, without a line ending.\012fn row_text(row: List<String>, sep: Separator) -> String do\012  var parts: List<String> = []\012  for f in row do\012    set parts = push(list: parts, item: field_text(field: f, sep: sep))\012  end for\012  return join(parts: parts, sep: char(sep))\012end fn row_text\012\012// The records as text, each on a line that ends with \"\\n\". `parse` reads back the\012// same records.\012fn text(rows: List<Row>, sep: Separator) -> String do\012  var out = \"\"\012  for row in rows do\012    set out = out ++ row_text(row: row, sep: sep) ++ \"\\n\"\012  end for\012  return out\012end fn text\012", 5278},
     {"// std/sets.vow: sets of Ints or Strings. Import it as a module:\012// `import \"std/sets.vow\" as sets`.\012//\012//   var seen: sets.Set<String> = sets.empty()\012//   sets.add(s: inout seen, item: word)\012//   if sets.contains(s: seen, item: \"the\") then ... end if\012//   for w in sets.members(seen) do ... end for        // in ascending order\012//\012// A set is a value, like a list or a map: assigning it or passing it shares it, and\012// changing one variable's set never changes another's. `add` and `discard` take the\012// set `inout` and change it in place when nothing else shares it.\012\012// The members are the keys of a hash map; the values are not used.\012struct Set<K: Ord>\012  items: HashMap<K, Bool>,\012end struct Set\012\012// The set with no members. Its type comes from where it is used:\012// `var s: sets.Set<Int> = sets.empty()`.\012fn empty<K: Ord>() -> Set<K>\012  ensures size(result) == 0\012do\012  return Set(items: {})\012end fn empty\012\012// How many members.\012fn size<K: Ord>(s: Set<K>) -> Int do\012  return len(s.items)\012end fn size\012\012fn contains<K: Ord>(s: Set<K>, item: K) -> Bool do\012  return has(map: s.items, key: item)\012end fn contains\012\012// Puts item in the set (which is as it was if item is a member already).\012fn add<K: Ord>(s: inout Set<K>, item: K) do\012  set s = s with (items: insert(map: s.items, key: item, value: true))\012end fn add\012\012// Takes item out of the set (which is as it was if item is not a member).\012fn discard<K: Ord>(s: inout Set<K>, item: K) do\012  set s = s with (items: remove(map: s.items, key: item))\012end fn discard\012\012// The members, in ascending order.\012fn members<K: Ord>(s: Set<K>) -> List<K>\012  ensures len(result) == size(s)\012do\012  return keys(s.items)\012end fn members\012\012// The set of the elements of a list.\012fn of<K: Ord>(xs: List<K>) -> Set<K> do\012  var s: Set<K> = Set(items: {})\012  for x in xs do\012    add(s: inout s, item: x)\012  end for\012  return s\012end fn of\012\012// The members of either.\012fn union<K: Ord>(a: Set<K>, b: Set<K>) -> Set<K> do\012  var out = a\012  for x in members(b) do\012    add(s: inout out, item: x)\012  end for\012  return out\012end fn union\012\012// The members of both.\012fn intersection<K: Ord>(a: Set<K>, b: Set<K>) -> Set<K> do\012  var out: Set<K> = Set(items: {})\012  for x in members(a) do\012    if contains(s: b, item: x) then\012      add(s: inout out, item: x)\012    end if\012  end for\012  return out\012end fn intersection\012\012// The members of a that are not members of b.\012fn difference<K: Ord>(a: Set<K>, b: Set<K>) -> Set<K> do\012  var out = a\012  for x in members(b) do\012    discard(s: inout out, item: x)\012  end for\012  return out\012end fn difference\012", 2515},
     {"// std/fs.vow: the file built-ins, with the reason when one fails. Import it as a\012// module: `import \"std/fs.vow\" as fs`.\012//\012// The built-ins say only that they failed (`read_file` gives `None`). These give a\012// `Result` whose error is a message fit to show: \"cannot read 'notes.txt': No such\012// file or directory\". In a function that returns a `Result<_, String>`, `try` passes\012// the failure on:\012//\012//   fn copy(from: String, to: String) -> Result<Unit, String> uses fs do\012//     let text = try fs.read(from)\012//     try fs.write(path: to, contents: text)\012//     return Result.Ok\012//   end fn copy\012//\012// Every function here declares `uses fs`.\012\012private fn failure(doing: String, path: String) -> String uses fs do\012  return \"cannot \" ++ doing ++ \" '\" ++ path ++ \"': \" ++ last_error()\012end fn failure\012\012// The whole file.\012fn read(path: String) -> Result<String, String> uses fs do\012  match read_file(path)\012  case Some(value: text) then\012    return Result.Ok(value: text)\012  case None then\012    return Result.Err(error: failure(doing: \"read\", path: path))\012  end match\012end fn read\012\012// Makes the file, or replaces what was in it.\012fn write(path: String, contents: String) -> Result<Unit, String> uses fs do\012  if write_file(path: path, contents: contents) then\012    return Result.Ok\012  end if\012  return Result.Err(error: failure(doing: \"write\", path: path))\012end fn write\012\012// Adds to the end of the file, making it if there is none.\012fn append(path: String, contents: String) -> Result<Unit, String> uses fs do\012  if append_file(path: path, contents: contents) then\012    return Result.Ok\012  end if\012  return Result.Err(error: failure(doing: \"write\", path: path))\012end fn append\012\012// The names in a directory, sorted.\012fn list(path: String) -> Result<List<String>, String> uses fs do\012  match list_dir(path)\012  case Some(value: names) then\012    return Result.Ok(value: names)\012  case None then\012    return Result.Err(error: failure(doing: \"list\", path: path))\012  end match\012end fn list\012\012// Makes the directory, and those above it that are missing.\012fn create_dir(path: String) -> Result<Unit, String> uses fs do\012  if make_dir(path) then\012    return Result.Ok\012  end if\012  return Result.Err(error: failure(doing: \"create\", path: path))\012end fn create_dir\012\012// Removes a file (not a directory).\012fn delete(path: String) -> Result<Unit, String> uses fs do\012  if remove_file(path) then\012    return Result.Ok\012  end if\012  return Result.Err(error: failure(doing: \"remove\", path: path))\012end fn delete\012\012// Removes a directory that has nothing in it.\012fn delete_dir(path: String) -> Result<Unit, String> uses fs do\012  if remove_dir(path) then\012    return Result.Ok\012  end if\012  return Result.Err(error: failure(doing: \"remove\", path: path))\012end fn delete_dir\012\012// Renames or moves a file or directory.\012fn move(from: String, to: String) -> Result<Unit, String> uses fs do\012  if rename_path(from: from, to: to) then\012    return Result.Ok\012  end if\012  return Result.Err(error: \"cannot move '\" ++ from ++ \"' to '\" ++ to ++ \"': \" ++ last_error())\012end fn move\012\012// The size of a file in bytes.\012fn size(path: String) -> Result<Int, String> uses fs do\012  match file_size(path)\012  case Some(value: n) then\012    return Result.Ok(value: n)\012  case None then\012    return Result.Err(error: failure(doing: \"read\", path: path))\012  end match\012end fn size\012", 3268},
+    {"// std/lines.vow: the lines of a text, one at a time. Import with `import \"std/lines.vow\"`.\012//\012// `lines` of std/text.vow makes a list of every line. `next_line` gives the line that\012// starts at an index and where the one after it starts, so a long text is gone\012// through holding one line at a time:\012//\012//   var at = 0\012//   while at < len(text) invariant (0 <= at) and (at <= len(text)) do\012//     let (line, next) = next_line(s: text, from: at)\012//     set at = next\012//     print(line ++ \"\\n\")\012//   end while\012//\012// The lines are those of `lines`: \"\\n\" and \"\\r\\n\" both end a line, and a final line\012// ending does not start another line.\012\012// The line of `s` that starts at `from`, without its line ending, and the index\012// where the next line starts: len(s) when this line is the last. While `from` is\012// less than len(s) there is a line, and `next` is past `from`.\012fn next_line(s: String, from: Int where (0 <= it) and (it <= len(s))) -> (line: String, next: Int)\012  ensures (from <= result.next) and (result.next <= len(s))\012  ensures (from < len(s)) implies (from < result.next)\012  ensures len(result.line) <= (result.next - from)\012  ensures forall j in 0..len(result.line): result.line[j] != '\\n'\012do\012  var stop = from\012  while (stop < len(s)) and (s[stop] != '\\n')\012    invariant (from <= stop) and (stop <= len(s))\012    invariant forall j in from..stop: s[j] != '\\n'\012    decreases len(s) - stop\012  do\012    set stop = stop + 1\012  end while\012  let next = if stop < len(s) then stop + 1 else stop\012  let to = if (stop > from) and (s[stop - 1] == '\\r') then stop - 1 else stop\012  return (line: slice(of: s, from: from, to: to), next: next)\012end fn next_line\012", 1643},
     {"(declare-sort Val 0)", 20},
     {"(declare-fun len (Val) Int)", 27},
     {"(declare-fun byte (Val Int) Int)", 32},
@@ -2413,6 +2426,12 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"precondition of '", 17},
     {"' decreases its measure: ", 25},
     {"' decreases the measure of '", 28},
+    {"(and (<= (- 9223372036854775808) ", 33},
+    {") (<= ", 6},
+    {" 9223372036854775807))", 22},
+    {") (ite ", 7},
+    {" 1 0)))", 7},
+    {"(assert (=> ", 12},
     {") 1)))", 6},
     {" (elem_", 7},
     {"))) :pattern (", 14},
@@ -2420,7 +2439,6 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {" in bounds", 10},
     {" in bounds: 0 <= ", 17},
     {")) (not (= ", 11},
-    {") (<= ", 6},
     {"slice bounds", 12},
     {"slice bounds: 0 <= ", 19},
     {" <= len(", 8},
@@ -2436,7 +2454,6 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"(= (byte ", 9},
     {" 0) ", 4},
     {"(assert (>= (len ", 17},
-    {") (ite ", 7},
     {" 4 5)))", 7},
     {") 16))", 6},
     {"random_below bound above zero", 29},
@@ -2454,6 +2471,7 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"(assert (=> (= (tag ", 20},
     {") 1) (>= (", 10},
     {") 0)))", 6},
+    {"(* ", 3},
     {"5.3.2", 5},
     {"VOW_Z3", 6},
     {"z3", 2},
@@ -2558,17 +2576,17 @@ static const struct { const char *text; int64_t len; } vow_lit[1787] = {
     {"expr", 4},
     {"// Vow runtime, reference counted.\012//\012// Every Vow value is one 64-bit word (V). Integers and booleans are unboxed; everything\012// else is a pointer to a heap object, preceded by an 8-byte header holding its\012// reference count and layout. Objects are freed when their count reaches zero, and an\012// object with a count of one is updated in place by `with`, `push`, `set_at` and\012// `insert`, which preserves value semantics because nothing else can see it.\012//\012// Ownership conventions (the code generator relies on these):\012// - A function \"consumes\" an argument when it takes over the caller's reference, and\012//   \"borrows\" it otherwise. Results are always owned by the caller.\012// - Consumed: vlist_push(list, item), vlist_set_at(list, _, value), vlist_cat(list, _),\012//   vmap_insert(map, key, value), vow_with(base), vsome(value),\012//   vvalue_or(_, default).\012// - Everything else borrows its arguments.\012// - vlist_get and field reads return borrowed references.\012//\012// Define VOW_VERIFIED when every proof obligation was discharged: bounds and divisor\012// checks then compile to nothing. Overflow checks always stay. Define VOW_RC_DEBUG to\012// keep freed memory poisoned (never reused) and panic on any use after free; with\012// VOW_LEAKS=1 in the environment, the program reports objects still live at exit.\012#ifndef VOW_RT_H\012#define VOW_RT_H\012\012#ifndef _GNU_SOURCE\012#define _GNU_SOURCE\012#endif\012#include <ctype.h>\012#include <dirent.h>\012#include <errno.h>\012#include <math.h>\012#include <fcntl.h>\012#include <float.h>\012#include <netdb.h>\012#include <netinet/in.h>\012#include <stdint.h>\012#include <stdio.h>\012#include <stdlib.h>\012#include <string.h>\012#include <signal.h>\012#include <sys/resource.h>\012#include <sys/random.h>\012#include <sys/select.h>\012#include <sys/socket.h>\012#include <sys/stat.h>\012#include <sys/wait.h>\012#include <time.h>\012#include <unistd.h>\012\012typedef uint64_t V;\012\012#define VI(x) ((int64_t)(x))\012#define VP(x) ((V *)(uintptr_t)(x))\012\012static __attribute__((noreturn)) void vow_panic(const char *msg) {\012    fflush(stdout);\012    fprintf(stderr, \"vow: panic: %s\\n\", msg);\012    exit(101);\012}\012\012// Generated code carries #line directives, so __FILE__ and __LINE__ where it calls a\012// checked operation name the .vow source line. Each checked operation is a macro that\012// passes them on (vadd(a, b) is vadd_at(a, b, __FILE__, __LINE__)); they are used only\012// when the check fails.\012static __attribute__((noreturn, cold)) void vow_panic_at(const char *file, int line, const char *msg) {\012    fflush(stdout);\012    fprintf(stderr, \"vow: panic at %s:%d: %s\\n\", file, line, msg);\012    exit(101);\012}\012\012#define VOW_PANIC(msg) vow_panic_at(__FILE__, __LINE__, (msg))\012#define VOW_AT const char *vow_f, int vow_l\012\012#ifdef VOW_VERIFIED\012#define VOW_REQUIRE(cond, msg) ((void)0)\012#else\012#define VOW_REQUIRE(cond, msg) \\\012    do {                       \\\012        if (!(cond)) vow_panic_at(vow_f, vow_l, msg); \\\012    } while (0)\012#endif\012\012// Memory for the runtime's own buffers: running out is a panic, as it is for objects.\012static void *vow_xmalloc(size_t n) {\012    void *p = malloc(n > 0 \? n : 1);\012    if (!p) vow_panic(\"out of memory\");\012    return p;\012}\012\012static void *vow_xrealloc(void *old, size_t n) {\012    void *p = realloc(old, n > 0 \? n : 1);\012    if (!p) vow_panic(\"out of memory\");\012    return p;\012}\012\012// ---- objects ----\012\012enum { VK_FIELDS, VK_STR, VK_LIST, VK_BUF, VK_NODE, VK_HASH };\012\012// The header is 8 bytes. What does not fit in it goes in one more word before it,\012// which only the objects that need it have (VF_PREFIX): a struct or variant of more\012// than 16 words, and a string that has been given room to grow.\012typedef struct {\012    int32_t rc;     // reference count; -1 for immortal objects (literals, None)\012    uint8_t kind;   // VK_*\012    uint8_t flags;  // lists and buffers: elements are heap values; nodes: see below;\012                    // VK_FIELDS without VF_PREFIX: the number of payload words (0 to 16);\012                    // with it: VF_WIDE if the object has more than 63 words\012                    // VK_STR: VF_PREFIX, VF_GREW\012    uint16_t info;  // VK_FIELDS without VF_PREFIX: bit i set when payload word i is a\012                    // heap value; with it: the number of payload words\012} VHdr;\012\012#define VF_PREFIX 0x80 // a word precedes the header: for VK_FIELDS the mask of heap\012                       // words (or, with VF_WIDE, a pointer to a static array of such\012                       // masks); for VK_STR the bytes there is room for\012#define VF_WIDE 0x40\012#define VF_GREW 0x20 // VK_STR: appended to where it was, so the next block is roomier\012#define VOW_SMALL_WORDS 16\012\012#define VH(x) ((VHdr *)((char *)(uintptr_t)(x) - sizeof(VHdr)))\012#define VOW_PREFIX(h) (((uint64_t *)(h))[-1])\012\012// The number of payload words of a VK_FIELDS object.\012static inline int vow_words(const VHdr *h) { return (h->flags & VF_PREFIX) \? h->info : h->flags; }\012\012// Whether payload word i of a VK_FIELDS object holds a heap value: bit i % 64 of\012// vow_bitmap(h, &tmp)[i / 64]. (tmp is where the mask of a small object is put.)\012static inline const uint64_t *vow_bitmap(const VHdr *h, uint64_t *tmp) {\012    if (!(h->flags & VF_PREFIX)) {\012        *tmp = h->info;\012        return tmp;\012    }\012    return (h->flags & VF_WIDE) \? (const uint64_t *)(uintptr_t)VOW_PREFIX(h) : &VOW_PREFIX(h);\012}\012#define VOW_HEAP_WORD(m, i) (((m)[(i) >> 6] >> ((i) & 63)) & 1)\012\012// ---- allocation: size classes of 8 bytes with free lists, carved from chunks ----\012\012#define VOW_CLASSES 128\012static void *vow_freelist[VOW_CLASSES + 1];\012static char *vow_chunk;\012static size_t vow_chunk_left;\012static int64_t vow_live, vow_immortals;\012\012static void *vow_raw_alloc(size_t n) {\012    size_t c = n / 8;\012    if (c <= VOW_CLASSES) {\012        void *p = vow_freelist[c];\012        if (p) {\012            vow_freelist[c] = *(void **)p;\012            return p;\012        }\012        if (n > vow_chunk_left) {\012            vow_chunk_left = (size_t)1 << 20;\012            vow_chunk = (char *)malloc(vow_chunk_left);\012            if (!vow_chunk) vow_panic(\"out of memory\");\012        }\012        p = vow_chunk;\012        vow_chunk += n;\012        vow_chunk_left -= n;\012        return p;\012    }\012    void *p = malloc(n);\012    if (!p) vow_panic(\"out of memory\");\012    return p;\012}\012\012// Frees the block of n bytes that the object with header h is in (the block begins at\012// the header, or at the word before it).\012static void vow_raw_free(VHdr *h, size_t n) {\012    void *p = (h->flags & VF_PREFIX) \? (void *)((uint64_t *)h - 1) : (void *)h;\012#ifdef VOW_RC_DEBUG\012    char *payload = (char *)h + sizeof(VHdr);\012    memset(payload, 0xdd, n - (size_t)(payload - (char *)p));\012    h->rc = 0; // a freed object: any later use panics\012#else\012    size_t c = n / 8;\012    if (c <= VOW_CLASSES) {\012        *(void **)p = vow_freelist[c];\012        vow_freelist[c] = p;\012    } else {\012        free(p);\012    }\012#endif\012}\012\012static inline size_t vow_round(size_t n) { return (n + 7) & ~(size_t)7; }\012\012// A new object of the kind with room for payload bytes; with VF_PREFIX in flags, the\012// word before its header is prefix.\012static V vow_obj(uint8_t kind, uint8_t flags, uint16_t info, uint64_t prefix, size_t payload) {\012    size_t before = (flags & VF_PREFIX) \? sizeof(uint64_t) : 0;\012    char *p = (char *)vow_raw_alloc(vow_round(before + sizeof(VHdr) + payload));\012    VHdr *h = (VHdr *)(p + before);\012    if (before) VOW_PREFIX(h) = prefix;\012    h->rc = 1;\012    h->kind = kind;\012    h->flags = flags;\012    h->info = info;\012    vow_live++;\012    return (V)(uintptr_t)((char *)h + sizeof(VHdr));\012}\012\012static V vow_immortal(V x) {\012    VH(x)->rc = -1;\012    vow_immortals++;\012    return x;\012}\012\012#ifdef VOW_RC_DEBUG\012#define VOW_ALIVE(h) \\\012    do {             \\\012        if ((h)->rc == 0) vow_panic(\"use after free (reference counting bug)\"); \\\012    } while (0)\012#else\012#define VOW_ALIVE(h) ((void)0)\012#endif\012\012static inline V vdup(V x) {\012    if (x) {\012        VHdr *h = VH(x);\012        VOW_ALIVE(h);\012        if (h->rc > 0) h->rc++;\012    }\012    return x;\012}\012\012static void vow_destroy(V x);\012\012static inline void vdrop(V x) {\012    if (x) {\012        VHdr *h = VH(x);\012        VOW_ALIVE(h);\012        if (h->rc > 0 && --h->rc == 0) vow_destroy(x);\012    }\012}\012\012// ---- strings ----\012\012typedef struct {\012    int64_t len;\012    char data[];\012} VStr;\012\012#define VS(x) ((VStr *)(uintptr_t)(x))\012\012// ---- lists: a header (length, buffer) sharing a buffer of elements ----\012\012typedef struct {\012    int64_t len;\012    V buf;\012} VList;\012\012typedef struct {\012    int64_t cap;\012    int64_t used;\012    V items[];\012} VBuf;\012\012#define VL(x) ((VList *)(uintptr_t)(x))\012#define VB(x) ((VBuf *)(uintptr_t)(x))\012\012// ---- maps: persistent AVL trees, updated in place where unshared ----\012\012typedef struct {\012    V key, val, left, right;\012    int64_t height, size;\012} VNode;\012\012#define VN(x) ((VNode *)(uintptr_t)(x))\012#define VN_KEY_HEAP 1\012#define VN_VAL_HEAP 2\012#define VN_STR_KEYS 4\012\012// ---- hash maps: open addressing; the header is followed by the hashes (0 marks an\012// empty slot), the keys and the values, each `cap` long ----\012\012typedef struct {\012    int64_t count;\012    int64_t cap;\012} VHash;\012\012#define VHM(x) ((VHash *)(uintptr_t)(x))\012static inline uint64_t *vhm_hashes(V h) { return (uint64_t *)((char *)(uintptr_t)h + sizeof(VHash)); }\012static inline V *vhm_keyarr(V h) { return (V *)(vhm_hashes(h) + VHM(h)->cap); }\012static inline V *vhm_valarr(V h) { return vhm_keyarr(h) + VHM(h)->cap; }\012\012// The bytes a string has room for: what it was given to grow in, or else its length.\012static inline int64_t vow_str_room(const VHdr *h, V x) {\012    return (h->flags & VF_PREFIX) \? (int64_t)VOW_PREFIX(h) : VS(x)->len;\012}\012\012// The size of the block an object is in.\012static size_t vow_size(VHdr *h, V x) {\012    size_t before = (h->flags & VF_PREFIX) \? sizeof(uint64_t) : 0;\012    switch (h->kind) {\012    case VK_FIELDS: {\012        int w = vow_words(h);\012        return vow_round(before + sizeof(VHdr) + (size_t)(w > 0 \? w : 1) * sizeof(V));\012    }\012    case VK_STR: return vow_round(before + sizeof(VHdr) + sizeof(VStr) + (size_t)vow_str_room(h, x) + 1);\012    case VK_LIST: return vow_round(sizeof(VHdr) + sizeof(VList));\012    case VK_BUF: return vow_round(sizeof(VHdr) + sizeof(VBuf) + (size_t)VB(x)->cap * sizeof(V));\012    case VK_HASH: return vow_round(sizeof(VHdr) + sizeof(VHash) + (size_t)VHM(x)->cap * 3 * sizeof(V));\012    default: return vow_round(sizeof(VHdr) + sizeof(VNode));\012    }\012}\012\012// The table in which a key was last found, and where (vhm_find): 0 once that table\012// has been changed otherwise, or freed.\012static V vow_hm_last;\012static int64_t vow_hm_last_at;\012\012// Frees an object and, iteratively, everything only it referenced (no recursion, so\012// long chains cannot overflow the C stack).\012static V *vow_dstack;\012static size_t vow_dcap, vow_dlen;\012\012static void vow_dpush(V c) {\012    if (vow_dlen == vow_dcap) {\012        vow_dcap = vow_dcap \? vow_dcap * 2 : 256;\012        vow_dstack = (V *)realloc(vow_dstack, vow_dcap * sizeof(V));\012        if (!vow_dstack) vow_panic(\"out of memory\");\012    }\012    vow_dstack[vow_dlen++] = c;\012}\012\012static inline void vow_release(V c) {\012    if (!c) return;\012    VHdr *h = VH(c);\012    VOW_ALIVE(h);\012    if (h->rc > 0 && --h->rc == 0) vow_dpush(c);\012}\012\012static void vow_free_shell(V x) {\012    VHdr *h = VH(x);\012    vow_live--;\012    vow_raw_free(h, vow_size(h, x));\012}\012\012static void vow_destroy(V x) {\012    size_t base = vow_dlen;\012    vow_dpush(x);\012    while (vow_dlen > base) {\012        V y = vow_dstack[--vow_dlen];\012        VHdr *h = VH(y);\012        switch (h->kind) {\012        case VK_FIELDS: {\012            uint64_t small;\012            const uint64_t *m = vow_bitmap(h, &small);\012            int words = vow_words(h);\012            for (int i = 0; i < words; i++)\012                if (VOW_HEAP_WORD(m, i)) vow_release(VP(y)[i]);\012            break;\012        }\012        case VK_LIST: vow_release(VL(y)->buf); break;\012        case VK_BUF:\012            if (h->flags)\012                for (int64_t i = 0; i < VB(y)->used; i++) vow_release(VB(y)->items[i]);\012            break;\012        case VK_NODE:\012            if (h->flags & VN_KEY_HEAP) vow_release(VN(y)->key);\012            if (h->flags & VN_VAL_HEAP) vow_release(VN(y)->val);\012            vow_release(VN(y)->left);\012            vow_release(VN(y)->right);\012            break;\012        case VK_HASH:\012            if (y == vow_hm_last) vow_hm_last = 0;\012            for (int64_t i = 0; i < VHM(y)->cap; i++) {\012                if (!vhm_hashes(y)[i]) continue;\012                if (h->flags & VN_KEY_HEAP) vow_release(vhm_keyarr(y)[i]);\012                if (h->flags & VN_VAL_HEAP) vow_release(vhm_valarr(y)[i]);\012            }\012            break;\012        default: break;\012        }\012        vow_free_shell(y);\012    }\012}\012\012static void vow_report_leaks(void) {\012    const char *e = getenv(\"VOW_LEAKS\");\012    if (e && *e == '1') fprintf(stderr, \"vow: %lld objects live at exit\\n\", (long long)(vow_live - vow_immortals));\012}\012\012// ---- deep comparison ----\012\012// The equality and rank functions generated for a type (veq_T, vrank_T) do not recurse,\012// so a long chain cannot overflow the C stack: a step function looks at one object and\012// pushes the parts still to visit.\012typedef int (*VStep)(V a, V b);\012typedef struct {\012    VStep step;\012    V a, b;\012} VFrame;\012static VFrame *vow_work;\012static size_t vow_wcap, vow_wlen;\012\012static void vow_work_push(VStep step, V a, V b) {\012    if (vow_wlen == vow_wcap) {\012        vow_wcap = vow_wcap \? vow_wcap * 2 : 256;\012        vow_work = (VFrame *)realloc(vow_work, vow_wcap * sizeof(VFrame));\012        if (!vow_work) vow_panic(\"out of memory\");\012    }\012    vow_work[vow_wlen].step = step;\012    vow_work[vow_wlen].a = a;\012    vow_work[vow_wlen].b = b;\012    vow_wlen++;\012}\012\012// Runs step on (a, b), then on everything pushed, until a step answers 0.\012static V vow_work_run(VStep step, V a, V b) {\012    size_t base = vow_wlen;\012    int ok = step(a, b);\012    while (ok && vow_wlen > base) {\012        VFrame f = vow_work[--vow_wlen];\012        ok = f.step(f.a, f.b);\012    }\012    vow_wlen = base;\012    return (V)ok;\012}\012\012// A rank step is given a value a and, in d, twice the number of enums and lists\012// entered above it; it records the greatest number reached, which is the rank of the\012// value the run began with. A struct has the rank of its largest field, so entering\012// one adds nothing; d is odd once the walk has entered a struct with several fields\012// that have ranks, any of which may be the largest.\012static int64_t vow_rank_max;\012\012// A bounded search (vow_rank_cmp) for the value vow_rank_seek below the value a run\012// began with: whether it was found (1: with a smaller rank; 2: with the same rank), and\012// the steps left. A full run has vow_rank_left negative.\012static V vow_rank_seek;\012static int vow_rank_found;\012static int64_t vow_rank_left = -1;\012#define VOW_RANK_GOING (vow_rank_left < 0 || (!vow_rank_found && vow_rank_left > 0))\012\012static inline void vow_rank_meet(V a, V d) {\012    if (a != vow_rank_seek || vow_rank_found) return;\012    // Below an enum or a list: smaller. Reached only through structs that each have\012    // one field with a rank: the same.\012    if (VI(d) >= 2) vow_rank_found = 1;\012    else if (VI(d) == 0) vow_rank_found = 2;\012}\012\012// Every rank step begins with this: 1 when the run should go no further.\012static inline int vow_rank_skip(V a, V d) {\012    if (vow_rank_left < 0) return 0;\012    vow_rank_meet(a, d);\012    if (vow_rank_found || vow_rank_left == 0) return 1;\012    vow_rank_left--;\012    return 0;\012}\012\012// Looks at a part as it is pushed, so that all the parts of a value are seen before\012// the walk goes deep into the last of them.\012static inline void vow_rank_push(VStep step, V a, V d) {\012    if (vow_rank_left >= 0) vow_rank_meet(a, d);\012    vow_work_push(step, a, d);\012}\012\012static int64_t vow_rank_run(VStep step, V a) {\012    vow_rank_max = 0;\012    vow_work_run(step, a, 0);\012    return vow_rank_max;\012}\012\012// How the rank of a compares with the rank of e: negative, zero or positive. A\012// recursive function is nearly always called on a part of its own argument, and then\012// the answer needs no ranks: a value has the rank it has (a is e), and a part of it\012// has a smaller rank, or for the one ranked field of a struct the same. Only when a\012// short walk of e does not meet a are the two ranks computed; *re keeps e's (negative\012", 15989},
     {"// until then). Values with a rank are pointers, so the same bits are the same value.\012static int vow_rank_cmp(VStep sa, V a, VStep se, V e, int64_t *re) {\012    if (a == e) return 0;\012    vow_rank_seek = a;\012    vow_rank_found = 0;\012    vow_rank_left = 256;\012    vow_work_run(se, e, 0);\012    int found = vow_rank_found;\012    vow_rank_found = 0;\012    vow_rank_left = -1;\012    if (found) return found == 1 \? -1 : 0;\012    if (*re < 0) *re = vow_rank_run(se, e);\012    int64_t ra = vow_rank_run(sa, a);\012    return ra < *re \? -1 : ra > *re;\012}\012\012// ---- integers ----\012\012static inline V vadd_at(V a, V b, VOW_AT) {\012    int64_t r;\012    if (__builtin_add_overflow(VI(a), VI(b), &r)) vow_panic_at(vow_f, vow_l, \"integer overflow in '+'\");\012    return (V)r;\012}\012static inline V vsub_at(V a, V b, VOW_AT) {\012    int64_t r;\012    if (__builtin_sub_overflow(VI(a), VI(b), &r)) vow_panic_at(vow_f, vow_l, \"integer overflow in '-'\");\012    return (V)r;\012}\012static inline V vmul_at(V a, V b, VOW_AT) {\012    int64_t r;\012    if (__builtin_mul_overflow(VI(a), VI(b), &r)) vow_panic_at(vow_f, vow_l, \"integer overflow in '*'\");\012    return (V)r;\012}\012static inline V vneg_at(V a, VOW_AT) {\012    if (VI(a) == INT64_MIN) vow_panic_at(vow_f, vow_l, \"integer overflow in unary '-'\");\012    return (V)(-VI(a));\012}\012// Euclidean division: the remainder is always non-negative (matches SMT-LIB).\012static inline V vdiv_at(V a, V b, VOW_AT) {\012    VOW_REQUIRE(VI(b) != 0, \"division by zero\");\012    if (VI(a) == INT64_MIN && VI(b) == -1) vow_panic_at(vow_f, vow_l, \"integer overflow in '/'\");\012    int64_t q = VI(a) / VI(b), r = VI(a) % VI(b);\012    if (r < 0) q = VI(b) > 0 \? q - 1 : q + 1;\012    return (V)q;\012}\012static inline V vmod_at(V a, V b, VOW_AT) {\012    VOW_REQUIRE(VI(b) != 0, \"division by zero\");\012    if (VI(b) == -1) return 0;\012    int64_t r = VI(a) % VI(b);\012    if (r < 0) r = VI(b) > 0 \? r + VI(b) : r - VI(b);\012    return (V)r;\012}\012\012#define vadd(a, b) vadd_at((a), (b), __FILE__, __LINE__)\012#define vsub(a, b) vsub_at((a), (b), __FILE__, __LINE__)\012#define vmul(a, b) vmul_at((a), (b), __FILE__, __LINE__)\012#define vneg(a) vneg_at((a), __FILE__, __LINE__)\012#define vdiv(a, b) vdiv_at((a), (b), __FILE__, __LINE__)\012#define vmod(a, b) vmod_at((a), (b), __FILE__, __LINE__)\012\012// ---- floats: a Float is a double stored in the bits of a V ----\012\012// Every Float operation is rounded on its own, as written: the C compiler may not fuse a\012// multiply and an add (which would change results).\012#pragma STDC FP_CONTRACT OFF\012\012static inline double VD(V x) {\012    double d;\012    memcpy(&d, &x, sizeof d);\012    return d;\012}\012static inline V DV(double d) {\012    V x;\012    memcpy(&x, &d, sizeof x);\012    return x;\012}\012// Wide integers, for the arithmetic a checked build does while it evaluates a\012// specification. A specification is proved over the mathematical integers, so what it\012// writes with +, -, *, / and % is evaluated in 128 bits there: `(result * 2) <= (lo +\012// hi)` holds for every Int, and its sum must not trap as the program's own would. Each\012// operation gives 1 when even 128 bits cannot hold its result.\012#ifdef __SIZEOF_INT128__\012typedef __int128 vow_wide;\012typedef unsigned __int128 vow_uwide;\012#define VOW_WIDE_BITS 128\012#else\012typedef int64_t vow_wide;\012typedef uint64_t vow_uwide;\012#define VOW_WIDE_BITS 64\012#endif\012#define vow_wfits(w) ((w) >= (vow_wide)INT64_MIN && (w) <= (vow_wide)INT64_MAX)\012static inline int vow_wadd(vow_wide a, vow_wide b, vow_wide *r) { return __builtin_add_overflow(a, b, r); }\012static inline int vow_wsub(vow_wide a, vow_wide b, vow_wide *r) { return __builtin_sub_overflow(a, b, r); }\012static inline int vow_wmul(vow_wide a, vow_wide b, vow_wide *r) {\012#ifdef __SIZEOF_INT128__\012    // Two 64-bit values, as nearly always: the product fits. Otherwise compare\012    // magnitudes by division (a compiler's built-in check may call a library function\012    // that not every C runtime has).\012    if (vow_wfits(a) && vow_wfits(b)) { *r = a * b; return 0; }\012    if (a == 0 || b == 0) { *r = 0; return 0; }\012    vow_uwide ua = a < 0 \? (vow_uwide)0 - (vow_uwide)a : (vow_uwide)a;\012    vow_uwide ub = b < 0 \? (vow_uwide)0 - (vow_uwide)b : (vow_uwide)b;\012    int neg = (a < 0) != (b < 0);\012    vow_uwide top = (vow_uwide)1 << (VOW_WIDE_BITS - 1);\012    if (ua > (neg \? top : top - 1) / ub) return 1;\012    vow_uwide p = ua * ub;\012    *r = neg \? (vow_wide)((vow_uwide)0 - p) : (vow_wide)p;\012    return 0;\012#else\012    return __builtin_mul_overflow(a, b, r);\012#endif\012}\012// Euclidean, as vdiv and vmod are; b is not zero.\012static inline int vow_wdiv(vow_wide a, vow_wide b, vow_wide *r) {\012    if (b == -1) return vow_wsub(0, a, r);\012    vow_wide q = a / b, m = a % b;\012    if (m < 0) q = b > 0 \? q - 1 : q + 1;\012    *r = q;\012    return 0;\012}\012static inline int vow_wmod(vow_wide a, vow_wide b, vow_wide *r) {\012    if (b == -1) { *r = 0; return 0; }\012    vow_wide m = a % b;\012    if (m < 0) m = b > 0 \? m + b : m - b;\012    *r = m;\012    return 0;\012}\012\012// IEEE arithmetic: never panics (division by zero gives an infinity or NaN).\012static inline V vfadd(V a, V b) { return DV(VD(a) + VD(b)); }\012static inline V vfsub(V a, V b) { return DV(VD(a) - VD(b)); }\012static inline V vfmul(V a, V b) { return DV(VD(a) * VD(b)); }\012static inline V vfdiv(V a, V b) { return DV(VD(a) / VD(b)); }\012static inline V vfneg(V a) { return DV(-VD(a)); }\012static inline V vint_to_float(V n) { return DV((double)VI(n)); }\012static inline V vfloor(V x) { return DV(floor(VD(x))); }\012static inline V vceil(V x) { return DV(ceil(VD(x))); }\012static inline V vround(V x) { return DV(round(VD(x))); }\012static inline V vsqrt(V x) { return DV(sqrt(VD(x))); }\012static inline V vabs_float(V x) { return DV(fabs(VD(x))); }\012static inline V vis_nan(V x) { return (V)(isnan(VD(x)) != 0); }\012static inline V vexp(V x) { return DV(exp(VD(x))); }\012static inline V vln(V x) { return DV(log(VD(x))); }\012static inline V vsin(V x) { return DV(sin(VD(x))); }\012static inline V vcos(V x) { return DV(cos(VD(x))); }\012static inline V vtan(V x) { return DV(tan(VD(x))); }\012static inline V vasin(V x) { return DV(asin(VD(x))); }\012static inline V vacos(V x) { return DV(acos(VD(x))); }\012static inline V vatan(V x) { return DV(atan(VD(x))); }\012static inline V vatan2(V y, V x) { return DV(atan2(VD(y), VD(x))); }\012static inline V vpow_float(V base, V e) { return DV(pow(VD(base), VD(e))); }\012\012// ---- strings (all functions borrow their arguments) ----\012\012static V vstr_new(const char *p, int64_t n) {\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)n + 1);\012    VS(s)->len = n;\012    if (n) memcpy(VS(s)->data, p, (size_t)n);\012    VS(s)->data[n] = 0;\012    return s;\012}\012\012static inline V vstr_len(V s) { return (V)VS(s)->len; }\012\012static V vstr_cat(V a, V b) {\012    int64_t n = VS(a)->len + VS(b)->len;\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)n + 1);\012    VS(s)->len = n;\012    memcpy(VS(s)->data, VS(a)->data, (size_t)VS(a)->len);\012    memcpy(VS(s)->data + VS(a)->len, VS(b)->data, (size_t)VS(b)->len);\012    VS(s)->data[n] = 0;\012    return s;\012}\012\012// a followed by the k strings at parts. Consumes a, borrows the parts (any of which may\012// be a itself). When nothing else refers to a it is extended where it is, if its block\012// has room: `set s = s ++ x` in a loop is then linear, not quadratic. A string that has\012// outgrown its block once is given twice the room it needs the next time; before that,\012// and when a is shared, the result is exactly as long as it must be.\012static V vstr_append_n(V a, int64_t k, const V *parts) {\012    int64_t la = VS(a)->len, need = la;\012    for (int64_t i = 0; i < k; i++) need += VS(parts[i])->len;\012    VHdr *h = VH(a);\012    V s = a;\012    if (h->rc == 1) {\012        // What the block holds besides the bytes; the block is a whole number of words,\012        // so there is usually room for a few bytes more than were asked for.\012        size_t fixed = ((h->flags & VF_PREFIX) \? sizeof(uint64_t) : 0) + sizeof(VHdr) + sizeof(VStr) + 1;\012        int64_t room = (int64_t)(vow_round(fixed + (size_t)vow_str_room(h, a)) - fixed);\012        if (need <= room) {\012            // A string with no stated room is as large as its length says, and the\012            // longer one is in the same block: nothing to record but that it grew.\012            h->flags |= VF_GREW;\012        } else {\012            int64_t cap = (h->flags & (VF_PREFIX | VF_GREW)) \? need * 2 : need;\012            fixed = sizeof(uint64_t) + sizeof(VHdr) + sizeof(VStr) + 1;\012            cap = (int64_t)(vow_round(fixed + (size_t)cap) - fixed);\012            s = vow_obj(VK_STR, VF_PREFIX, 0, (uint64_t)cap, sizeof(VStr) + (size_t)cap + 1);\012            memcpy(VS(s)->data, VS(a)->data, (size_t)la);\012        }\012    } else {\012        s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)need + 1);\012        memcpy(VS(s)->data, VS(a)->data, (size_t)la);\012    }\012    // a's length is set last: a part that is a itself is still read at its old length.\012    char *at = VS(s)->data + la;\012    for (int64_t i = 0; i < k; i++) {\012        size_t n = (size_t)VS(parts[i])->len;\012        memcpy(at, VS(parts[i])->data, n);\012        at += n;\012    }\012    VS(s)->len = need;\012    VS(s)->data[need] = 0;\012    if (s != a) vdrop(a);\012    return s;\012}\012\012static V vstr_append(V a, V b) { return vstr_append_n(a, 1, &b); }\012\012static V vchar_at(V code, VOW_AT);\012\012// a followed by the byte code (`s ++ char(c)`). Consumes a. Where a is unshared and\012// its block has room, which is the usual case in a loop that builds a text byte by\012// byte, the byte is stored and nothing else is done.\012static inline V vstr_push_byte_at(V a, V code, VOW_AT) {\012    VOW_REQUIRE(VI(code) >= 0 && VI(code) < 256, \"char code out of range\");\012    VHdr *h = VH(a);\012    if (h->rc == 1) {\012        int64_t la = VS(a)->len, room;\012        if (h->flags & VF_PREFIX) {\012            room = (int64_t)VOW_PREFIX(h);\012        } else {\012            size_t fixed = sizeof(VHdr) + sizeof(VStr) + 1;\012            room = (int64_t)(vow_round(fixed + (size_t)la) - fixed);\012        }\012        if (la < room) {\012            VS(a)->data[la] = (char)VI(code);\012            VS(a)->data[la + 1] = 0;\012            VS(a)->len = la + 1;\012            h->flags |= VF_GREW;\012            return a;\012        }\012    }\012    V c = vchar_at(code, vow_f, vow_l);\012    return vstr_append_n(a, 1, &c);\012}\012\012#define vstr_push_byte(a, code) vstr_push_byte_at((a), (code), __FILE__, __LINE__)\012\012static inline V vstr_eq(V a, V b) {\012    return (V)(VS(a)->len == VS(b)->len && memcmp(VS(a)->data, VS(b)->data, (size_t)VS(a)->len) == 0);\012}\012\012static int vstr_cmp(V a, V b) {\012    int64_t n = VS(a)->len < VS(b)->len \? VS(a)->len : VS(b)->len;\012    int c = memcmp(VS(a)->data, VS(b)->data, (size_t)n);\012    if (c) return c;\012    return VS(a)->len < VS(b)->len \? -1 : (VS(a)->len > VS(b)->len \? 1 : 0);\012}\012\012static inline V vstr_byte_at(V s, V i, VOW_AT) {\012    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VS(s)->len, \"string index out of bounds\");\012    return (V)(unsigned char)VS(s)->data[VI(i)];\012}\012\012#define vstr_byte(s, i) vstr_byte_at((s), (i), __FILE__, __LINE__)\012\012static V vstr_slice_at(V s, V from, V to, VOW_AT) {\012    VOW_REQUIRE(0 <= VI(from) && VI(from) <= VI(to) && VI(to) <= VS(s)->len, \"string slice out of bounds\");\012    // The whole string is itself: trimming a text with nothing to trim copies nothing.\012    if (VI(from) == 0 && VI(to) == VS(s)->len) return vdup(s);\012    return vstr_new(VS(s)->data + VI(from), VI(to) - VI(from));\012}\012\012#define vstr_slice(s, from, to) vstr_slice_at((s), (from), (to), __FILE__, __LINE__)\012\012// A string of one byte: one object for each byte, shared by every use and never freed,\012// so that building a text byte by byte allocates nothing for the bytes.\012static V vow_chars[256];\012\012static V vchar_at(V code, VOW_AT) {\012    VOW_REQUIRE(VI(code) >= 0 && VI(code) < 256, \"char code out of range\");\012    V *slot = &vow_chars[VI(code) & 255];\012    if (!*slot) {\012        char c = (char)VI(code);\012        *slot = vow_immortal(vstr_new(&c, 1));\012    }\012    return *slot;\012}\012\012#define vchar(code) vchar_at((code), __FILE__, __LINE__)\012\012// The shortest text that reads back as the same double, always with a '.' or an\012// exponent (1.0, not 1): 0.1, 300.0, 1e+16, 1.5e-05; \"nan\", \"inf\" or \"-inf\".\012static V vfloat_to_str(V x) {\012    double d = VD(x);\012    char buf[48];\012    if (isnan(d)) return vstr_new(\"nan\", 3);\012    if (isinf(d)) return d > 0 \? vstr_new(\"inf\", 3) : vstr_new(\"-inf\", 4);\012    // The fewest significant digits that read back as d; then, as Python's repr does,\012    // plain notation for magnitudes from 1e-4 up to 1e16 and an exponent otherwise.\012    // A double holds any 15 digits, so if d rounded to 15 reads back as d, the fewest\012    // are those 15 without their trailing zeros: any shorter text that reads back as\012    // d is d rounded to 15 digits too (two such decimals are further apart than the\012    // doubles around d). If not, 16 are the fewest when they read back, and 17 always\012    // do. Subnormal numbers hold fewer digits, so there each count is tried.\012    int p = 1;\012    if (d == 0 || fabs(d) >= DBL_MIN) {\012        snprintf(buf, sizeof buf, \"%.14e\", d);\012        if (strtod(buf, NULL) == d) {\012            // d.dddddddddddddde+xx, or -d.ddd...: the digits end before the 'e'.\012            const char *e = strchr(buf, 'e');\012            p = 15;\012            while (p > 1 && e[p - 16] == '0') p--;\012        } else {\012            snprintf(buf, sizeof buf, \"%.15e\", d);\012            p = strtod(buf, NULL) == d \? 16 : 17;\012        }\012    } else {\012        for (; p < 17; p++) {\012            snprintf(buf, sizeof buf, \"%.*e\", p - 1, d);\012            if (strtod(buf, NULL) == d) break;\012        }\012    }\012    snprintf(buf, sizeof buf, \"%.*e\", p - 1, d);\012    int e = atoi(strchr(buf, 'e') + 1);\012    if (d != 0 && (e < -4 || e >= 16)) {\012        // Python's form: 1e+16, 6.02e+23, 1.5e-05.\012        char mant[32];\012        int len = (int)(strchr(buf, 'e') - buf);\012        memcpy(mant, buf, (size_t)len);\012        mant[len] = 0;\012        snprintf(buf, sizeof buf, \"%se%c%02d\", mant, e < 0 \? '-' : '+', e < 0 \? -e : e);\012    } else {\012        int decimals = p - 1 - e;\012        if (decimals < 1) decimals = 1;\012        snprintf(buf, sizeof buf, \"%.*f\", decimals, d);\012    }\012    return vstr_new(buf, (int64_t)strlen(buf));\012}\012\012static V vint_to_str(V n) {\012    char buf[32];\012    int k = snprintf(buf, sizeof buf, \"%lld\", (long long)VI(n));\012    return vstr_new(buf, k);\012}\012\012static V vhash(V s) {\012    uint64_t h = 14695981039346656037ull;\012    for (int64_t i = 0; i < VS(s)->len; i++) {\012        h ^= (unsigned char)VS(s)->data[i];\012        h *= 1099511628211ull;\012    }\012    char buf[17];\012    snprintf(buf, sizeof buf, \"%016llx\", (unsigned long long)h);\012    return vstr_new(buf, 16);\012}\012\012// ---- structs, enums and options ----\012\012// An object of up to 63 words; bit i of mask says whether word i is a heap value.\012static V vow_fields(int64_t words, uint64_t mask) {\012    size_t n = (size_t)(words > 0 \? words : 1) * sizeof(V);\012    V r = words <= VOW_SMALL_WORDS \? vow_obj(VK_FIELDS, (uint8_t)words, (uint16_t)mask, 0, n)\012                                   : vow_obj(VK_FIELDS, VF_PREFIX, (uint16_t)words, mask, n);\012    memset(VP(r), 0, n);\012    return r;\012}\012\012// An object of more than 63 words: bitmap has one mask for each 64 of them, and\012// outlives the object.\012static V vow_fields_wide(int64_t words, const uint64_t *bitmap) {\012    size_t n = (size_t)words * sizeof(V);\012    V r = vow_obj(VK_FIELDS, VF_PREFIX | VF_WIDE, (uint16_t)words, (uint64_t)(uintptr_t)bitmap, n);\012    memset(VP(r), 0, n);\012    return r;\012}\012\012// Consumes base; returns an object the caller owns exclusively: base itself when it was\012// unshared, otherwise a copy. The caller then replaces fields (dropping the old ones).\012static V vow_with(V base) {\012    VHdr *h = VH(base);\012    if (h->rc == 1) return base;\012    uint64_t small;\012    const uint64_t *m = vow_bitmap(h, &small);\012    int words = vow_words(h);\012    V r = (h->flags & VF_WIDE) \? vow_fields_wide(words, m) : vow_fields(words, m[0]);\012    memcpy(VP(r), VP(base), (size_t)words * sizeof(V));\012    for (int i = 0; i < words; i++)\012        if (VOW_HEAP_WORD(m, i)) vdup(VP(r)[i]);\012    vdrop(base);\012    return r;\012}\012\012// Takes field i out of base for an update that `with` will write back: when base is\012", 15957},
-    {"// unshared the field is moved out (its slot left empty), otherwise duplicated.\012static V vow_steal(V base, int64_t i) {\012    if (VH(base)->rc == 1) {\012        V x = VP(base)[i];\012        VP(base)[i] = 0;\012        return x;\012    }\012    return vdup(VP(base)[i]);\012}\012\012// A variant without fields: one object for each tag, shared by every use and never\012// freed, as None is (a variant is only its tag, so variants of different enums with\012// the same tag share one too). Beyond the 256th variant of an enum each use allocates.\012#define VOW_VARIANT0_SHARED 256\012static V vow_variant0_obj[VOW_VARIANT0_SHARED];\012\012static V vow_variant0(int64_t tag) {\012    if (tag >= 0 && tag < VOW_VARIANT0_SHARED) {\012        if (!vow_variant0_obj[tag]) {\012            V r = vow_immortal(vow_fields(1, 0));\012            VP(r)[0] = (V)tag;\012            vow_variant0_obj[tag] = r;\012        }\012        return vow_variant0_obj[tag];\012    }\012    V r = vow_fields(1, 0);\012    VP(r)[0] = (V)tag;\012    return r;\012}\012\012static V vow_none_obj;\012\012static V vnone(void) {\012    if (!vow_none_obj) vow_none_obj = vow_immortal(vow_fields(1, 0));\012    return vow_none_obj;\012}\012\012// Consumes x.\012static V vsome(V x, int heap) {\012    V r = vow_fields(2, heap \? 2 : 0);\012    VP(r)[0] = 1;\012    VP(r)[1] = x;\012    return r;\012}\012\012// Borrows o, consumes d.\012static V vvalue_or(V o, V d, int heap) {\012    if (VP(o)[0] == 1) {\012        V r = VP(o)[1];\012        if (heap) {\012            vdup(r);\012            vdrop(d);\012        }\012        return r;\012    }\012    return d;\012}\012\012// x with exactly digits digits after the point (0 to 40), as C's printf(\"%.*f\") writes it.\012static V vfloat_to_fixed(V x, V digits) {\012    int64_t k = VI(digits);\012    if (k < 0) k = 0;\012    if (k > 40) k = 40;\012    int n = snprintf(NULL, 0, \"%.*f\", (int)k, VD(x));\012    char *buf = (char *)vow_xmalloc((size_t)n + 1);\012    snprintf(buf, (size_t)n + 1, \"%.*f\", (int)k, VD(x));\012    V s = vstr_new(buf, n);\012    free(buf);\012    return s;\012}\012\012// The whole string must be a number (as C's strtod reads it).\012static V vstr_to_float(V s) {\012    const char *p = VS(s)->data;\012    if (VS(s)->len == 0 || isspace((unsigned char)p[0])) return vnone();\012    char *end;\012    double d = strtod(p, &end);\012    if (end != p + VS(s)->len) return vnone();\012    return vsome(DV(d), 0);\012}\012\012// None for NaN and for values outside the Int range; otherwise rounded toward zero.\012static V vfloat_to_int(V x) {\012    double d = VD(x);\012    if (isnan(d) || d < -9223372036854775808.0 || d >= 9223372036854775808.0) return vnone();\012    return vsome((V)(int64_t)d, 0);\012}\012\012static V vstr_to_int(V s) {\012    int64_t n = VS(s)->len, i = 0, v = 0;\012    int neg = 0;\012    if (n == 0) return vnone();\012    if (VS(s)->data[0] == '-') {\012        neg = 1;\012        i = 1;\012        if (n == 1) return vnone();\012    }\012    for (; i < n; i++) {\012        char c = VS(s)->data[i];\012        if (c < '0' || c > '9') return vnone();\012        if (__builtin_mul_overflow(v, 10, &v)) return vnone();\012        if (__builtin_add_overflow(v, (int64_t)(neg \? -(c - '0') : (c - '0')), &v)) return vnone();\012    }\012    return vsome((V)v, 0);\012}\012\012// ---- lists ----\012\012static V vbuf_new(int64_t cap, int heap) {\012    if (cap < 4) cap = 4;\012    V b = vow_obj(VK_BUF, (uint8_t)heap, 0, 0, sizeof(VBuf) + (size_t)cap * sizeof(V));\012    VB(b)->cap = cap;\012    VB(b)->used = 0;\012    return b;\012}\012\012static V vlist_make(int64_t len, V buf, int heap) {\012    V l = vow_obj(VK_LIST, (uint8_t)heap, 0, 0, sizeof(VList));\012    VL(l)->len = len;\012    VL(l)->buf = buf;\012    return l;\012}\012\012static V vlist_empty(int heap) { return vlist_make(0, 0, heap); }\012\012static inline V vlist_len(V l) { return (V)VL(l)->len; }\012\012// For a loop over a list (see the code generator's loop_lists): where its elements\012// are, and whether they may be changed where they are, which is so when nothing else\012// refers to the list or to its buffer.\012static inline V *vlist_items(V l) {\012    V b = VL(l)->buf;\012    return b \? VB(b)->items : NULL;\012}\012\012static inline int vlist_owned(V l) {\012    V b = VL(l)->buf;\012    return VH(l)->rc == 1 && b && VH(b)->rc == 1;\012}\012\012// Borrowed.\012static inline V vlist_get_at(V l, V i, VOW_AT) {\012    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"list index out of bounds\");\012    return VB(VL(l)->buf)->items[VI(i)];\012}\012\012#define vlist_get(l, i) vlist_get_at((l), (i), __FILE__, __LINE__)\012\012// Consumes l and x. Appends in place when the buffer has room just past this list's\012// end (no other list can see that slot); reuses the header when it is unshared.\012static V vlist_push(V l, V x) {\012    VList *L = VL(l);\012    int heap = VH(l)->flags;\012    V b = L->buf;\012    int64_t n = L->len;\012    if (b && VB(b)->used == n && n < VB(b)->cap) {\012        VB(b)->items[n] = x;\012        VB(b)->used = n + 1;\012        if (VH(l)->rc == 1) {\012            L->len = n + 1;\012            return l;\012        }\012        V r = vlist_make(n + 1, vdup(b), heap);\012        vdrop(l);\012        return r;\012    }\012    if (b && VH(l)->rc == 1 && VH(b)->rc == 1 && n < VB(b)->used) {\012        // The only list on a buffer that holds elements past its end (it is the\012        // beginning of a list that is gone, see vlist_cut_at): they are released, and\012        // the new element goes where the first of them was.\012        if (heap)\012            for (int64_t i = n; i < VB(b)->used; i++) vdrop(VB(b)->items[i]);\012        VB(b)->items[n] = x;\012        VB(b)->used = n + 1;\012        L->len = n + 1;\012        return l;\012    }\012    V nb = vbuf_new(n * 2, heap);\012    if (n) {\012        memcpy(VB(nb)->items, VB(b)->items, (size_t)n * sizeof(V));\012        if (VH(l)->rc == 1 && VH(b)->rc == 1) {\012            // Sole owner of both: move the elements; release any beyond this list's end.\012            if (heap)\012                for (int64_t i = n; i < VB(b)->used; i++) vdrop(VB(b)->items[i]);\012            VB(b)->used = 0;\012        } else if (heap) {\012            for (int64_t i = 0; i < n; i++) vdup(VB(b)->items[i]);\012        }\012    }\012    VB(nb)->items[n] = x;\012    VB(nb)->used = n + 1;\012    if (VH(l)->rc == 1) {\012        vdrop(L->buf);\012        L->buf = nb;\012        L->len = n + 1;\012        return l;\012    }\012    V r = vlist_make(n + 1, nb, heap);\012    vdrop(l);\012    return r;\012}\012\012// Consumes l and x: element i replaced, in place when l and its buffer are unshared.\012// The copy, when l or its buffer is shared.\012static __attribute__((noinline)) V vlist_set_at_copy(V l, V i, V x) {\012    VList *L = VL(l);\012    int heap = VH(l)->flags;\012    V b = L->buf;\012    int64_t n = L->len;\012    V nb = vbuf_new(n, heap);\012    memcpy(VB(nb)->items, VB(b)->items, (size_t)n * sizeof(V));\012    if (heap)\012        for (int64_t j = 0; j < n; j++)\012            if (j != VI(i)) vdup(VB(nb)->items[j]);\012    VB(nb)->items[VI(i)] = x;\012    VB(nb)->used = n;\012    V r = vlist_make(n, nb, heap);\012    vdrop(l);\012    return r;\012}\012\012// Inline, since in a loop over a list with one owner it is just a store.\012static inline V vlist_set_at_at(V l, V i, V x, VOW_AT) {\012    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"set_at index out of bounds\");\012    V b = VL(l)->buf;\012    if (VH(l)->rc == 1 && VH(b)->rc == 1) {\012        V old = VB(b)->items[VI(i)];\012        VB(b)->items[VI(i)] = x;\012        if (VH(l)->flags) vdrop(old);\012        return l;\012    }\012    return vlist_set_at_copy(l, i, x);\012}\012\012#define vlist_set_at(l, i, x) vlist_set_at_at((l), (i), (x), __FILE__, __LINE__)\012\012// Takes element i out of l for an update that set_at then writes back (`set ps =\012// set_at(list: ps, at: i, value: ps[i] with (...))`): when l and its buffer are\012// unshared the element is moved out and its slot left empty, so that the update can be\012// made where the element is; otherwise it is duplicated. Borrows l.\012static inline V vlist_steal_at(V l, V i, VOW_AT) {\012    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"list index out of bounds\");\012    V b = VL(l)->buf;\012    V x = VB(b)->items[VI(i)];\012    if (VH(l)->rc == 1 && VH(b)->rc == 1) {\012        VB(b)->items[VI(i)] = 0;\012        return x;\012    }\012    return vdup(x);\012}\012\012#define vlist_steal(l, i) vlist_steal_at((l), (i), __FILE__, __LINE__)\012\012// Consumes l. The beginning of a list that nothing else refers to stays where it is\012// (`set xs = slice(of: xs, from: 0, to: len(xs) - 1)` takes the last element off in\012// constant time): the list is made shorter, and if nothing else shares its buffer the\012// elements past the new end are released, so that a push can go there.\012static V vlist_cut_at(V l, V from, V to, VOW_AT) {\012    VOW_REQUIRE(0 <= VI(from) && VI(from) <= VI(to) && VI(to) <= VL(l)->len, \"list slice out of bounds\");\012    int heap = VH(l)->flags;\012    int64_t n = VI(to) - VI(from);\012    if (VH(l)->rc == 1 && VI(from) == 0) {\012        V b = VL(l)->buf;\012        if (b && VH(b)->rc == 1) {\012            if (heap)\012                for (int64_t j = n; j < VB(b)->used; j++) vdrop(VB(b)->items[j]);\012            VB(b)->used = n;\012        }\012        VL(l)->len = n;\012        return l;\012    }\012    // The beginning of a list that something else refers to (a parameter, in a helper\012    // that takes the last element off): a new list on the same buffer, when it is at\012    // least half of what the buffer holds, so that a short piece does not keep a long\012    // buffer and its elements alive. A push to it then finds elements past its end,\012    // and releases them if by then it is the buffer's only list (vlist_push).\012    if (VI(from) == 0 && VL(l)->buf && n * 2 >= VB(VL(l)->buf)->used) {\012        V r = vlist_make(n, vdup(VL(l)->buf), heap);\012        vdrop(l);\012        return r;\012    }\012    V nb = vbuf_new(n, heap);\012    if (n) {\012        memcpy(VB(nb)->items, VB(VL(l)->buf)->items + VI(from), (size_t)n * sizeof(V));\012        if (heap)\012            for (int64_t j = 0; j < n; j++) vdup(VB(nb)->items[j]);\012    }\012    VB(nb)->used = n;\012    vdrop(l);\012    return vlist_make(n, nb, heap);\012}\012\012#define vlist_cut(l, from, to) vlist_cut_at((l), (from), (to), __FILE__, __LINE__)\012\012// Consumes a, borrows b.\012static V vlist_cat(V a, V b) {\012    int heap = VH(a)->flags;\012    // b can be a itself (set xs = xs ++ xs), growing as it is pushed to: its length\012    // is read once.\012    int64_t n = VL(b)->len;\012    for (int64_t i = 0; i < n; i++) {\012        V x = VB(VL(b)->buf)->items[i];\012        a = vlist_push(a, heap \? vdup(x) : x);\012    }\012    return a;\012}\012\012// Borrows both.\012static V vjoin(V parts, V sep) {\012    int64_t n = 0, k = VL(parts)->len;\012    for (int64_t i = 0; i < k; i++) n += VS(VB(VL(parts)->buf)->items[i])->len;\012    if (k > 1) n += (k - 1) * VS(sep)->len;\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)n + 1);\012    VS(s)->len = n;\012    char *p = VS(s)->data;\012    for (int64_t i = 0; i < k; i++) {\012        if (i) {\012            memcpy(p, VS(sep)->data, (size_t)VS(sep)->len);\012            p += VS(sep)->len;\012        }\012        V x = VB(VL(parts)->buf)->items[i];\012        memcpy(p, VS(x)->data, (size_t)VS(x)->len);\012        p += VS(x)->len;\012    }\012    *p = 0;\012    return s;\012}\012\012// ---- maps ----\012\012static inline int64_t vn_h(V n) { return n \? VN(n)->height : 0; }\012static inline int64_t vn_s(V n) { return n \? VN(n)->size : 0; }\012\012static int vkey_cmp(V a, V b, int flags) {\012    if (flags & VN_STR_KEYS) return vstr_cmp(a, b);\012    return VI(a) < VI(b) \? -1 : (VI(a) > VI(b) \? 1 : 0);\012}\012\012// Consumes all four parts.\012static V vn_make(V k, V v, V l, V r, int flags) {\012    V n = vow_obj(VK_NODE, (uint8_t)flags, 0, 0, sizeof(VNode));\012    VN(n)->key = k;\012    VN(n)->val = v;\012    VN(n)->left = l;\012    VN(n)->right = r;\012    int64_t hl = vn_h(l), hr = vn_h(r);\012    VN(n)->height = (hl > hr \? hl : hr) + 1;\012    VN(n)->size = vn_s(l) + vn_s(r) + 1;\012    return n;\012}\012\012static void vn_fix(V n) {\012    VNode *x = VN(n);\012    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\012    x->height = (hl > hr \? hl : hr) + 1;\012    x->size = vn_s(x->left) + vn_s(x->right) + 1;\012}\012\012// Consumes n; returns a node with the same contents that the caller owns exclusively:\012// n itself when unshared, otherwise a copy (so updates copy only the path they touch).\012static V vn_unshare(V n) {\012    if (VH(n)->rc == 1) return n;\012    int f = VH(n)->flags;\012    VNode *x = VN(n);\012    V m = vn_make((f & VN_KEY_HEAP) \? vdup(x->key) : x->key, (f & VN_VAL_HEAP) \? vdup(x->val) : x->val,\012                  vdup(x->left), vdup(x->right), f);\012    vdrop(n);\012    return m;\012}\012\012// Rotations relink nodes in place; n must be exclusively owned.\012static V vn_rot_right(V n) {\012    V l = vn_unshare(VN(n)->left);\012    VN(n)->left = VN(l)->right;\012    vn_fix(n);\012    VN(l)->right = n;\012    vn_fix(l);\012    return l;\012}\012\012static V vn_rot_left(V n) {\012    V r = vn_unshare(VN(n)->right);\012    VN(n)->right = VN(r)->left;\012    vn_fix(n);\012    VN(r)->left = n;\012    vn_fix(r);\012    return r;\012}\012\012static V vn_rebalance(V n) {\012    VNode *x = VN(n);\012    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\012    if (hl > hr + 1) {\012        if (vn_h(VN(x->left)->left) < vn_h(VN(x->left)->right)) x->left = vn_rot_left(vn_unshare(x->left));\012        return vn_rot_right(n);\012    }\012    if (hr > hl + 1) {\012        if (vn_h(VN(x->right)->right) < vn_h(VN(x->right)->left)) x->right = vn_rot_right(vn_unshare(x->right));\012        return vn_rot_left(n);\012    }\012    vn_fix(n);\012    return n;\012}\012\012// Consumes n, k and v. Unshared nodes on the path are updated in place; shared ones\012// are copied first.\012static V vn_insert(V n, V k, V v, int flags) {\012    if (!n) return vn_make(k, v, 0, 0, flags);\012    int c = vkey_cmp(k, VN(n)->key, flags);\012    n = vn_unshare(n);\012    VNode *x = VN(n);\012    if (c == 0) {\012        if (flags & VN_KEY_HEAP) vdrop(x->key);\012        if (flags & VN_VAL_HEAP) vdrop(x->val);\012        x->key = k;\012        x->val = v;\012        return n;\012    }\012    if (c < 0)\012        x->left = vn_insert(x->left, k, v, flags);\012    else\012        x->right = vn_insert(x->right, k, v, flags);\012    return vn_rebalance(n);\012}\012\012// Takes the smallest key of n out of it: consumes n, gives the key and its value to\012// the caller, and returns the rest.\012static V vn_take_min(V n, V *k, V *v) {\012    n = vn_unshare(n);\012    VNode *x = VN(n);\012    if (!x->left) {\012        V r = x->right;\012        *k = x->key;\012        *v = x->val;\012        vow_free_shell(n);\012        return r;\012    }\012    x->left = vn_take_min(x->left, k, v);\012    return vn_rebalance(n);\012}\012\012// Consumes n, borrows k, which is in n. Unshared nodes on the path are changed in\012// place; shared ones are copied first.\012static V vn_remove(V n, V k, int flags) {\012    int c = vkey_cmp(k, VN(n)->key, flags);\012    n = vn_unshare(n);\012    VNode *x = VN(n);\012    if (c < 0) {\012        x->left = vn_remove(x->left, k, flags);\012    } else if (c > 0) {\012        x->right = vn_remove(x->right, k, flags);\012    } else {\012        V l = x->left, r = x->right;\012        if (flags & VN_KEY_HEAP) vdrop(x->key);\012        if (flags & VN_VAL_HEAP) vdrop(x->val);\012        if (!l || !r) {\012            vow_free_shell(n);\012            return l \? l : r;\012        }\012        // The next key in order takes this one's place.\012        x->right = vn_take_min(r, &x->key, &x->val);\012    }\012    return vn_rebalance(n);\012}\012\012static V vmap_empty(void) { return 0; }\012static inline V vmap_len(V m) { return (V)vn_s(m); }\012\012static V vmap_insert(V m, V k, V v, int flags) { return vn_insert(m, k, v, flags); }\012\012static V vn_find(V m, V k, int flags);\012\012// remove(map, key): consumes m, borrows k. A map without the key is returned as it is.\012static V vmap_remove(V m, V k, int flags) {\012    if (!vn_find(m, k, flags)) return m;\012    return vn_remove(m, k, flags);\012}\012\012static V vn_find(V m, V k, int flags) {\012    V n = m;\012    while (n) {\012        int c = vkey_cmp(k, VN(n)->key, flags);\012        if (c == 0) return n;\012        n = c < 0 \? VN(n)->left : VN(n)->right;\012    }\012    return 0;\012}\012\012// Borrows m and k; the result owns a reference to the value.\012static V vmap_lookup(V m, V k, int flags) {\012    V n = vn_find(m, k, flags);\012    if (!n) return vnone();\012    V v = VN(n)->val;\012    if (flags & VN_VAL_HEAP) vdup(v);\012    return vsome(v, flags & VN_VAL_HEAP);\012}\012\012static V vmap_has(V m, V k, int flags) { return (V)(vn_find(m, k, flags) != 0); }\012\012// value_or(opt: lookup(map: m, key: k), default: d) without the Option: borrows m and\012// k and consumes d; the result owns a reference to the value.\012static V vmap_get_or(V m, V k, V d, int flags) {\012    V n = vn_find(m, k, flags);\012", 15998},
-    {"    if (!n) return d;\012    V v = VN(n)->val;\012    if (flags & VN_VAL_HEAP) {\012        vdup(v);\012        vdrop(d);\012    }\012    return v;\012}\012\012static V vn_keys(V n, V acc, int flags) {\012    if (!n) return acc;\012    acc = vn_keys(VN(n)->left, acc, flags);\012    V k = VN(n)->key;\012    acc = vlist_push(acc, (flags & VN_KEY_HEAP) \? vdup(k) : k);\012    return vn_keys(VN(n)->right, acc, flags);\012}\012\012static V vmap_keys(V m, int flags) { return vn_keys(m, vlist_empty(flags & VN_KEY_HEAP), flags); }\012\012// ---- hash maps ----\012\012static int vow_name_cmp(const void *a, const void *b);\012\012static uint64_t vhm_hash(V k, int flags) {\012    uint64_t h;\012    if (flags & VN_STR_KEYS) {\012        h = 14695981039346656037ull;\012        for (int64_t i = 0; i < VS(k)->len; i++) {\012            h ^= (unsigned char)VS(k)->data[i];\012            h *= 1099511628211ull;\012        }\012    } else {\012        h = k;\012        h ^= h >> 30;\012        h *= 0xbf58476d1ce4e5b9ull;\012        h ^= h >> 27;\012        h *= 0x94d049bb133111ebull;\012        h ^= h >> 31;\012    }\012    return h \? h : 1;\012}\012\012static inline int vhm_eq(V a, V b, int flags) { return (flags & VN_STR_KEYS) \? (int)vstr_eq(a, b) : a == b; }\012\012static V vhm_new(int64_t cap, int flags) {\012    V h = vow_obj(VK_HASH, (uint8_t)flags, 0, 0, sizeof(VHash) + (size_t)cap * 3 * sizeof(V));\012    VHM(h)->count = 0;\012    VHM(h)->cap = cap;\012    memset(vhm_hashes(h), 0, (size_t)cap * sizeof(uint64_t));\012    return h;\012}\012\012// Consumes k and v; h must be exclusively owned and have a free slot.\012static void vhm_place(V h, uint64_t hh, V k, V v, int flags) {\012    int64_t cap = VHM(h)->cap, i = (int64_t)(hh & (uint64_t)(cap - 1));\012    uint64_t *hs = vhm_hashes(h);\012    V *ks = vhm_keyarr(h), *vs = vhm_valarr(h);\012    while (hs[i]) {\012        if (hs[i] == hh && vhm_eq(ks[i], k, flags)) {\012            if (flags & VN_KEY_HEAP) vdrop(k);\012            if (flags & VN_VAL_HEAP) vdrop(vs[i]);\012            vs[i] = v;\012            return;\012        }\012        i = (i + 1) & (cap - 1);\012    }\012    hs[i] = hh;\012    ks[i] = k;\012    vs[i] = v;\012    VHM(h)->count++;\012}\012\012// Consumes h (exclusively owned): moves its entries into a table of capacity cap.\012static V vhm_grow(V h, int64_t cap, int flags) {\012    V n = vhm_new(cap, flags);\012    for (int64_t i = 0; i < VHM(h)->cap; i++)\012        if (vhm_hashes(h)[i]) vhm_place(n, vhm_hashes(h)[i], vhm_keyarr(h)[i], vhm_valarr(h)[i], flags);\012    vow_free_shell(h);\012    return n;\012}\012\012// Consumes h; returns a table with the same contents that the caller owns exclusively:\012// h itself when unshared, otherwise a copy with every key and value in the same place.\012static V vhm_unshare(V h, int flags) {\012    if (VH(h)->rc == 1) return h;\012    int64_t cap = VHM(h)->cap;\012    V c = vhm_new(cap, flags);\012    memcpy(vhm_hashes(c), vhm_hashes(h), (size_t)cap * 3 * sizeof(V));\012    VHM(c)->count = VHM(h)->count;\012    for (int64_t i = 0; i < cap; i++) {\012        if (!vhm_hashes(c)[i]) continue;\012        if (flags & VN_KEY_HEAP) vdup(vhm_keyarr(c)[i]);\012        if (flags & VN_VAL_HEAP) vdup(vhm_valarr(c)[i]);\012    }\012    vdrop(h);\012    return c;\012}\012\012// Consumes h, k and v. An unshared table is updated in place; a shared one is copied\012// first (so value semantics hold).\012static V vhm_insert(V h, V k, V v, int flags) {\012    // A key that was just looked up and found (the usual way to count: insert the\012    // value that lookup gave, plus one) is where it was found: its value is replaced\012    // there, without hashing the key or searching for it again.\012    if (h && h == vow_hm_last && VH(h)->rc == 1) {\012        int64_t i = vow_hm_last_at;\012        if (vhm_hashes(h)[i] && vhm_eq(vhm_keyarr(h)[i], k, flags)) {\012            V *vs = vhm_valarr(h);\012            if (flags & VN_KEY_HEAP) vdrop(k);\012            V old = vs[i];\012            vs[i] = v;\012            if (flags & VN_VAL_HEAP) vdrop(old);\012            return h;\012        }\012    }\012    vow_hm_last = 0;\012    uint64_t hh = vhm_hash(k, flags);\012    if (!h) {\012        h = vhm_new(8, flags);\012    } else {\012        h = vhm_unshare(h, flags);\012    }\012    if ((VHM(h)->count + 1) * 4 > VHM(h)->cap * 3) h = vhm_grow(h, VHM(h)->cap * 2, flags);\012    vhm_place(h, hh, k, v, flags);\012    return h;\012}\012\012static int64_t vhm_find(V h, V k, int flags) {\012    if (!h) return -1;\012    uint64_t hh = vhm_hash(k, flags);\012    int64_t cap = VHM(h)->cap, i = (int64_t)(hh & (uint64_t)(cap - 1));\012    while (vhm_hashes(h)[i]) {\012        if (vhm_hashes(h)[i] == hh && vhm_eq(vhm_keyarr(h)[i], k, flags)) {\012            vow_hm_last = h;\012            vow_hm_last_at = i;\012            return i;\012        }\012        i = (i + 1) & (cap - 1);\012    }\012    return -1;\012}\012\012// remove(map, key): consumes h, borrows k. A table without the key is returned as it\012// is. The entries after the one removed that were put off by it move back, so that\012// every key is still found from the place its hash gives.\012static V vhm_remove(V h, V k, int flags) {\012    int64_t i = vhm_find(h, k, flags);\012    vow_hm_last = 0;\012    if (i < 0) return h;\012    h = vhm_unshare(h, flags);\012    uint64_t *hs = vhm_hashes(h);\012    V *ks = vhm_keyarr(h), *vs = vhm_valarr(h);\012    uint64_t mask = (uint64_t)(VHM(h)->cap - 1);\012    if (flags & VN_KEY_HEAP) vdrop(ks[i]);\012    if (flags & VN_VAL_HEAP) vdrop(vs[i]);\012    uint64_t hole = (uint64_t)i, j = hole;\012    for (;;) {\012        j = (j + 1) & mask;\012        if (!hs[j]) break;\012        // The entry at j may fill the hole unless its own place lies after the hole.\012        if (((j - hs[j]) & mask) >= ((j - hole) & mask)) {\012            hs[hole] = hs[j];\012            ks[hole] = ks[j];\012            vs[hole] = vs[j];\012            hole = j;\012        }\012    }\012    hs[hole] = 0;\012    VHM(h)->count--;\012    return h;\012}\012\012// Borrows h and k; the result owns a reference to the value.\012static V vhm_lookup(V h, V k, int flags) {\012    int64_t i = vhm_find(h, k, flags);\012    if (i < 0) return vnone();\012    V v = vhm_valarr(h)[i];\012    if (flags & VN_VAL_HEAP) vdup(v);\012    return vsome(v, flags & VN_VAL_HEAP);\012}\012\012static V vhm_has(V h, V k, int flags) { return (V)(vhm_find(h, k, flags) >= 0); }\012\012// As vmap_get_or.\012static V vhm_get_or(V h, V k, V d, int flags) {\012    int64_t i = vhm_find(h, k, flags);\012    if (i < 0) return d;\012    V v = vhm_valarr(h)[i];\012    if (flags & VN_VAL_HEAP) {\012        vdup(v);\012        vdrop(d);\012    }\012    return v;\012}\012static inline V vhm_len(V h) { return h \? (V)VHM(h)->count : 0; }\012\012static int vow_int_cmp(const void *a, const void *b) {\012    int64_t x = VI(*(const V *)a), y = VI(*(const V *)b);\012    return x < y \? -1 : (x > y \? 1 : 0);\012}\012\012// The keys in ascending order, so programs stay deterministic.\012static V vhm_keys(V h, int flags) {\012    V l = vlist_empty(flags & VN_KEY_HEAP);\012    if (!h) return l;\012    int64_t n = 0;\012    V *ks = (V *)vow_xmalloc(sizeof(V) * (size_t)(VHM(h)->count + 1));\012    for (int64_t i = 0; i < VHM(h)->cap; i++)\012        if (vhm_hashes(h)[i]) ks[n++] = vhm_keyarr(h)[i];\012    qsort(ks, (size_t)n, sizeof(V), (flags & VN_STR_KEYS) \? vow_name_cmp : vow_int_cmp);\012    for (int64_t i = 0; i < n; i++) l = vlist_push(l, (flags & VN_KEY_HEAP) \? vdup(ks[i]) : ks[i]);\012    free(ks);\012    return l;\012}\012\012// ---- effects (all borrow their arguments) ----\012\012static int vow_argc;\012static char **vow_argv;\012\012// ---- stack overflow ----\012\012// Recursion deeper than the C stack allows is a panic, not a crash: the fault is\012// handled on a stack of its own, and an address within the stack's limit (or just past\012// it) means the stack ran out. Any other fault is a bug in the runtime or the compiler,\012// and ends the program as it would without the handler.\012static char vow_fault_stack[65536];\012static char *vow_stack_top;\012static size_t vow_stack_limit;\012// Set while standard output is being written to: flushing it then could deadlock.\012static volatile sig_atomic_t vow_stdout_busy;\012\012static void vow_on_fault(int sig, siginfo_t *si, void *context) {\012    (void)context;\012    char *at = (char *)si->si_addr;\012    size_t reach = vow_stack_limit + ((size_t)1 << 20);\012    if (at <= vow_stack_top && (size_t)(vow_stack_top - at) <= reach) {\012        static const char msg[] = \"vow: panic: stack overflow (recursion too deep)\\n\";\012        if (!vow_stdout_busy) fflush(stdout);\012        if (write(2, msg, sizeof msg - 1) < 0) _exit(101);\012        _exit(101);\012    }\012    signal(sig, SIG_DFL);\012}\012\012// Called first in main, with the address of one of its locals.\012static void vow_guard_stack(void *top) {\012#if !defined(__SANITIZE_ADDRESS__)\012    struct rlimit lim;\012    vow_stack_top = (char *)top;\012    vow_stack_limit = (size_t)1 << 30;\012    if (getrlimit(RLIMIT_STACK, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY) vow_stack_limit = (size_t)lim.rlim_cur;\012    stack_t alt;\012    alt.ss_sp = vow_fault_stack;\012    alt.ss_size = sizeof vow_fault_stack;\012    alt.ss_flags = 0;\012    if (sigaltstack(&alt, 0) != 0) return;\012    struct sigaction act;\012    memset(&act, 0, sizeof act);\012    act.sa_sigaction = vow_on_fault;\012    act.sa_flags = SA_SIGINFO | SA_ONSTACK;\012    sigemptyset(&act.sa_mask);\012    sigaction(SIGSEGV, &act, 0);\012    sigaction(SIGBUS, &act, 0);\012#endif\012}\012\012// A program whose output is lost has failed: a write to standard output that fails is\012// a panic, when it is made or, for buffered output, when the program ends.\012static __attribute__((noreturn, cold)) void vow_stdout_failed(void) {\012    fprintf(stderr, \"vow: panic: cannot write to standard output\\n\");\012    _exit(101);\012}\012\012static void vow_flush_stdout(void) {\012    if (fflush(stdout) != 0 || ferror(stdout)) vow_stdout_failed();\012}\012\012static V vprint(V s) {\012    size_t n = (size_t)VS(s)->len;\012    vow_stdout_busy = 1;\012    size_t w = fwrite(VS(s)->data, 1, n, stdout);\012    vow_stdout_busy = 0;\012    if (w != n) vow_stdout_failed();\012    return 0;\012}\012\012static V veprint(V s) {\012    fflush(stdout);\012    fwrite(VS(s)->data, 1, (size_t)VS(s)->len, stderr);\012    return 0;\012}\012\012// Why the last file, network or process built-in that failed did so, for last_error():\012// the system's words for it, or the runtime's own.\012static char vow_last_error[256];\012\012static void vow_fail(const char *why) { snprintf(vow_last_error, sizeof vow_last_error, \"%s\", why); }\012\012// For a failure the system has just reported in errno.\012static void vow_fail_errno(void) { vow_fail(strerror(errno)); }\012\012static V vlast_error(void) { return vstr_new(vow_last_error, (int64_t)strlen(vow_last_error)); }\012\012// A path as C takes it, or NULL for one with a zero byte in it: C would take the part\012// before that byte for the whole path.\012static const char *vow_cpath(V s) {\012    if (strlen(VS(s)->data) == (size_t)VS(s)->len) return VS(s)->data;\012    vow_fail(\"the path has a zero byte in it\");\012    return NULL;\012}\012\012// None for a directory, or when opening or reading fails. Reads to the end of the\012// stream: a pipe or a device has no size, and a file's size is only a first guess.\012static V vread_file(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    FILE *f = fopen(p, \"rb\");\012    if (!f) {\012        vow_fail_errno();\012        return vnone();\012    }\012    struct stat st;\012    if (fstat(fileno(f), &st) != 0 || S_ISDIR(st.st_mode)) {\012        vow_fail(\"Is a directory\");\012        fclose(f);\012        return vnone();\012    }\012    size_t cap = 4096, n = 0;\012    if (S_ISREG(st.st_mode) && st.st_size > 0) cap = (size_t)st.st_size + 1;\012    char *buf = (char *)vow_xmalloc(cap);\012    for (;;) {\012        size_t k = fread(buf + n, 1, cap - n, f);\012        n += k;\012        if (k == 0) break;\012        if (n == cap) {\012            cap *= 2;\012            buf = (char *)vow_xrealloc(buf, cap);\012        }\012    }\012    int failed = ferror(f);\012    if (failed) vow_fail_errno();\012    fclose(f);\012    if (failed) {\012        free(buf);\012        return vnone();\012    }\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + n + 1);\012    memcpy(VS(s)->data, buf, n);\012    VS(s)->data[n] = 0;\012    VS(s)->len = (int64_t)n;\012    free(buf);\012    return vsome(s, 1);\012}\012\012static V vwrite_file(V path, V contents) {\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    FILE *f = fopen(p, \"wb\");\012    if (!f) {\012        vow_fail_errno();\012        return 0;\012    }\012    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\012    int ok = w == (size_t)VS(contents)->len;\012    if (!ok) vow_fail_errno();\012    if (fclose(f) != 0) {\012        if (ok) vow_fail_errno();\012        ok = 0;\012    }\012    return (V)ok;\012}\012\012// make_dir(path): create the directory and any missing parents, like `mkdir -p`.\012static V vmake_dir(V path) {\012    int64_t n = VS(path)->len;\012    if (n == 0) vow_fail(\"the path is empty\");\012    if (n == 0 || !vow_cpath(path)) return 0;\012    char *p = (char *)vow_xmalloc((size_t)n + 1);\012    memcpy(p, VS(path)->data, (size_t)n + 1);\012    for (int64_t i = 1; i < n; i++) {\012        if (p[i] == '/') {\012            p[i] = 0;\012            mkdir(p, 0777);\012            p[i] = '/';\012        }\012    }\012    int made = mkdir(p, 0777);\012    int why = errno;\012    struct stat st;\012    int ok = stat(p, &st) == 0 && S_ISDIR(st.st_mode);\012    if (!ok) vow_fail(strerror(made != 0 \? why : ENOTDIR));\012    free(p);\012    return (V)ok;\012}\012\012// real_path(path): the absolute path of an existing file or directory, with symbolic\012// links followed and \".\" and \"..\" gone; where file names ignore case, in the case the\012// names have on disk.\012static V vreal_path(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    char *r = realpath(p, 0);\012    if (!r) {\012        vow_fail_errno();\012        return vnone();\012    }\012    V s = vstr_new(r, (int64_t)strlen(r));\012    free(r);\012    return vsome(s, 1);\012}\012\012static int vow_name_cmp(const void *a, const void *b) { return vstr_cmp(*(const V *)a, *(const V *)b); }\012\012// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\012static V vlist_dir(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    DIR *d = opendir(p);\012    if (!d) {\012        vow_fail_errno();\012        return vnone();\012    }\012    int64_t cap = 16, n = 0;\012    V *names = (V *)vow_xmalloc(sizeof(V) * (size_t)cap);\012    struct dirent *e;\012    while ((e = readdir(d)) != 0) {\012        if (strcmp(e->d_name, \".\") == 0 || strcmp(e->d_name, \"..\") == 0) continue;\012        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\012        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\012    }\012    closedir(d);\012    qsort(names, (size_t)n, sizeof(V), vow_name_cmp);\012    V l = vlist_empty(1);\012    for (int64_t i = 0; i < n; i++) l = vlist_push(l, names[i]);\012    free(names);\012    return vsome(l, 1);\012}\012\012// is_file(path), is_dir(path): what the path names, through symbolic links.\012static V vis_file(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    return (V)(p && stat(p, &st) == 0 && S_ISREG(st.st_mode));\012}\012\012static V vis_dir(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    return (V)(p && stat(p, &st) == 0 && S_ISDIR(st.st_mode));\012}\012\012// file_size(path): the size in bytes of a regular file.\012static V vfile_size(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    if (stat(p, &st) != 0) {\012        vow_fail_errno();\012        return vnone();\012    }\012    if (!S_ISREG(st.st_mode)) {\012        vow_fail(\"Not a regular file\");\012        return vnone();\012    }\012    return vsome((V)(int64_t)st.st_size, 0);\012}\012\012// modified_ms(path): when a file or directory was last changed, in milliseconds since\012// the Unix epoch.\012static V vmodified_ms(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    if (stat(p, &st) != 0) {\012        vow_fail_errno();\012        return vnone();\012    }\012#ifdef __APPLE__\012    struct timespec ts = st.st_mtimespec;\012#else\012    struct timespec ts = st.st_mtim;\012#endif\012    return vsome((V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000)), 0);\012}\012\012static V vappend_file(V path, V contents) {\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    FILE *f = fopen(p, \"ab\");\012    if (!f) {\012        vow_fail_errno();\012        return 0;\012    }\012    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\012    int ok = w == (size_t)VS(contents)->len;\012    if (!ok) vow_fail_errno();\012    if (fclose(f) != 0) {\012", 15980},
-    {"        if (ok) vow_fail_errno();\012        ok = 0;\012    }\012    return (V)ok;\012}\012\012// remove_file(path): a file, or a symbolic link itself; never a directory (unlink on a\012// directory is refused, or on some systems allowed to the superuser, hence the check).\012static V vremove_file(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    if (lstat(p, &st) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    if (S_ISDIR(st.st_mode)) {\012        vow_fail(\"Is a directory\");\012        return 0;\012    }\012    if (unlink(p) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    return 1;\012}\012\012// remove_dir(path): a directory with nothing in it.\012static V vremove_dir(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    if (rmdir(p) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    return 1;\012}\012\012static V vrename_path(V from, V to) {\012    const char *a = vow_cpath(from), *b = vow_cpath(to);\012    if (!a || !b) return 0;\012    if (rename(a, b) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    return 1;\012}\012\012// ---- time ----\012\012static V vnow_ms(void) {\012    struct timespec ts;\012    clock_gettime(CLOCK_REALTIME, &ts);\012    return (V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000));\012}\012\012// clock_ns(): a clock that never goes back and is not set, for measuring how long\012// something takes. Counted from the first call, so it starts at 0.\012static V vclock_ns(void) {\012    static int started = 0;\012    static struct timespec t0;\012    struct timespec ts;\012    clock_gettime(CLOCK_MONOTONIC, &ts);\012    if (!started) {\012        started = 1;\012        t0 = ts;\012    }\012    return (V)(((int64_t)ts.tv_sec - (int64_t)t0.tv_sec) * 1000000000 + ((int64_t)ts.tv_nsec - (int64_t)t0.tv_nsec));\012}\012\012// sleep_ms(ms): what was printed is seen before the wait. A time below zero is no wait.\012static V vsleep_ms(V ms) {\012    vow_flush_stdout();\012    if (VI(ms) <= 0) return 0;\012    struct timespec ts;\012    ts.tv_sec = (time_t)(VI(ms) / 1000);\012    ts.tv_nsec = (long)((VI(ms) % 1000) * 1000000);\012    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {\012    }\012    return 0;\012}\012\012// local_offset_ms(at): what the local time zone's clocks show at the instant at, less\012// what UTC's show, in milliseconds (0 if the system cannot say).\012static V vlocal_offset_ms(V at) {\012    int64_t ms = VI(at);\012    int64_t secs = ms / 1000 - (ms % 1000 < 0 \? 1 : 0);\012    time_t t = (time_t)secs;\012    struct tm tm;\012    if ((int64_t)t != secs || !localtime_r(&t, &tm)) return 0;\012    return (V)((int64_t)tm.tm_gmtoff * 1000);\012}\012\012// ---- random numbers ----\012\012// Bytes from the system's generator, which no one can predict.\012static void vow_random_fill(unsigned char *out, size_t n) {\012    size_t done = 0;\012    while (done < n) {\012        size_t k = n - done < 256 \? n - done : 256;\012        if (getentropy(out + done, k) != 0) break;\012        done += k;\012    }\012    if (done == n) return;\012    FILE *f = fopen(\"/dev/urandom\", \"rb\");\012    if (!f || fread(out + done, 1, n - done, f) != n - done) vow_panic(\"no source of random numbers\");\012    fclose(f);\012}\012\012static unsigned char vow_random_buf[256];\012static size_t vow_random_pos = sizeof vow_random_buf;\012\012static uint64_t vow_random_u64(void) {\012    if (vow_random_pos + 8 > sizeof vow_random_buf) {\012        vow_random_fill(vow_random_buf, sizeof vow_random_buf);\012        vow_random_pos = 0;\012    }\012    uint64_t r;\012    memcpy(&r, vow_random_buf + vow_random_pos, 8);\012    // A number is given out once: it does not stay in memory.\012    memset(vow_random_buf + vow_random_pos, 0, 8);\012    vow_random_pos += 8;\012    return r;\012}\012\012// random_below(n): each of 0 .. n-1 equally likely.\012static V vrandom_below_at(V n, VOW_AT) {\012    VOW_REQUIRE(VI(n) > 0, \"random_below bound not above zero\");\012    uint64_t bound = (uint64_t)VI(n);\012    if (bound == 0) return 0;\012    // Numbers below the threshold are left out, so that what remains is a whole number\012    // of ranges of size bound.\012    uint64_t threshold = (0 - bound) % bound;\012    for (;;) {\012        uint64_t r = vow_random_u64();\012        if (r >= threshold) return (V)(r % bound);\012    }\012}\012\012#define vrandom_below(n) vrandom_below_at((n), __FILE__, __LINE__)\012\012static V vrandom_bytes_at(V n, VOW_AT) {\012    VOW_REQUIRE(VI(n) >= 0, \"random_bytes length negative\");\012    int64_t len = VI(n) > 0 \? VI(n) : 0;\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)len + 1);\012    VS(s)->len = len;\012    vow_random_fill((unsigned char *)VS(s)->data, (size_t)len);\012    VS(s)->data[len] = 0;\012    return s;\012}\012\012#define vrandom_bytes(n) vrandom_bytes_at((n), __FILE__, __LINE__)\012\012// ---- network ----\012\012// A Conn or a Listener is a struct of one Int, a number the runtime gave out for a\012// socket it holds. The number is not a file descriptor: it names a place in this table\012// and the use that place is in, so a number that was made up, or one whose socket has\012// been closed, names nothing, and no program reaches a descriptor it did not open.\012typedef struct {\012    int fd;\012    int kind; // 0: free; 1: a connection; 2: a listener\012    uint32_t use;\012} VowSocket;\012\012static VowSocket *vow_sockets = NULL;\012static int64_t vow_sockets_len = 0;\012\012static V vow_socket_new(int fd, int kind) {\012    int64_t at = 0;\012    while (at < vow_sockets_len && vow_sockets[at].kind != 0) at++;\012    if (at == vow_sockets_len) {\012        int64_t n = vow_sockets_len \? vow_sockets_len * 2 : 16;\012        vow_sockets = (VowSocket *)vow_xrealloc(vow_sockets, sizeof(VowSocket) * (size_t)n);\012        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));\012        vow_sockets_len = n;\012    }\012    vow_sockets[at].fd = fd;\012    vow_sockets[at].kind = kind;\012    vow_sockets[at].use++;\012    V r = vow_fields(1, 0);\012    VP(r)[0] = (V)(((int64_t)vow_sockets[at].use << 31) | at);\012    return r;\012}\012\012// The place a Conn or Listener names, or NULL if it names none of that kind (0: any).\012static VowSocket *vow_socket_of(V handle, int kind) {\012    int64_t id = VI(VP(handle)[0]);\012    int64_t at = id & 0x7fffffff;\012    if (id < 0 || at >= vow_sockets_len) return NULL;\012    VowSocket *k = &vow_sockets[at];\012    if (k->kind == 0 || (kind != 0 && k->kind != kind) || (int64_t)k->use != (id >> 31)) return NULL;\012    return k;\012}\012\012// Whether the descriptor can be read (or, with out set, written) within ms\012// milliseconds; below zero is no limit.\012static int vow_fd_ready(int fd, int out, int64_t ms) {\012    if (fd >= FD_SETSIZE) return 1;\012    for (;;) {\012        fd_set fds;\012        FD_ZERO(&fds);\012        FD_SET(fd, &fds);\012        struct timeval tv;\012        tv.tv_sec = (time_t)(ms / 1000);\012        tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);\012        int r = select(fd + 1, out \? NULL : &fds, out \? &fds : NULL, NULL, ms < 0 \? NULL : &tv);\012        if (r < 0 && errno == EINTR) continue;\012        return r != 0;\012    }\012}\012\012// The addresses of a host and port, for connecting or (passive) for listening.\012static struct addrinfo *vow_addresses(V host, V port, int passive) {\012    if (VI(port) < 0 || VI(port) > 65535) {\012        vow_fail(\"the port is not between 0 and 65535\");\012        return NULL;\012    }\012    if (!vow_cpath(host)) {\012        vow_fail(\"the host name has a zero byte in it\");\012        return NULL;\012    }\012    char service[8];\012    snprintf(service, sizeof service, \"%d\", (int)VI(port));\012    struct addrinfo hints, *found = NULL;\012    memset(&hints, 0, sizeof hints);\012    hints.ai_family = AF_UNSPEC;\012    hints.ai_socktype = SOCK_STREAM;\012    hints.ai_flags = passive \? AI_PASSIVE : 0;\012    const char *name = VS(host)->len > 0 \? VS(host)->data : NULL;\012    int e = getaddrinfo(name, service, &hints, &found);\012    if (e != 0) {\012        vow_fail(gai_strerror(e));\012        return NULL;\012    }\012    return found;\012}\012\012// tcp_connect(host, port, timeout_ms): each address of the host in turn, until one\012// answers. The time limit is for each of them; zero or less is the system's own.\012static V vtcp_connect(V host, V port, V timeout_ms) {\012    vow_flush_stdout();\012    struct addrinfo *found = vow_addresses(host, port, 0);\012    int fd = -1;\012    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {\012        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);\012        if (s < 0) {\012            vow_fail_errno();\012            continue;\012        }\012        int flags = fcntl(s, F_GETFL, 0);\012        fcntl(s, F_SETFL, flags | O_NONBLOCK);\012        int r = connect(s, a->ai_addr, a->ai_addrlen);\012        if (r != 0 && (errno == EINPROGRESS || errno == EINTR)) {\012            int err = 0;\012            socklen_t len = sizeof err;\012            if (!vow_fd_ready(s, 1, VI(timeout_ms) > 0 \? VI(timeout_ms) : -1)) {\012                vow_fail(\"timed out\");\012            } else if (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {\012                vow_fail(strerror(err \? err : errno));\012            } else {\012                r = 0;\012            }\012        } else if (r != 0) {\012            vow_fail_errno();\012        }\012        if (r != 0) {\012            close(s);\012            continue;\012        }\012        fcntl(s, F_SETFL, flags);\012        fd = s;\012    }\012    if (found) freeaddrinfo(found);\012    if (fd < 0) return vnone();\012#ifdef SO_NOSIGPIPE\012    int one = 1;\012    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\012#endif\012    return vsome(vow_socket_new(fd, 1), 1);\012}\012\012// tcp_listen(host, port): \"\" is every address of this machine; port 0 is any free port\012// (tcp_port says which).\012static V vtcp_listen(V host, V port) {\012    struct addrinfo *found = vow_addresses(host, port, 1);\012    int fd = -1;\012    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {\012        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);\012        if (s < 0) continue;\012        int one = 1;\012        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);\012        if (bind(s, a->ai_addr, a->ai_addrlen) != 0 || listen(s, 128) != 0) {\012            vow_fail_errno();\012            close(s);\012            continue;\012        }\012        fd = s;\012    }\012    if (found) freeaddrinfo(found);\012    if (fd < 0) return vnone();\012    return vsome(vow_socket_new(fd, 2), 1);\012}\012\012// tcp_port(listener): the port it listens on, or 0 if it is closed.\012static V vtcp_port(V listener) {\012    VowSocket *k = vow_socket_of(listener, 2);\012    struct sockaddr_storage addr;\012    socklen_t len = sizeof addr;\012    if (!k || getsockname(k->fd, (struct sockaddr *)&addr, &len) != 0) return 0;\012    if (addr.ss_family == AF_INET) return (V)ntohs(((struct sockaddr_in *)&addr)->sin_port);\012    if (addr.ss_family == AF_INET6) return (V)ntohs(((struct sockaddr_in6 *)&addr)->sin6_port);\012    return 0;\012}\012\012// tcp_accept(listener): waits for a connection.\012static V vtcp_accept(V listener) {\012    vow_flush_stdout();\012    VowSocket *k = vow_socket_of(listener, 2);\012    if (!k) {\012        vow_fail(\"the listener is closed\");\012        return vnone();\012    }\012    int fd;\012    do {\012        fd = accept(k->fd, NULL, NULL);\012    } while (fd < 0 && errno == EINTR);\012    if (fd < 0) {\012        vow_fail_errno();\012        return vnone();\012    }\012#ifdef SO_NOSIGPIPE\012    int one = 1;\012    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\012#endif\012    return vsome(vow_socket_new(fd, 1), 1);\012}\012\012// tcp_ready(on, ms): for a Conn, whether a read would not wait (bytes have come, or\012// the other side has closed); for a Listener, whether an accept would not. Waits up to\012// ms milliseconds for that. False for one that is closed.\012static V vtcp_ready(V on, V ms) {\012    vow_flush_stdout();\012    VowSocket *k = vow_socket_of(on, 0);\012    if (!k) return 0;\012    return (V)vow_fd_ready(k->fd, 0, VI(ms) > 0 \? VI(ms) : 0);\012}\012\012// tcp_read(conn, max): up to max bytes, waiting until there is one; \"\" when the other\012// side has closed; None for an error or a closed Conn.\012static V vtcp_read_at(V conn, V max, VOW_AT) {\012    VOW_REQUIRE(VI(max) > 0, \"tcp_read max not above zero\");\012    vow_flush_stdout();\012    VowSocket *k = vow_socket_of(conn, 1);\012    if (!k) vow_fail(\"the connection is closed\");\012    if (!k || VI(max) <= 0) return vnone();\012    size_t want = VI(max) < 65536 \? (size_t)VI(max) : 65536;\012    char *buf = (char *)vow_xmalloc(want);\012    ssize_t got;\012    do {\012        got = recv(k->fd, buf, want, 0);\012    } while (got < 0 && errno == EINTR);\012    if (got < 0) vow_fail_errno();\012    V r = got < 0 \? vnone() : vsome(vstr_new(buf, (int64_t)got), 1);\012    free(buf);\012    return r;\012}\012\012#define vtcp_read(conn, max) vtcp_read_at((conn), (max), __FILE__, __LINE__)\012\012// tcp_write(conn, data): all of data, or false.\012static V vtcp_write(V conn, V data) {\012    VowSocket *k = vow_socket_of(conn, 1);\012    if (!k) {\012        vow_fail(\"the connection is closed\");\012        return 0;\012    }\012    const char *p = VS(data)->data;\012    size_t left = (size_t)VS(data)->len;\012#ifdef MSG_NOSIGNAL\012    int flags = MSG_NOSIGNAL;\012#else\012    int flags = 0;\012#endif\012    while (left > 0) {\012        ssize_t w = send(k->fd, p, left, flags);\012        if (w < 0 && errno == EINTR) continue;\012        if (w <= 0) {\012            vow_fail_errno();\012            return 0;\012        }\012        p += w;\012        left -= (size_t)w;\012    }\012    return 1;\012}\012\012// tcp_close(on): a Conn or a Listener; false if it was closed already.\012static V vtcp_close(V on) {\012    VowSocket *k = vow_socket_of(on, 0);\012    if (!k) {\012        vow_fail(\"it is closed already\");\012        return 0;\012    }\012    close(k->fd);\012    k->kind = 0;\012    return 1;\012}\012\012// ---- extern functions ----\012\012// What a C function returned as text, as a Vow string: a copy, which C may free or\012// change afterwards. A function declared to return String must return text.\012static V vow_from_c_at(const char *text, const char *name, VOW_AT) {\012    if (!text) {\012        char msg[256];\012        snprintf(msg, sizeof msg, \"the C function '%s' returned NULL, and its extern function returns a String\", name);\012        vow_panic_at(vow_f, vow_l, msg);\012    }\012    return vstr_new(text, (int64_t)strlen(text));\012}\012\012#define vow_from_c(text, name) vow_from_c_at((text), (name), __FILE__, __LINE__)\012\012// The same for a function declared to return Option<String>: NULL is None.\012static V vow_from_c_opt(const char *text) {\012    if (!text) return vnone();\012    return vsome(vstr_new(text, (int64_t)strlen(text)), 1);\012}\012\012static V vargs(void) {\012    V l = vlist_empty(1);\012    for (int i = 1; i < vow_argc; i++) l = vlist_push(l, vstr_new(vow_argv[i], (int64_t)strlen(vow_argv[i])));\012    return l;\012}\012\012// Standard input is read through this buffer and not stdio's, so that input_ready can\012// tell whether bytes already read from the descriptor are waiting.\012static char *vow_in_buf = NULL;\012static size_t vow_in_cap = 0, vow_in_pos = 0, vow_in_len = 0;\012static int vow_in_ended = 0;\012\012// Reads more of standard input after what is waiting: 0 at its end (or on an error,\012// which ends it).\012static int vow_in_fill(void) {\012    if (vow_in_ended) return 0;\012    // What the program has printed is written out before it waits for input (a prompt\012    // is seen before its answer is read), and only then: a program that reads and\012    // prints line by line does not write each line out by itself.\012    fflush(stdout);\012    if (vow_in_pos > 0) {\012        memmove(vow_in_buf, vow_in_buf + vow_in_pos, vow_in_len - vow_in_pos);\012        vow_in_len -= vow_in_pos;\012        vow_in_pos = 0;\012    }\012    if (vow_in_len == vow_in_cap) {\012        vow_in_cap = vow_in_cap \? vow_in_cap * 2 : 65536;\012        vow_in_buf = (char *)vow_xrealloc(vow_in_buf, vow_in_cap);\012    }\012    for (;;) {\012        ssize_t k = read(0, vow_in_buf + vow_in_len, vow_in_cap - vow_in_len);\012        if (k < 0 && errno == EINTR) continue;\012        if (k <= 0) {\012            vow_in_ended = 1;\012            return 0;\012        }\012        vow_in_len += (size_t)k;\012        return 1;\012    }\012}\012\012// read_line and read_bytes flush stdout first, so a prompt or a response is out before\012// the program waits.\012static V vread_line(void) {\012    size_t seen = 0;\012    for (;;) {\012        size_t have = vow_in_len - vow_in_pos;\012        char *from = vow_in_buf + vow_in_pos;\012        char *nl = have > seen \? (char *)memchr(from + seen, '\\n', have - seen) : NULL;\012        if (nl) {\012", 15964},
-    {"            V s = vstr_new(from, (int64_t)(nl - from));\012            vow_in_pos += (size_t)(nl - from) + 1;\012            return vsome(s, 1);\012        }\012        seen = have;\012        if (!vow_in_fill()) break;\012    }\012    // The end of input: what is left is a last line without a newline.\012    size_t have = vow_in_len - vow_in_pos;\012    if (have == 0) return vnone();\012    V s = vstr_new(vow_in_buf + vow_in_pos, (int64_t)have);\012    vow_in_pos = vow_in_len;\012    return vsome(s, 1);\012}\012\012// Up to n bytes (fewer at the end of input).\012static V vread_bytes(V n) {\012    size_t want = VI(n) > 0 \? (size_t)VI(n) : 0;\012    while (vow_in_len - vow_in_pos < want && vow_in_fill()) {\012    }\012    size_t got = vow_in_len - vow_in_pos;\012    if (got > want) got = want;\012    V s = vstr_new(vow_in_buf + vow_in_pos, (int64_t)got);\012    vow_in_pos += got;\012    return s;\012}\012\012// input_ready(ms): whether a read of standard input would have something to give (or\012// would find its end) without waiting, once up to ms milliseconds have passed.\012static V vinput_ready(V ms) {\012    if (vow_in_pos < vow_in_len || vow_in_ended) return (V)1;\012    fflush(stdout);\012    int64_t wait = VI(ms) > 0 \? VI(ms) : 0;\012    for (;;) {\012        fd_set fds;\012        FD_ZERO(&fds);\012        FD_SET(0, &fds);\012        struct timeval tv;\012        tv.tv_sec = (time_t)(wait / 1000);\012        tv.tv_usec = (suseconds_t)((wait % 1000) * 1000);\012        int r = select(1, &fds, NULL, NULL, &tv);\012        if (r < 0 && errno == EINTR) continue;\012        // An error (standard input is closed, say) is found by the read.\012        return (V)(r != 0);\012    }\012}\012\012static V vgetenv(V name) {\012    const char *v = getenv(VS(name)->data);\012    if (!v) return vnone();\012    return vsome(vstr_new(v, (int64_t)strlen(v)), 1);\012}\012\012static __attribute__((noreturn)) void vexit(V code) {\012    vow_flush_stdout();\012    exit((int)VI(code));\012}\012\012// run(argv, input): stdin comes from a temporary file (in $TMPDIR, or /tmp) so that\012// large inputs and outputs cannot deadlock on full pipes, or from /dev/null when there\012// is no input; stdout is captured, stderr is inherited. The code is -1 when the\012// command could not be started or did not exit by itself.\012static V vrun(V argv, V input) {\012    int64_t n = VL(argv)->len;\012    V out = vow_fields(2, 2);\012    VP(out)[0] = (V)(int64_t)-1;\012    int in_fd = -1;\012    if (n > 0 && VS(input)->len == 0) {\012        in_fd = open(\"/dev/null\", O_RDONLY);\012    } else if (n > 0) {\012        const char *dir = getenv(\"TMPDIR\");\012        if (!dir || !*dir) dir = \"/tmp\";\012        size_t dlen = strlen(dir);\012        char *tmpl = (char *)vow_xmalloc(dlen + 32);\012        snprintf(tmpl, dlen + 32, \"%s/vow-run-XXXXXX\", dir);\012        in_fd = mkstemp(tmpl);\012        if (in_fd >= 0) {\012            unlink(tmpl);\012            const char *data = VS(input)->data;\012            size_t left = (size_t)VS(input)->len;\012            while (left > 0) {\012                ssize_t w = write(in_fd, data, left);\012                if (w < 0 && errno == EINTR) continue;\012                if (w <= 0) break;\012                data += w;\012                left -= (size_t)w;\012            }\012            if (left > 0 || lseek(in_fd, 0, SEEK_SET) != 0) {\012                close(in_fd);\012                in_fd = -1;\012            }\012        }\012        free(tmpl);\012    }\012    int pfd[2];\012    if (in_fd < 0 || pipe(pfd) != 0) {\012        if (in_fd >= 0) close(in_fd);\012        VP(out)[1] = vstr_new(\"\", 0);\012        return out;\012    }\012    // Before the fork: the child must not allocate.\012    char **av = (char **)vow_xmalloc(sizeof(char *) * (size_t)(n + 1));\012    for (int64_t i = 0; i < n; i++) av[i] = VS(VB(VL(argv)->buf)->items[i])->data;\012    av[n] = 0;\012    fflush(stdout);\012    pid_t pid = fork();\012    if (pid == 0) {\012        dup2(in_fd, 0);\012        dup2(pfd[1], 1);\012        close(pfd[0]);\012        close(pfd[1]);\012        close(in_fd);\012        execvp(av[0], av);\012        _exit(127);\012    }\012    free(av);\012    close(pfd[1]);\012    close(in_fd);\012    if (pid < 0) {\012        close(pfd[0]);\012        VP(out)[1] = vstr_new(\"\", 0);\012        return out;\012    }\012    size_t cap = 4096, len = 0;\012    char *buf = (char *)vow_xmalloc(cap);\012    for (;;) {\012        if (len == cap) buf = (char *)vow_xrealloc(buf, cap *= 2);\012        ssize_t k = read(pfd[0], buf + len, cap - len);\012        if (k < 0 && errno == EINTR) continue;\012        if (k <= 0) break;\012        len += (size_t)k;\012    }\012    close(pfd[0]);\012    int status = 0;\012    pid_t done;\012    do {\012        done = waitpid(pid, &status, 0);\012    } while (done < 0 && errno == EINTR);\012    if (done == pid && WIFEXITED(status)) VP(out)[0] = (V)(int64_t)WEXITSTATUS(status);\012    VP(out)[1] = vstr_new(buf, (int64_t)len);\012    free(buf);\012    return out;\012}\012\012// run_attached(argv): the command runs with this program's standard input, output and\012// error, and this program waits for it. While it waits it ignores the interrupt and\012// quit signals, which a terminal sends to both (as C's system() does), so that it\012// outlives the command and can clean up after it. The result is the command's exit\012// status: 127 when it was not found, -1 when it could not be started or was ended by a\012// signal.\012static V vrun_attached(V argv) {\012    int64_t n = VL(argv)->len;\012    if (n == 0) return (V)(int64_t)-1;\012    char **av = (char **)vow_xmalloc(sizeof(char *) * (size_t)(n + 1));\012    for (int64_t i = 0; i < n; i++) av[i] = VS(VB(VL(argv)->buf)->items[i])->data;\012    av[n] = 0;\012    fflush(stdout);\012    struct sigaction ignore, old_int, old_quit;\012    memset(&ignore, 0, sizeof ignore);\012    ignore.sa_handler = SIG_IGN;\012    sigemptyset(&ignore.sa_mask);\012    sigaction(SIGINT, &ignore, &old_int);\012    sigaction(SIGQUIT, &ignore, &old_quit);\012    pid_t pid = fork();\012    if (pid == 0) {\012        sigaction(SIGINT, &old_int, 0);\012        sigaction(SIGQUIT, &old_quit, 0);\012        execvp(av[0], av);\012        _exit(127);\012    }\012    free(av);\012    int64_t code = -1;\012    if (pid > 0) {\012        int status = 0;\012        pid_t done;\012        do {\012            done = waitpid(pid, &status, 0);\012        } while (done < 0 && errno == EINTR);\012        if (done == pid && WIFEXITED(status)) code = WEXITSTATUS(status);\012    }\012    sigaction(SIGINT, &old_int, 0);\012    sigaction(SIGQUIT, &old_quit, 0);\012    return (V)code;\012}\012\012#endif\012", 6191},
+    {"// unshared the field is moved out (its slot left empty), otherwise duplicated.\012static V vow_steal(V base, int64_t i) {\012    if (VH(base)->rc == 1) {\012        V x = VP(base)[i];\012        VP(base)[i] = 0;\012        return x;\012    }\012    return vdup(VP(base)[i]);\012}\012\012// A variant without fields: one object for each tag, shared by every use and never\012// freed, as None is (a variant is only its tag, so variants of different enums with\012// the same tag share one too). Beyond the 256th variant of an enum each use allocates.\012#define VOW_VARIANT0_SHARED 256\012static V vow_variant0_obj[VOW_VARIANT0_SHARED];\012\012static V vow_variant0(int64_t tag) {\012    if (tag >= 0 && tag < VOW_VARIANT0_SHARED) {\012        if (!vow_variant0_obj[tag]) {\012            V r = vow_immortal(vow_fields(1, 0));\012            VP(r)[0] = (V)tag;\012            vow_variant0_obj[tag] = r;\012        }\012        return vow_variant0_obj[tag];\012    }\012    V r = vow_fields(1, 0);\012    VP(r)[0] = (V)tag;\012    return r;\012}\012\012static V vow_none_obj;\012\012static V vnone(void) {\012    if (!vow_none_obj) vow_none_obj = vow_immortal(vow_fields(1, 0));\012    return vow_none_obj;\012}\012\012// Consumes x.\012static V vsome(V x, int heap) {\012    V r = vow_fields(2, heap \? 2 : 0);\012    VP(r)[0] = 1;\012    VP(r)[1] = x;\012    return r;\012}\012\012// Borrows o, consumes d.\012static V vvalue_or(V o, V d, int heap) {\012    if (VP(o)[0] == 1) {\012        V r = VP(o)[1];\012        if (heap) {\012            vdup(r);\012            vdrop(d);\012        }\012        return r;\012    }\012    return d;\012}\012\012// x with exactly digits digits after the point (0 to 40), as C's printf(\"%.*f\") writes it.\012static V vfloat_to_fixed(V x, V digits) {\012    int64_t k = VI(digits);\012    if (k < 0) k = 0;\012    if (k > 40) k = 40;\012    int n = snprintf(NULL, 0, \"%.*f\", (int)k, VD(x));\012    char *buf = (char *)vow_xmalloc((size_t)n + 1);\012    snprintf(buf, (size_t)n + 1, \"%.*f\", (int)k, VD(x));\012    V s = vstr_new(buf, n);\012    free(buf);\012    return s;\012}\012\012// The whole string must be a number (as C's strtod reads it).\012static V vstr_to_float(V s) {\012    const char *p = VS(s)->data;\012    if (VS(s)->len == 0 || isspace((unsigned char)p[0])) return vnone();\012    char *end;\012    double d = strtod(p, &end);\012    if (end != p + VS(s)->len) return vnone();\012    return vsome(DV(d), 0);\012}\012\012// None for NaN and for values outside the Int range; otherwise rounded toward zero.\012static V vfloat_to_int(V x) {\012    double d = VD(x);\012    if (isnan(d) || d < -9223372036854775808.0 || d >= 9223372036854775808.0) return vnone();\012    return vsome((V)(int64_t)d, 0);\012}\012\012static V vstr_to_int(V s) {\012    int64_t n = VS(s)->len, i = 0, v = 0;\012    int neg = 0;\012    if (n == 0) return vnone();\012    if (VS(s)->data[0] == '-') {\012        neg = 1;\012        i = 1;\012        if (n == 1) return vnone();\012    }\012    for (; i < n; i++) {\012        char c = VS(s)->data[i];\012        if (c < '0' || c > '9') return vnone();\012        if (__builtin_mul_overflow(v, 10, &v)) return vnone();\012        if (__builtin_add_overflow(v, (int64_t)(neg \? -(c - '0') : (c - '0')), &v)) return vnone();\012    }\012    return vsome((V)v, 0);\012}\012\012// a + b, a - b and a * b where that is an Int, and None where it would overflow.\012static V vchecked_add(V a, V b) {\012    int64_t r;\012    return __builtin_add_overflow(VI(a), VI(b), &r) \? vnone() : vsome((V)r, 0);\012}\012static V vchecked_sub(V a, V b) {\012    int64_t r;\012    return __builtin_sub_overflow(VI(a), VI(b), &r) \? vnone() : vsome((V)r, 0);\012}\012static V vchecked_mul(V a, V b) {\012    int64_t r;\012    return __builtin_mul_overflow(VI(a), VI(b), &r) \? vnone() : vsome((V)r, 0);\012}\012\012// ---- lists ----\012\012static V vbuf_new(int64_t cap, int heap) {\012    if (cap < 4) cap = 4;\012    V b = vow_obj(VK_BUF, (uint8_t)heap, 0, 0, sizeof(VBuf) + (size_t)cap * sizeof(V));\012    VB(b)->cap = cap;\012    VB(b)->used = 0;\012    return b;\012}\012\012static V vlist_make(int64_t len, V buf, int heap) {\012    V l = vow_obj(VK_LIST, (uint8_t)heap, 0, 0, sizeof(VList));\012    VL(l)->len = len;\012    VL(l)->buf = buf;\012    return l;\012}\012\012static V vlist_empty(int heap) { return vlist_make(0, 0, heap); }\012\012static inline V vlist_len(V l) { return (V)VL(l)->len; }\012\012// For a loop over a list (see the code generator's loop_lists): where its elements\012// are, and whether they may be changed where they are, which is so when nothing else\012// refers to the list or to its buffer.\012static inline V *vlist_items(V l) {\012    V b = VL(l)->buf;\012    return b \? VB(b)->items : NULL;\012}\012\012static inline int vlist_owned(V l) {\012    V b = VL(l)->buf;\012    return VH(l)->rc == 1 && b && VH(b)->rc == 1;\012}\012\012// Borrowed.\012static inline V vlist_get_at(V l, V i, VOW_AT) {\012    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"list index out of bounds\");\012    return VB(VL(l)->buf)->items[VI(i)];\012}\012\012#define vlist_get(l, i) vlist_get_at((l), (i), __FILE__, __LINE__)\012\012// Consumes l and x. Appends in place when the buffer has room just past this list's\012// end (no other list can see that slot); reuses the header when it is unshared.\012static V vlist_push(V l, V x) {\012    VList *L = VL(l);\012    int heap = VH(l)->flags;\012    V b = L->buf;\012    int64_t n = L->len;\012    if (b && VB(b)->used == n && n < VB(b)->cap) {\012        VB(b)->items[n] = x;\012        VB(b)->used = n + 1;\012        if (VH(l)->rc == 1) {\012            L->len = n + 1;\012            return l;\012        }\012        V r = vlist_make(n + 1, vdup(b), heap);\012        vdrop(l);\012        return r;\012    }\012    if (b && VH(l)->rc == 1 && VH(b)->rc == 1 && n < VB(b)->used) {\012        // The only list on a buffer that holds elements past its end (it is the\012        // beginning of a list that is gone, see vlist_cut_at): they are released, and\012        // the new element goes where the first of them was.\012        if (heap)\012            for (int64_t i = n; i < VB(b)->used; i++) vdrop(VB(b)->items[i]);\012        VB(b)->items[n] = x;\012        VB(b)->used = n + 1;\012        L->len = n + 1;\012        return l;\012    }\012    V nb = vbuf_new(n * 2, heap);\012    if (n) {\012        memcpy(VB(nb)->items, VB(b)->items, (size_t)n * sizeof(V));\012        if (VH(l)->rc == 1 && VH(b)->rc == 1) {\012            // Sole owner of both: move the elements; release any beyond this list's end.\012            if (heap)\012                for (int64_t i = n; i < VB(b)->used; i++) vdrop(VB(b)->items[i]);\012            VB(b)->used = 0;\012        } else if (heap) {\012            for (int64_t i = 0; i < n; i++) vdup(VB(b)->items[i]);\012        }\012    }\012    VB(nb)->items[n] = x;\012    VB(nb)->used = n + 1;\012    if (VH(l)->rc == 1) {\012        vdrop(L->buf);\012        L->buf = nb;\012        L->len = n + 1;\012        return l;\012    }\012    V r = vlist_make(n + 1, nb, heap);\012    vdrop(l);\012    return r;\012}\012\012// Consumes l and x: element i replaced, in place when l and its buffer are unshared.\012// The copy, when l or its buffer is shared.\012static __attribute__((noinline)) V vlist_set_at_copy(V l, V i, V x) {\012    VList *L = VL(l);\012    int heap = VH(l)->flags;\012    V b = L->buf;\012    int64_t n = L->len;\012    V nb = vbuf_new(n, heap);\012    memcpy(VB(nb)->items, VB(b)->items, (size_t)n * sizeof(V));\012    if (heap)\012        for (int64_t j = 0; j < n; j++)\012            if (j != VI(i)) vdup(VB(nb)->items[j]);\012    VB(nb)->items[VI(i)] = x;\012    VB(nb)->used = n;\012    V r = vlist_make(n, nb, heap);\012    vdrop(l);\012    return r;\012}\012\012// Inline, since in a loop over a list with one owner it is just a store.\012static inline V vlist_set_at_at(V l, V i, V x, VOW_AT) {\012    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"set_at index out of bounds\");\012    V b = VL(l)->buf;\012    if (VH(l)->rc == 1 && VH(b)->rc == 1) {\012        V old = VB(b)->items[VI(i)];\012        VB(b)->items[VI(i)] = x;\012        if (VH(l)->flags) vdrop(old);\012        return l;\012    }\012    return vlist_set_at_copy(l, i, x);\012}\012\012#define vlist_set_at(l, i, x) vlist_set_at_at((l), (i), (x), __FILE__, __LINE__)\012\012// Takes element i out of l for an update that set_at then writes back (`set ps =\012// set_at(list: ps, at: i, value: ps[i] with (...))`): when l and its buffer are\012// unshared the element is moved out and its slot left empty, so that the update can be\012// made where the element is; otherwise it is duplicated. Borrows l.\012static inline V vlist_steal_at(V l, V i, VOW_AT) {\012    VOW_REQUIRE(VI(i) >= 0 && VI(i) < VL(l)->len, \"list index out of bounds\");\012    V b = VL(l)->buf;\012    V x = VB(b)->items[VI(i)];\012    if (VH(l)->rc == 1 && VH(b)->rc == 1) {\012        VB(b)->items[VI(i)] = 0;\012        return x;\012    }\012    return vdup(x);\012}\012\012#define vlist_steal(l, i) vlist_steal_at((l), (i), __FILE__, __LINE__)\012\012// Consumes l. The beginning of a list that nothing else refers to stays where it is\012// (`set xs = slice(of: xs, from: 0, to: len(xs) - 1)` takes the last element off in\012// constant time): the list is made shorter, and if nothing else shares its buffer the\012// elements past the new end are released, so that a push can go there.\012static V vlist_cut_at(V l, V from, V to, VOW_AT) {\012    VOW_REQUIRE(0 <= VI(from) && VI(from) <= VI(to) && VI(to) <= VL(l)->len, \"list slice out of bounds\");\012    int heap = VH(l)->flags;\012    int64_t n = VI(to) - VI(from);\012    if (VH(l)->rc == 1 && VI(from) == 0) {\012        V b = VL(l)->buf;\012        if (b && VH(b)->rc == 1) {\012            if (heap)\012                for (int64_t j = n; j < VB(b)->used; j++) vdrop(VB(b)->items[j]);\012            VB(b)->used = n;\012        }\012        VL(l)->len = n;\012        return l;\012    }\012    // The beginning of a list that something else refers to (a parameter, in a helper\012    // that takes the last element off): a new list on the same buffer, when it is at\012    // least half of what the buffer holds, so that a short piece does not keep a long\012    // buffer and its elements alive. A push to it then finds elements past its end,\012    // and releases them if by then it is the buffer's only list (vlist_push).\012    if (VI(from) == 0 && VL(l)->buf && n * 2 >= VB(VL(l)->buf)->used) {\012        V r = vlist_make(n, vdup(VL(l)->buf), heap);\012        vdrop(l);\012        return r;\012    }\012    V nb = vbuf_new(n, heap);\012    if (n) {\012        memcpy(VB(nb)->items, VB(VL(l)->buf)->items + VI(from), (size_t)n * sizeof(V));\012        if (heap)\012            for (int64_t j = 0; j < n; j++) vdup(VB(nb)->items[j]);\012    }\012    VB(nb)->used = n;\012    vdrop(l);\012    return vlist_make(n, nb, heap);\012}\012\012#define vlist_cut(l, from, to) vlist_cut_at((l), (from), (to), __FILE__, __LINE__)\012\012// Consumes a, borrows b.\012static V vlist_cat(V a, V b) {\012    int heap = VH(a)->flags;\012    // b can be a itself (set xs = xs ++ xs), growing as it is pushed to: its length\012    // is read once.\012    int64_t n = VL(b)->len;\012    for (int64_t i = 0; i < n; i++) {\012        V x = VB(VL(b)->buf)->items[i];\012        a = vlist_push(a, heap \? vdup(x) : x);\012    }\012    return a;\012}\012\012// Borrows both.\012static V vjoin(V parts, V sep) {\012    int64_t n = 0, k = VL(parts)->len;\012    for (int64_t i = 0; i < k; i++) n += VS(VB(VL(parts)->buf)->items[i])->len;\012    if (k > 1) n += (k - 1) * VS(sep)->len;\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)n + 1);\012    VS(s)->len = n;\012    char *p = VS(s)->data;\012    for (int64_t i = 0; i < k; i++) {\012        if (i) {\012            memcpy(p, VS(sep)->data, (size_t)VS(sep)->len);\012            p += VS(sep)->len;\012        }\012        V x = VB(VL(parts)->buf)->items[i];\012        memcpy(p, VS(x)->data, (size_t)VS(x)->len);\012        p += VS(x)->len;\012    }\012    *p = 0;\012    return s;\012}\012\012// ---- maps ----\012\012static inline int64_t vn_h(V n) { return n \? VN(n)->height : 0; }\012static inline int64_t vn_s(V n) { return n \? VN(n)->size : 0; }\012\012static int vkey_cmp(V a, V b, int flags) {\012    if (flags & VN_STR_KEYS) return vstr_cmp(a, b);\012    return VI(a) < VI(b) \? -1 : (VI(a) > VI(b) \? 1 : 0);\012}\012\012// Consumes all four parts.\012static V vn_make(V k, V v, V l, V r, int flags) {\012    V n = vow_obj(VK_NODE, (uint8_t)flags, 0, 0, sizeof(VNode));\012    VN(n)->key = k;\012    VN(n)->val = v;\012    VN(n)->left = l;\012    VN(n)->right = r;\012    int64_t hl = vn_h(l), hr = vn_h(r);\012    VN(n)->height = (hl > hr \? hl : hr) + 1;\012    VN(n)->size = vn_s(l) + vn_s(r) + 1;\012    return n;\012}\012\012static void vn_fix(V n) {\012    VNode *x = VN(n);\012    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\012    x->height = (hl > hr \? hl : hr) + 1;\012    x->size = vn_s(x->left) + vn_s(x->right) + 1;\012}\012\012// Consumes n; returns a node with the same contents that the caller owns exclusively:\012// n itself when unshared, otherwise a copy (so updates copy only the path they touch).\012static V vn_unshare(V n) {\012    if (VH(n)->rc == 1) return n;\012    int f = VH(n)->flags;\012    VNode *x = VN(n);\012    V m = vn_make((f & VN_KEY_HEAP) \? vdup(x->key) : x->key, (f & VN_VAL_HEAP) \? vdup(x->val) : x->val,\012                  vdup(x->left), vdup(x->right), f);\012    vdrop(n);\012    return m;\012}\012\012// Rotations relink nodes in place; n must be exclusively owned.\012static V vn_rot_right(V n) {\012    V l = vn_unshare(VN(n)->left);\012    VN(n)->left = VN(l)->right;\012    vn_fix(n);\012    VN(l)->right = n;\012    vn_fix(l);\012    return l;\012}\012\012static V vn_rot_left(V n) {\012    V r = vn_unshare(VN(n)->right);\012    VN(n)->right = VN(r)->left;\012    vn_fix(n);\012    VN(r)->left = n;\012    vn_fix(r);\012    return r;\012}\012\012static V vn_rebalance(V n) {\012    VNode *x = VN(n);\012    int64_t hl = vn_h(x->left), hr = vn_h(x->right);\012    if (hl > hr + 1) {\012        if (vn_h(VN(x->left)->left) < vn_h(VN(x->left)->right)) x->left = vn_rot_left(vn_unshare(x->left));\012        return vn_rot_right(n);\012    }\012    if (hr > hl + 1) {\012        if (vn_h(VN(x->right)->right) < vn_h(VN(x->right)->left)) x->right = vn_rot_right(vn_unshare(x->right));\012        return vn_rot_left(n);\012    }\012    vn_fix(n);\012    return n;\012}\012\012// Consumes n, k and v. Unshared nodes on the path are updated in place; shared ones\012// are copied first.\012static V vn_insert(V n, V k, V v, int flags) {\012    if (!n) return vn_make(k, v, 0, 0, flags);\012    int c = vkey_cmp(k, VN(n)->key, flags);\012    n = vn_unshare(n);\012    VNode *x = VN(n);\012    if (c == 0) {\012        if (flags & VN_KEY_HEAP) vdrop(x->key);\012        if (flags & VN_VAL_HEAP) vdrop(x->val);\012        x->key = k;\012        x->val = v;\012        return n;\012    }\012    if (c < 0)\012        x->left = vn_insert(x->left, k, v, flags);\012    else\012        x->right = vn_insert(x->right, k, v, flags);\012    return vn_rebalance(n);\012}\012\012// Takes the smallest key of n out of it: consumes n, gives the key and its value to\012// the caller, and returns the rest.\012static V vn_take_min(V n, V *k, V *v) {\012    n = vn_unshare(n);\012    VNode *x = VN(n);\012    if (!x->left) {\012        V r = x->right;\012        *k = x->key;\012        *v = x->val;\012        vow_free_shell(n);\012        return r;\012    }\012    x->left = vn_take_min(x->left, k, v);\012    return vn_rebalance(n);\012}\012\012// Consumes n, borrows k, which is in n. Unshared nodes on the path are changed in\012// place; shared ones are copied first.\012static V vn_remove(V n, V k, int flags) {\012    int c = vkey_cmp(k, VN(n)->key, flags);\012    n = vn_unshare(n);\012    VNode *x = VN(n);\012    if (c < 0) {\012        x->left = vn_remove(x->left, k, flags);\012    } else if (c > 0) {\012        x->right = vn_remove(x->right, k, flags);\012    } else {\012        V l = x->left, r = x->right;\012        if (flags & VN_KEY_HEAP) vdrop(x->key);\012        if (flags & VN_VAL_HEAP) vdrop(x->val);\012        if (!l || !r) {\012            vow_free_shell(n);\012            return l \? l : r;\012        }\012        // The next key in order takes this one's place.\012        x->right = vn_take_min(r, &x->key, &x->val);\012    }\012    return vn_rebalance(n);\012}\012\012static V vmap_empty(void) { return 0; }\012static inline V vmap_len(V m) { return (V)vn_s(m); }\012\012static V vmap_insert(V m, V k, V v, int flags) { return vn_insert(m, k, v, flags); }\012\012static V vn_find(V m, V k, int flags);\012\012// remove(map, key): consumes m, borrows k. A map without the key is returned as it is.\012static V vmap_remove(V m, V k, int flags) {\012    if (!vn_find(m, k, flags)) return m;\012    return vn_remove(m, k, flags);\012}\012\012static V vn_find(V m, V k, int flags) {\012    V n = m;\012    while (n) {\012        int c = vkey_cmp(k, VN(n)->key, flags);\012        if (c == 0) return n;\012        n = c < 0 \? VN(n)->left : VN(n)->right;\012    }\012    return 0;\012}\012\012// Borrows m and k; the result owns a reference to the value.\012static V vmap_lookup(V m, V k, int flags) {\012", 15995},
+    {"    V n = vn_find(m, k, flags);\012    if (!n) return vnone();\012    V v = VN(n)->val;\012    if (flags & VN_VAL_HEAP) vdup(v);\012    return vsome(v, flags & VN_VAL_HEAP);\012}\012\012static V vmap_has(V m, V k, int flags) { return (V)(vn_find(m, k, flags) != 0); }\012\012// value_or(opt: lookup(map: m, key: k), default: d) without the Option: borrows m and\012// k and consumes d; the result owns a reference to the value.\012static V vmap_get_or(V m, V k, V d, int flags) {\012    V n = vn_find(m, k, flags);\012    if (!n) return d;\012    V v = VN(n)->val;\012    if (flags & VN_VAL_HEAP) {\012        vdup(v);\012        vdrop(d);\012    }\012    return v;\012}\012\012static V vn_keys(V n, V acc, int flags) {\012    if (!n) return acc;\012    acc = vn_keys(VN(n)->left, acc, flags);\012    V k = VN(n)->key;\012    acc = vlist_push(acc, (flags & VN_KEY_HEAP) \? vdup(k) : k);\012    return vn_keys(VN(n)->right, acc, flags);\012}\012\012static V vmap_keys(V m, int flags) { return vn_keys(m, vlist_empty(flags & VN_KEY_HEAP), flags); }\012\012// ---- hash maps ----\012\012static int vow_name_cmp(const void *a, const void *b);\012\012static uint64_t vhm_hash(V k, int flags) {\012    uint64_t h;\012    if (flags & VN_STR_KEYS) {\012        h = 14695981039346656037ull;\012        for (int64_t i = 0; i < VS(k)->len; i++) {\012            h ^= (unsigned char)VS(k)->data[i];\012            h *= 1099511628211ull;\012        }\012    } else {\012        h = k;\012        h ^= h >> 30;\012        h *= 0xbf58476d1ce4e5b9ull;\012        h ^= h >> 27;\012        h *= 0x94d049bb133111ebull;\012        h ^= h >> 31;\012    }\012    return h \? h : 1;\012}\012\012static inline int vhm_eq(V a, V b, int flags) { return (flags & VN_STR_KEYS) \? (int)vstr_eq(a, b) : a == b; }\012\012static V vhm_new(int64_t cap, int flags) {\012    V h = vow_obj(VK_HASH, (uint8_t)flags, 0, 0, sizeof(VHash) + (size_t)cap * 3 * sizeof(V));\012    VHM(h)->count = 0;\012    VHM(h)->cap = cap;\012    memset(vhm_hashes(h), 0, (size_t)cap * sizeof(uint64_t));\012    return h;\012}\012\012// Consumes k and v; h must be exclusively owned and have a free slot.\012static void vhm_place(V h, uint64_t hh, V k, V v, int flags) {\012    int64_t cap = VHM(h)->cap, i = (int64_t)(hh & (uint64_t)(cap - 1));\012    uint64_t *hs = vhm_hashes(h);\012    V *ks = vhm_keyarr(h), *vs = vhm_valarr(h);\012    while (hs[i]) {\012        if (hs[i] == hh && vhm_eq(ks[i], k, flags)) {\012            if (flags & VN_KEY_HEAP) vdrop(k);\012            if (flags & VN_VAL_HEAP) vdrop(vs[i]);\012            vs[i] = v;\012            return;\012        }\012        i = (i + 1) & (cap - 1);\012    }\012    hs[i] = hh;\012    ks[i] = k;\012    vs[i] = v;\012    VHM(h)->count++;\012}\012\012// Consumes h (exclusively owned): moves its entries into a table of capacity cap.\012static V vhm_grow(V h, int64_t cap, int flags) {\012    V n = vhm_new(cap, flags);\012    for (int64_t i = 0; i < VHM(h)->cap; i++)\012        if (vhm_hashes(h)[i]) vhm_place(n, vhm_hashes(h)[i], vhm_keyarr(h)[i], vhm_valarr(h)[i], flags);\012    vow_free_shell(h);\012    return n;\012}\012\012// Consumes h; returns a table with the same contents that the caller owns exclusively:\012// h itself when unshared, otherwise a copy with every key and value in the same place.\012static V vhm_unshare(V h, int flags) {\012    if (VH(h)->rc == 1) return h;\012    int64_t cap = VHM(h)->cap;\012    V c = vhm_new(cap, flags);\012    memcpy(vhm_hashes(c), vhm_hashes(h), (size_t)cap * 3 * sizeof(V));\012    VHM(c)->count = VHM(h)->count;\012    for (int64_t i = 0; i < cap; i++) {\012        if (!vhm_hashes(c)[i]) continue;\012        if (flags & VN_KEY_HEAP) vdup(vhm_keyarr(c)[i]);\012        if (flags & VN_VAL_HEAP) vdup(vhm_valarr(c)[i]);\012    }\012    vdrop(h);\012    return c;\012}\012\012// Consumes h, k and v. An unshared table is updated in place; a shared one is copied\012// first (so value semantics hold).\012static V vhm_insert(V h, V k, V v, int flags) {\012    // A key that was just looked up and found (the usual way to count: insert the\012    // value that lookup gave, plus one) is where it was found: its value is replaced\012    // there, without hashing the key or searching for it again.\012    if (h && h == vow_hm_last && VH(h)->rc == 1) {\012        int64_t i = vow_hm_last_at;\012        if (vhm_hashes(h)[i] && vhm_eq(vhm_keyarr(h)[i], k, flags)) {\012            V *vs = vhm_valarr(h);\012            if (flags & VN_KEY_HEAP) vdrop(k);\012            V old = vs[i];\012            vs[i] = v;\012            if (flags & VN_VAL_HEAP) vdrop(old);\012            return h;\012        }\012    }\012    vow_hm_last = 0;\012    uint64_t hh = vhm_hash(k, flags);\012    if (!h) {\012        h = vhm_new(8, flags);\012    } else {\012        h = vhm_unshare(h, flags);\012    }\012    if ((VHM(h)->count + 1) * 4 > VHM(h)->cap * 3) h = vhm_grow(h, VHM(h)->cap * 2, flags);\012    vhm_place(h, hh, k, v, flags);\012    return h;\012}\012\012static int64_t vhm_find(V h, V k, int flags) {\012    if (!h) return -1;\012    uint64_t hh = vhm_hash(k, flags);\012    int64_t cap = VHM(h)->cap, i = (int64_t)(hh & (uint64_t)(cap - 1));\012    while (vhm_hashes(h)[i]) {\012        if (vhm_hashes(h)[i] == hh && vhm_eq(vhm_keyarr(h)[i], k, flags)) {\012            vow_hm_last = h;\012            vow_hm_last_at = i;\012            return i;\012        }\012        i = (i + 1) & (cap - 1);\012    }\012    return -1;\012}\012\012// remove(map, key): consumes h, borrows k. A table without the key is returned as it\012// is. The entries after the one removed that were put off by it move back, so that\012// every key is still found from the place its hash gives.\012static V vhm_remove(V h, V k, int flags) {\012    int64_t i = vhm_find(h, k, flags);\012    vow_hm_last = 0;\012    if (i < 0) return h;\012    h = vhm_unshare(h, flags);\012    uint64_t *hs = vhm_hashes(h);\012    V *ks = vhm_keyarr(h), *vs = vhm_valarr(h);\012    uint64_t mask = (uint64_t)(VHM(h)->cap - 1);\012    if (flags & VN_KEY_HEAP) vdrop(ks[i]);\012    if (flags & VN_VAL_HEAP) vdrop(vs[i]);\012    uint64_t hole = (uint64_t)i, j = hole;\012    for (;;) {\012        j = (j + 1) & mask;\012        if (!hs[j]) break;\012        // The entry at j may fill the hole unless its own place lies after the hole.\012        if (((j - hs[j]) & mask) >= ((j - hole) & mask)) {\012            hs[hole] = hs[j];\012            ks[hole] = ks[j];\012            vs[hole] = vs[j];\012            hole = j;\012        }\012    }\012    hs[hole] = 0;\012    VHM(h)->count--;\012    return h;\012}\012\012// Borrows h and k; the result owns a reference to the value.\012static V vhm_lookup(V h, V k, int flags) {\012    int64_t i = vhm_find(h, k, flags);\012    if (i < 0) return vnone();\012    V v = vhm_valarr(h)[i];\012    if (flags & VN_VAL_HEAP) vdup(v);\012    return vsome(v, flags & VN_VAL_HEAP);\012}\012\012static V vhm_has(V h, V k, int flags) { return (V)(vhm_find(h, k, flags) >= 0); }\012\012// As vmap_get_or.\012static V vhm_get_or(V h, V k, V d, int flags) {\012    int64_t i = vhm_find(h, k, flags);\012    if (i < 0) return d;\012    V v = vhm_valarr(h)[i];\012    if (flags & VN_VAL_HEAP) {\012        vdup(v);\012        vdrop(d);\012    }\012    return v;\012}\012static inline V vhm_len(V h) { return h \? (V)VHM(h)->count : 0; }\012\012static int vow_int_cmp(const void *a, const void *b) {\012    int64_t x = VI(*(const V *)a), y = VI(*(const V *)b);\012    return x < y \? -1 : (x > y \? 1 : 0);\012}\012\012// The keys in ascending order, so programs stay deterministic.\012static V vhm_keys(V h, int flags) {\012    V l = vlist_empty(flags & VN_KEY_HEAP);\012    if (!h) return l;\012    int64_t n = 0;\012    V *ks = (V *)vow_xmalloc(sizeof(V) * (size_t)(VHM(h)->count + 1));\012    for (int64_t i = 0; i < VHM(h)->cap; i++)\012        if (vhm_hashes(h)[i]) ks[n++] = vhm_keyarr(h)[i];\012    qsort(ks, (size_t)n, sizeof(V), (flags & VN_STR_KEYS) \? vow_name_cmp : vow_int_cmp);\012    for (int64_t i = 0; i < n; i++) l = vlist_push(l, (flags & VN_KEY_HEAP) \? vdup(ks[i]) : ks[i]);\012    free(ks);\012    return l;\012}\012\012// ---- effects (all borrow their arguments) ----\012\012static int vow_argc;\012static char **vow_argv;\012\012// ---- stack overflow ----\012\012// Recursion deeper than the C stack allows is a panic, not a crash: the fault is\012// handled on a stack of its own, and an address within the stack's limit (or just past\012// it) means the stack ran out. Any other fault is a bug in the runtime or the compiler,\012// and ends the program as it would without the handler.\012static char vow_fault_stack[65536];\012static char *vow_stack_top;\012static size_t vow_stack_limit;\012// Set while standard output is being written to: flushing it then could deadlock.\012static volatile sig_atomic_t vow_stdout_busy;\012\012static void vow_on_fault(int sig, siginfo_t *si, void *context) {\012    (void)context;\012    char *at = (char *)si->si_addr;\012    size_t reach = vow_stack_limit + ((size_t)1 << 20);\012    if (at <= vow_stack_top && (size_t)(vow_stack_top - at) <= reach) {\012        static const char msg[] = \"vow: panic: stack overflow (recursion too deep)\\n\";\012        if (!vow_stdout_busy) fflush(stdout);\012        if (write(2, msg, sizeof msg - 1) < 0) _exit(101);\012        _exit(101);\012    }\012    signal(sig, SIG_DFL);\012}\012\012// Called first in main, with the address of one of its locals.\012static void vow_guard_stack(void *top) {\012#if !defined(__SANITIZE_ADDRESS__)\012    struct rlimit lim;\012    vow_stack_top = (char *)top;\012    vow_stack_limit = (size_t)1 << 30;\012    if (getrlimit(RLIMIT_STACK, &lim) == 0 && lim.rlim_cur != RLIM_INFINITY) vow_stack_limit = (size_t)lim.rlim_cur;\012    stack_t alt;\012    alt.ss_sp = vow_fault_stack;\012    alt.ss_size = sizeof vow_fault_stack;\012    alt.ss_flags = 0;\012    if (sigaltstack(&alt, 0) != 0) return;\012    struct sigaction act;\012    memset(&act, 0, sizeof act);\012    act.sa_sigaction = vow_on_fault;\012    act.sa_flags = SA_SIGINFO | SA_ONSTACK;\012    sigemptyset(&act.sa_mask);\012    sigaction(SIGSEGV, &act, 0);\012    sigaction(SIGBUS, &act, 0);\012#endif\012}\012\012// A program whose output is lost has failed: a write to standard output that fails is\012// a panic, when it is made or, for buffered output, when the program ends.\012static __attribute__((noreturn, cold)) void vow_stdout_failed(void) {\012    fprintf(stderr, \"vow: panic: cannot write to standard output\\n\");\012    _exit(101);\012}\012\012static void vow_flush_stdout(void) {\012    if (fflush(stdout) != 0 || ferror(stdout)) vow_stdout_failed();\012}\012\012static V vprint(V s) {\012    size_t n = (size_t)VS(s)->len;\012    vow_stdout_busy = 1;\012    size_t w = fwrite(VS(s)->data, 1, n, stdout);\012    vow_stdout_busy = 0;\012    if (w != n) vow_stdout_failed();\012    return 0;\012}\012\012static V veprint(V s) {\012    fflush(stdout);\012    fwrite(VS(s)->data, 1, (size_t)VS(s)->len, stderr);\012    return 0;\012}\012\012// Why the last file, network or process built-in that failed did so, for last_error():\012// the system's words for it, or the runtime's own.\012static char vow_last_error[256];\012\012static void vow_fail(const char *why) { snprintf(vow_last_error, sizeof vow_last_error, \"%s\", why); }\012\012// For a failure the system has just reported in errno.\012static void vow_fail_errno(void) { vow_fail(strerror(errno)); }\012\012static V vlast_error(void) { return vstr_new(vow_last_error, (int64_t)strlen(vow_last_error)); }\012\012// A path as C takes it, or NULL for one with a zero byte in it: C would take the part\012// before that byte for the whole path.\012static const char *vow_cpath(V s) {\012    if (strlen(VS(s)->data) == (size_t)VS(s)->len) return VS(s)->data;\012    vow_fail(\"the path has a zero byte in it\");\012    return NULL;\012}\012\012// None for a directory, or when opening or reading fails. Reads to the end of the\012// stream: a pipe or a device has no size, and a file's size is only a first guess.\012static V vread_file(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    FILE *f = fopen(p, \"rb\");\012    if (!f) {\012        vow_fail_errno();\012        return vnone();\012    }\012    struct stat st;\012    if (fstat(fileno(f), &st) != 0 || S_ISDIR(st.st_mode)) {\012        vow_fail(\"Is a directory\");\012        fclose(f);\012        return vnone();\012    }\012    size_t cap = 4096, n = 0;\012    if (S_ISREG(st.st_mode) && st.st_size > 0) cap = (size_t)st.st_size + 1;\012    char *buf = (char *)vow_xmalloc(cap);\012    for (;;) {\012        size_t k = fread(buf + n, 1, cap - n, f);\012        n += k;\012        if (k == 0) break;\012        if (n == cap) {\012            cap *= 2;\012            buf = (char *)vow_xrealloc(buf, cap);\012        }\012    }\012    int failed = ferror(f);\012    if (failed) vow_fail_errno();\012    fclose(f);\012    if (failed) {\012        free(buf);\012        return vnone();\012    }\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + n + 1);\012    memcpy(VS(s)->data, buf, n);\012    VS(s)->data[n] = 0;\012    VS(s)->len = (int64_t)n;\012    free(buf);\012    return vsome(s, 1);\012}\012\012static V vwrite_file(V path, V contents) {\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    FILE *f = fopen(p, \"wb\");\012    if (!f) {\012        vow_fail_errno();\012        return 0;\012    }\012    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\012    int ok = w == (size_t)VS(contents)->len;\012    if (!ok) vow_fail_errno();\012    if (fclose(f) != 0) {\012        if (ok) vow_fail_errno();\012        ok = 0;\012    }\012    return (V)ok;\012}\012\012// make_dir(path): create the directory and any missing parents, like `mkdir -p`.\012static V vmake_dir(V path) {\012    int64_t n = VS(path)->len;\012    if (n == 0) vow_fail(\"the path is empty\");\012    if (n == 0 || !vow_cpath(path)) return 0;\012    char *p = (char *)vow_xmalloc((size_t)n + 1);\012    memcpy(p, VS(path)->data, (size_t)n + 1);\012    for (int64_t i = 1; i < n; i++) {\012        if (p[i] == '/') {\012            p[i] = 0;\012            mkdir(p, 0777);\012            p[i] = '/';\012        }\012    }\012    int made = mkdir(p, 0777);\012    int why = errno;\012    struct stat st;\012    int ok = stat(p, &st) == 0 && S_ISDIR(st.st_mode);\012    if (!ok) vow_fail(strerror(made != 0 \? why : ENOTDIR));\012    free(p);\012    return (V)ok;\012}\012\012// real_path(path): the absolute path of an existing file or directory, with symbolic\012// links followed and \".\" and \"..\" gone; where file names ignore case, in the case the\012// names have on disk.\012static V vreal_path(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    char *r = realpath(p, 0);\012    if (!r) {\012        vow_fail_errno();\012        return vnone();\012    }\012    V s = vstr_new(r, (int64_t)strlen(r));\012    free(r);\012    return vsome(s, 1);\012}\012\012static int vow_name_cmp(const void *a, const void *b) { return vstr_cmp(*(const V *)a, *(const V *)b); }\012\012// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\012static V vlist_dir(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    DIR *d = opendir(p);\012    if (!d) {\012        vow_fail_errno();\012        return vnone();\012    }\012    int64_t cap = 16, n = 0;\012    V *names = (V *)vow_xmalloc(sizeof(V) * (size_t)cap);\012    struct dirent *e;\012    while ((e = readdir(d)) != 0) {\012        if (strcmp(e->d_name, \".\") == 0 || strcmp(e->d_name, \"..\") == 0) continue;\012        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\012        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\012    }\012    closedir(d);\012    qsort(names, (size_t)n, sizeof(V), vow_name_cmp);\012    V l = vlist_empty(1);\012    for (int64_t i = 0; i < n; i++) l = vlist_push(l, names[i]);\012    free(names);\012    return vsome(l, 1);\012}\012\012// is_file(path), is_dir(path): what the path names, through symbolic links.\012static V vis_file(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    return (V)(p && stat(p, &st) == 0 && S_ISREG(st.st_mode));\012}\012\012static V vis_dir(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    return (V)(p && stat(p, &st) == 0 && S_ISDIR(st.st_mode));\012}\012\012// file_size(path): the size in bytes of a regular file.\012static V vfile_size(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    if (stat(p, &st) != 0) {\012        vow_fail_errno();\012        return vnone();\012    }\012    if (!S_ISREG(st.st_mode)) {\012        vow_fail(\"Not a regular file\");\012        return vnone();\012    }\012    return vsome((V)(int64_t)st.st_size, 0);\012}\012\012// modified_ms(path): when a file or directory was last changed, in milliseconds since\012// the Unix epoch.\012static V vmodified_ms(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    if (!p) return vnone();\012    if (stat(p, &st) != 0) {\012        vow_fail_errno();\012        return vnone();\012    }\012#ifdef __APPLE__\012    struct timespec ts = st.st_mtimespec;\012#else\012    struct timespec ts = st.st_mtim;\012#endif\012", 15994},
+    {"    return vsome((V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000)), 0);\012}\012\012static V vappend_file(V path, V contents) {\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    FILE *f = fopen(p, \"ab\");\012    if (!f) {\012        vow_fail_errno();\012        return 0;\012    }\012    size_t w = fwrite(VS(contents)->data, 1, (size_t)VS(contents)->len, f);\012    int ok = w == (size_t)VS(contents)->len;\012    if (!ok) vow_fail_errno();\012    if (fclose(f) != 0) {\012        if (ok) vow_fail_errno();\012        ok = 0;\012    }\012    return (V)ok;\012}\012\012// remove_file(path): a file, or a symbolic link itself; never a directory (unlink on a\012// directory is refused, or on some systems allowed to the superuser, hence the check).\012static V vremove_file(V path) {\012    struct stat st;\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    if (lstat(p, &st) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    if (S_ISDIR(st.st_mode)) {\012        vow_fail(\"Is a directory\");\012        return 0;\012    }\012    if (unlink(p) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    return 1;\012}\012\012// remove_dir(path): a directory with nothing in it.\012static V vremove_dir(V path) {\012    const char *p = vow_cpath(path);\012    if (!p) return 0;\012    if (rmdir(p) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    return 1;\012}\012\012static V vrename_path(V from, V to) {\012    const char *a = vow_cpath(from), *b = vow_cpath(to);\012    if (!a || !b) return 0;\012    if (rename(a, b) != 0) {\012        vow_fail_errno();\012        return 0;\012    }\012    return 1;\012}\012\012// ---- time ----\012\012static V vnow_ms(void) {\012    struct timespec ts;\012    clock_gettime(CLOCK_REALTIME, &ts);\012    return (V)((int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000));\012}\012\012// clock_ns(): a clock that never goes back and is not set, for measuring how long\012// something takes. Counted from the first call, so it starts at 0.\012static V vclock_ns(void) {\012    static int started = 0;\012    static struct timespec t0;\012    struct timespec ts;\012    clock_gettime(CLOCK_MONOTONIC, &ts);\012    if (!started) {\012        started = 1;\012        t0 = ts;\012    }\012    return (V)(((int64_t)ts.tv_sec - (int64_t)t0.tv_sec) * 1000000000 + ((int64_t)ts.tv_nsec - (int64_t)t0.tv_nsec));\012}\012\012// sleep_ms(ms): what was printed is seen before the wait. A time below zero is no wait.\012static V vsleep_ms(V ms) {\012    vow_flush_stdout();\012    if (VI(ms) <= 0) return 0;\012    struct timespec ts;\012    ts.tv_sec = (time_t)(VI(ms) / 1000);\012    ts.tv_nsec = (long)((VI(ms) % 1000) * 1000000);\012    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {\012    }\012    return 0;\012}\012\012// local_offset_ms(at): what the local time zone's clocks show at the instant at, less\012// what UTC's show, in milliseconds (0 if the system cannot say).\012static V vlocal_offset_ms(V at) {\012    int64_t ms = VI(at);\012    int64_t secs = ms / 1000 - (ms % 1000 < 0 \? 1 : 0);\012    time_t t = (time_t)secs;\012    struct tm tm;\012    if ((int64_t)t != secs || !localtime_r(&t, &tm)) return 0;\012    return (V)((int64_t)tm.tm_gmtoff * 1000);\012}\012\012// ---- random numbers ----\012\012// Bytes from the system's generator, which no one can predict.\012static void vow_random_fill(unsigned char *out, size_t n) {\012    size_t done = 0;\012    while (done < n) {\012        size_t k = n - done < 256 \? n - done : 256;\012        if (getentropy(out + done, k) != 0) break;\012        done += k;\012    }\012    if (done == n) return;\012    FILE *f = fopen(\"/dev/urandom\", \"rb\");\012    if (!f || fread(out + done, 1, n - done, f) != n - done) vow_panic(\"no source of random numbers\");\012    fclose(f);\012}\012\012static unsigned char vow_random_buf[256];\012static size_t vow_random_pos = sizeof vow_random_buf;\012\012static uint64_t vow_random_u64(void) {\012    if (vow_random_pos + 8 > sizeof vow_random_buf) {\012        vow_random_fill(vow_random_buf, sizeof vow_random_buf);\012        vow_random_pos = 0;\012    }\012    uint64_t r;\012    memcpy(&r, vow_random_buf + vow_random_pos, 8);\012    // A number is given out once: it does not stay in memory.\012    memset(vow_random_buf + vow_random_pos, 0, 8);\012    vow_random_pos += 8;\012    return r;\012}\012\012// random_below(n): each of 0 .. n-1 equally likely.\012static V vrandom_below_at(V n, VOW_AT) {\012    VOW_REQUIRE(VI(n) > 0, \"random_below bound not above zero\");\012    uint64_t bound = (uint64_t)VI(n);\012    if (bound == 0) return 0;\012    // Numbers below the threshold are left out, so that what remains is a whole number\012    // of ranges of size bound.\012    uint64_t threshold = (0 - bound) % bound;\012    for (;;) {\012        uint64_t r = vow_random_u64();\012        if (r >= threshold) return (V)(r % bound);\012    }\012}\012\012#define vrandom_below(n) vrandom_below_at((n), __FILE__, __LINE__)\012\012static V vrandom_bytes_at(V n, VOW_AT) {\012    VOW_REQUIRE(VI(n) >= 0, \"random_bytes length negative\");\012    int64_t len = VI(n) > 0 \? VI(n) : 0;\012    V s = vow_obj(VK_STR, 0, 0, 0, sizeof(VStr) + (size_t)len + 1);\012    VS(s)->len = len;\012    vow_random_fill((unsigned char *)VS(s)->data, (size_t)len);\012    VS(s)->data[len] = 0;\012    return s;\012}\012\012#define vrandom_bytes(n) vrandom_bytes_at((n), __FILE__, __LINE__)\012\012// ---- network ----\012\012// A Conn or a Listener is a struct of one Int, a number the runtime gave out for a\012// socket it holds. The number is not a file descriptor: it names a place in this table\012// and the use that place is in, so a number that was made up, or one whose socket has\012// been closed, names nothing, and no program reaches a descriptor it did not open.\012typedef struct {\012    int fd;\012    int kind; // 0: free; 1: a connection; 2: a listener\012    uint32_t use;\012} VowSocket;\012\012static VowSocket *vow_sockets = NULL;\012static int64_t vow_sockets_len = 0;\012\012static V vow_socket_new(int fd, int kind) {\012    int64_t at = 0;\012    while (at < vow_sockets_len && vow_sockets[at].kind != 0) at++;\012    if (at == vow_sockets_len) {\012        int64_t n = vow_sockets_len \? vow_sockets_len * 2 : 16;\012        vow_sockets = (VowSocket *)vow_xrealloc(vow_sockets, sizeof(VowSocket) * (size_t)n);\012        memset(vow_sockets + vow_sockets_len, 0, sizeof(VowSocket) * (size_t)(n - vow_sockets_len));\012        vow_sockets_len = n;\012    }\012    vow_sockets[at].fd = fd;\012    vow_sockets[at].kind = kind;\012    vow_sockets[at].use++;\012    V r = vow_fields(1, 0);\012    VP(r)[0] = (V)(((int64_t)vow_sockets[at].use << 31) | at);\012    return r;\012}\012\012// The place a Conn or Listener names, or NULL if it names none of that kind (0: any).\012static VowSocket *vow_socket_of(V handle, int kind) {\012    int64_t id = VI(VP(handle)[0]);\012    int64_t at = id & 0x7fffffff;\012    if (id < 0 || at >= vow_sockets_len) return NULL;\012    VowSocket *k = &vow_sockets[at];\012    if (k->kind == 0 || (kind != 0 && k->kind != kind) || (int64_t)k->use != (id >> 31)) return NULL;\012    return k;\012}\012\012// Whether the descriptor can be read (or, with out set, written) within ms\012// milliseconds; below zero is no limit.\012static int vow_fd_ready(int fd, int out, int64_t ms) {\012    if (fd >= FD_SETSIZE) return 1;\012    for (;;) {\012        fd_set fds;\012        FD_ZERO(&fds);\012        FD_SET(fd, &fds);\012        struct timeval tv;\012        tv.tv_sec = (time_t)(ms / 1000);\012        tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);\012        int r = select(fd + 1, out \? NULL : &fds, out \? &fds : NULL, NULL, ms < 0 \? NULL : &tv);\012        if (r < 0 && errno == EINTR) continue;\012        return r != 0;\012    }\012}\012\012// The addresses of a host and port, for connecting or (passive) for listening.\012static struct addrinfo *vow_addresses(V host, V port, int passive) {\012    if (VI(port) < 0 || VI(port) > 65535) {\012        vow_fail(\"the port is not between 0 and 65535\");\012        return NULL;\012    }\012    if (!vow_cpath(host)) {\012        vow_fail(\"the host name has a zero byte in it\");\012        return NULL;\012    }\012    char service[8];\012    snprintf(service, sizeof service, \"%d\", (int)VI(port));\012    struct addrinfo hints, *found = NULL;\012    memset(&hints, 0, sizeof hints);\012    hints.ai_family = AF_UNSPEC;\012    hints.ai_socktype = SOCK_STREAM;\012    hints.ai_flags = passive \? AI_PASSIVE : 0;\012    const char *name = VS(host)->len > 0 \? VS(host)->data : NULL;\012    int e = getaddrinfo(name, service, &hints, &found);\012    if (e != 0) {\012        vow_fail(gai_strerror(e));\012        return NULL;\012    }\012    return found;\012}\012\012// tcp_connect(host, port, timeout_ms): each address of the host in turn, until one\012// answers. The time limit is for each of them; zero or less is the system's own.\012static V vtcp_connect(V host, V port, V timeout_ms) {\012    vow_flush_stdout();\012    struct addrinfo *found = vow_addresses(host, port, 0);\012    int fd = -1;\012    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {\012        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);\012        if (s < 0) {\012            vow_fail_errno();\012            continue;\012        }\012        int flags = fcntl(s, F_GETFL, 0);\012        fcntl(s, F_SETFL, flags | O_NONBLOCK);\012        int r = connect(s, a->ai_addr, a->ai_addrlen);\012        if (r != 0 && (errno == EINPROGRESS || errno == EINTR)) {\012            int err = 0;\012            socklen_t len = sizeof err;\012            if (!vow_fd_ready(s, 1, VI(timeout_ms) > 0 \? VI(timeout_ms) : -1)) {\012                vow_fail(\"timed out\");\012            } else if (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {\012                vow_fail(strerror(err \? err : errno));\012            } else {\012                r = 0;\012            }\012        } else if (r != 0) {\012            vow_fail_errno();\012        }\012        if (r != 0) {\012            close(s);\012            continue;\012        }\012        fcntl(s, F_SETFL, flags);\012        fd = s;\012    }\012    if (found) freeaddrinfo(found);\012    if (fd < 0) return vnone();\012#ifdef SO_NOSIGPIPE\012    int one = 1;\012    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\012#endif\012    return vsome(vow_socket_new(fd, 1), 1);\012}\012\012// tcp_listen(host, port): \"\" is every address of this machine; port 0 is any free port\012// (tcp_port says which).\012static V vtcp_listen(V host, V port) {\012    struct addrinfo *found = vow_addresses(host, port, 1);\012    int fd = -1;\012    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next) {\012        int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);\012        if (s < 0) continue;\012        int one = 1;\012        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);\012        if (bind(s, a->ai_addr, a->ai_addrlen) != 0 || listen(s, 128) != 0) {\012            vow_fail_errno();\012            close(s);\012            continue;\012        }\012        fd = s;\012    }\012    if (found) freeaddrinfo(found);\012    if (fd < 0) return vnone();\012    return vsome(vow_socket_new(fd, 2), 1);\012}\012\012// tcp_port(listener): the port it listens on, or 0 if it is closed.\012static V vtcp_port(V listener) {\012    VowSocket *k = vow_socket_of(listener, 2);\012    struct sockaddr_storage addr;\012    socklen_t len = sizeof addr;\012    if (!k || getsockname(k->fd, (struct sockaddr *)&addr, &len) != 0) return 0;\012    if (addr.ss_family == AF_INET) return (V)ntohs(((struct sockaddr_in *)&addr)->sin_port);\012    if (addr.ss_family == AF_INET6) return (V)ntohs(((struct sockaddr_in6 *)&addr)->sin6_port);\012    return 0;\012}\012\012// tcp_accept(listener): waits for a connection.\012static V vtcp_accept(V listener) {\012    vow_flush_stdout();\012    VowSocket *k = vow_socket_of(listener, 2);\012    if (!k) {\012        vow_fail(\"the listener is closed\");\012        return vnone();\012    }\012    int fd;\012    do {\012        fd = accept(k->fd, NULL, NULL);\012    } while (fd < 0 && errno == EINTR);\012    if (fd < 0) {\012        vow_fail_errno();\012        return vnone();\012    }\012#ifdef SO_NOSIGPIPE\012    int one = 1;\012    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\012#endif\012    return vsome(vow_socket_new(fd, 1), 1);\012}\012\012// tcp_ready(on, ms): for a Conn, whether a read would not wait (bytes have come, or\012// the other side has closed); for a Listener, whether an accept would not. Waits up to\012// ms milliseconds for that. False for one that is closed.\012static V vtcp_ready(V on, V ms) {\012    vow_flush_stdout();\012    VowSocket *k = vow_socket_of(on, 0);\012    if (!k) return 0;\012    return (V)vow_fd_ready(k->fd, 0, VI(ms) > 0 \? VI(ms) : 0);\012}\012\012// tcp_read(conn, max): up to max bytes, waiting until there is one; \"\" when the other\012// side has closed; None for an error or a closed Conn.\012static V vtcp_read_at(V conn, V max, VOW_AT) {\012    VOW_REQUIRE(VI(max) > 0, \"tcp_read max not above zero\");\012    vow_flush_stdout();\012    VowSocket *k = vow_socket_of(conn, 1);\012    if (!k) vow_fail(\"the connection is closed\");\012    if (!k || VI(max) <= 0) return vnone();\012    size_t want = VI(max) < 65536 \? (size_t)VI(max) : 65536;\012    char *buf = (char *)vow_xmalloc(want);\012    ssize_t got;\012    do {\012        got = recv(k->fd, buf, want, 0);\012    } while (got < 0 && errno == EINTR);\012    if (got < 0) vow_fail_errno();\012    V r = got < 0 \? vnone() : vsome(vstr_new(buf, (int64_t)got), 1);\012    free(buf);\012    return r;\012}\012\012#define vtcp_read(conn, max) vtcp_read_at((conn), (max), __FILE__, __LINE__)\012\012// tcp_write(conn, data): all of data, or false.\012static V vtcp_write(V conn, V data) {\012    VowSocket *k = vow_socket_of(conn, 1);\012    if (!k) {\012        vow_fail(\"the connection is closed\");\012        return 0;\012    }\012    const char *p = VS(data)->data;\012    size_t left = (size_t)VS(data)->len;\012#ifdef MSG_NOSIGNAL\012    int flags = MSG_NOSIGNAL;\012#else\012    int flags = 0;\012#endif\012    while (left > 0) {\012        ssize_t w = send(k->fd, p, left, flags);\012        if (w < 0 && errno == EINTR) continue;\012        if (w <= 0) {\012            vow_fail_errno();\012            return 0;\012        }\012        p += w;\012        left -= (size_t)w;\012    }\012    return 1;\012}\012\012// tcp_close(on): a Conn or a Listener; false if it was closed already.\012static V vtcp_close(V on) {\012    VowSocket *k = vow_socket_of(on, 0);\012    if (!k) {\012        vow_fail(\"it is closed already\");\012        return 0;\012    }\012    close(k->fd);\012    k->kind = 0;\012    return 1;\012}\012\012// ---- extern functions ----\012\012// What a C function returned as text, as a Vow string: a copy, which C may free or\012// change afterwards. A function declared to return String must return text.\012static V vow_from_c_at(const char *text, const char *name, VOW_AT) {\012    if (!text) {\012        char msg[256];\012        snprintf(msg, sizeof msg, \"the C function '%s' returned NULL, and its extern function returns a String\", name);\012        vow_panic_at(vow_f, vow_l, msg);\012    }\012    return vstr_new(text, (int64_t)strlen(text));\012}\012\012#define vow_from_c(text, name) vow_from_c_at((text), (name), __FILE__, __LINE__)\012\012// The same for a function declared to return Option<String>: NULL is None.\012static V vow_from_c_opt(const char *text) {\012    if (!text) return vnone();\012    return vsome(vstr_new(text, (int64_t)strlen(text)), 1);\012}\012\012static V vargs(void) {\012    V l = vlist_empty(1);\012    for (int i = 1; i < vow_argc; i++) l = vlist_push(l, vstr_new(vow_argv[i], (int64_t)strlen(vow_argv[i])));\012    return l;\012}\012\012// Standard input is read through this buffer and not stdio's, so that input_ready can\012// tell whether bytes already read from the descriptor are waiting.\012static char *vow_in_buf = NULL;\012static size_t vow_in_cap = 0, vow_in_pos = 0, vow_in_len = 0;\012static int vow_in_ended = 0;\012\012// Reads more of standard input after what is waiting: 0 at its end (or on an error,\012// which ends it).\012static int vow_in_fill(void) {\012    if (vow_in_ended) return 0;\012    // What the program has printed is written out before it waits for input (a prompt\012    // is seen before its answer is read), and only then: a program that reads and\012    // prints line by line does not write each line out by itself.\012    fflush(stdout);\012    if (vow_in_pos > 0) {\012        memmove(vow_in_buf, vow_in_buf + vow_in_pos, vow_in_len - vow_in_pos);\012        vow_in_len -= vow_in_pos;\012        vow_in_pos = 0;\012    }\012    if (vow_in_len == vow_in_cap) {\012        vow_in_cap = vow_in_cap \? vow_in_cap * 2 : 65536;\012        vow_in_buf = (char *)vow_xrealloc(vow_in_buf, vow_in_cap);\012    }\012    for (;;) {\012        ssize_t k = read(0, vow_in_buf + vow_in_len, vow_in_cap - vow_in_len);\012        if (k < 0 && errno == EINTR) continue;\012        if (k <= 0) {\012            vow_in_ended = 1;\012            return 0;\012        }\012", 15996},
+    {"        vow_in_len += (size_t)k;\012        return 1;\012    }\012}\012\012// read_line and read_bytes flush stdout first, so a prompt or a response is out before\012// the program waits.\012static V vread_line(void) {\012    size_t seen = 0;\012    for (;;) {\012        size_t have = vow_in_len - vow_in_pos;\012        char *from = vow_in_buf + vow_in_pos;\012        char *nl = have > seen \? (char *)memchr(from + seen, '\\n', have - seen) : NULL;\012        if (nl) {\012            V s = vstr_new(from, (int64_t)(nl - from));\012            vow_in_pos += (size_t)(nl - from) + 1;\012            return vsome(s, 1);\012        }\012        seen = have;\012        if (!vow_in_fill()) break;\012    }\012    // The end of input: what is left is a last line without a newline.\012    size_t have = vow_in_len - vow_in_pos;\012    if (have == 0) return vnone();\012    V s = vstr_new(vow_in_buf + vow_in_pos, (int64_t)have);\012    vow_in_pos = vow_in_len;\012    return vsome(s, 1);\012}\012\012// Up to n bytes (fewer at the end of input).\012static V vread_bytes(V n) {\012    size_t want = VI(n) > 0 \? (size_t)VI(n) : 0;\012    while (vow_in_len - vow_in_pos < want && vow_in_fill()) {\012    }\012    size_t got = vow_in_len - vow_in_pos;\012    if (got > want) got = want;\012    V s = vstr_new(vow_in_buf + vow_in_pos, (int64_t)got);\012    vow_in_pos += got;\012    return s;\012}\012\012// input_ready(ms): whether a read of standard input would have something to give (or\012// would find its end) without waiting, once up to ms milliseconds have passed.\012static V vinput_ready(V ms) {\012    if (vow_in_pos < vow_in_len || vow_in_ended) return (V)1;\012    fflush(stdout);\012    int64_t wait = VI(ms) > 0 \? VI(ms) : 0;\012    for (;;) {\012        fd_set fds;\012        FD_ZERO(&fds);\012        FD_SET(0, &fds);\012        struct timeval tv;\012        tv.tv_sec = (time_t)(wait / 1000);\012        tv.tv_usec = (suseconds_t)((wait % 1000) * 1000);\012        int r = select(1, &fds, NULL, NULL, &tv);\012        if (r < 0 && errno == EINTR) continue;\012        // An error (standard input is closed, say) is found by the read.\012        return (V)(r != 0);\012    }\012}\012\012static V vgetenv(V name) {\012    const char *v = getenv(VS(name)->data);\012    if (!v) return vnone();\012    return vsome(vstr_new(v, (int64_t)strlen(v)), 1);\012}\012\012static __attribute__((noreturn)) void vexit(V code) {\012    vow_flush_stdout();\012    exit((int)VI(code));\012}\012\012// run(argv, input): stdin comes from a temporary file (in $TMPDIR, or /tmp) so that\012// large inputs and outputs cannot deadlock on full pipes, or from /dev/null when there\012// is no input; stdout is captured, stderr is inherited. The code is -1 when the\012// command could not be started or did not exit by itself.\012static V vrun(V argv, V input) {\012    int64_t n = VL(argv)->len;\012    V out = vow_fields(2, 2);\012    VP(out)[0] = (V)(int64_t)-1;\012    int in_fd = -1;\012    if (n > 0 && VS(input)->len == 0) {\012        in_fd = open(\"/dev/null\", O_RDONLY);\012    } else if (n > 0) {\012        const char *dir = getenv(\"TMPDIR\");\012        if (!dir || !*dir) dir = \"/tmp\";\012        size_t dlen = strlen(dir);\012        char *tmpl = (char *)vow_xmalloc(dlen + 32);\012        snprintf(tmpl, dlen + 32, \"%s/vow-run-XXXXXX\", dir);\012        in_fd = mkstemp(tmpl);\012        if (in_fd >= 0) {\012            unlink(tmpl);\012            const char *data = VS(input)->data;\012            size_t left = (size_t)VS(input)->len;\012            while (left > 0) {\012                ssize_t w = write(in_fd, data, left);\012                if (w < 0 && errno == EINTR) continue;\012                if (w <= 0) break;\012                data += w;\012                left -= (size_t)w;\012            }\012            if (left > 0 || lseek(in_fd, 0, SEEK_SET) != 0) {\012                close(in_fd);\012                in_fd = -1;\012            }\012        }\012        free(tmpl);\012    }\012    int pfd[2];\012    if (in_fd < 0 || pipe(pfd) != 0) {\012        if (in_fd >= 0) close(in_fd);\012        VP(out)[1] = vstr_new(\"\", 0);\012        return out;\012    }\012    // Before the fork: the child must not allocate.\012    char **av = (char **)vow_xmalloc(sizeof(char *) * (size_t)(n + 1));\012    for (int64_t i = 0; i < n; i++) av[i] = VS(VB(VL(argv)->buf)->items[i])->data;\012    av[n] = 0;\012    fflush(stdout);\012    pid_t pid = fork();\012    if (pid == 0) {\012        dup2(in_fd, 0);\012        dup2(pfd[1], 1);\012        close(pfd[0]);\012        close(pfd[1]);\012        close(in_fd);\012        execvp(av[0], av);\012        _exit(127);\012    }\012    free(av);\012    close(pfd[1]);\012    close(in_fd);\012    if (pid < 0) {\012        close(pfd[0]);\012        VP(out)[1] = vstr_new(\"\", 0);\012        return out;\012    }\012    size_t cap = 4096, len = 0;\012    char *buf = (char *)vow_xmalloc(cap);\012    for (;;) {\012        if (len == cap) buf = (char *)vow_xrealloc(buf, cap *= 2);\012        ssize_t k = read(pfd[0], buf + len, cap - len);\012        if (k < 0 && errno == EINTR) continue;\012        if (k <= 0) break;\012        len += (size_t)k;\012    }\012    close(pfd[0]);\012    int status = 0;\012    pid_t done;\012    do {\012        done = waitpid(pid, &status, 0);\012    } while (done < 0 && errno == EINTR);\012    if (done == pid && WIFEXITED(status)) VP(out)[0] = (V)(int64_t)WEXITSTATUS(status);\012    VP(out)[1] = vstr_new(buf, (int64_t)len);\012    free(buf);\012    return out;\012}\012\012// run_attached(argv): the command runs with this program's standard input, output and\012// error, and this program waits for it. While it waits it ignores the interrupt and\012// quit signals, which a terminal sends to both (as C's system() does), so that it\012// outlives the command and can clean up after it. The result is the command's exit\012// status: 127 when it was not found, -1 when it could not be started or was ended by a\012// signal.\012static V vrun_attached(V argv) {\012    int64_t n = VL(argv)->len;\012    if (n == 0) return (V)(int64_t)-1;\012    char **av = (char **)vow_xmalloc(sizeof(char *) * (size_t)(n + 1));\012    for (int64_t i = 0; i < n; i++) av[i] = VS(VB(VL(argv)->buf)->items[i])->data;\012    av[n] = 0;\012    fflush(stdout);\012    struct sigaction ignore, old_int, old_quit;\012    memset(&ignore, 0, sizeof ignore);\012    ignore.sa_handler = SIG_IGN;\012    sigemptyset(&ignore.sa_mask);\012    sigaction(SIGINT, &ignore, &old_int);\012    sigaction(SIGQUIT, &ignore, &old_quit);\012    pid_t pid = fork();\012    if (pid == 0) {\012        sigaction(SIGINT, &old_int, 0);\012        sigaction(SIGQUIT, &old_quit, 0);\012        execvp(av[0], av);\012        _exit(127);\012    }\012    free(av);\012    int64_t code = -1;\012    if (pid > 0) {\012        int status = 0;\012        pid_t done;\012        do {\012            done = waitpid(pid, &status, 0);\012        } while (done < 0 && errno == EINTR);\012        if (done == pid && WIFEXITED(status)) code = WEXITSTATUS(status);\012    }\012    sigaction(SIGINT, &old_int, 0);\012    sigaction(SIGQUIT, &old_quit, 0);\012    return (V)code;\012}\012\012#endif\012", 6624},
 };
 
 int main(int argc, char **argv) {
     vow_guard_stack(&argc);
     vow_argc = argc;
     vow_argv = argv;
-    for (int64_t i = 0; i < 1787; i++) vow_s[i] = vow_immortal(vstr_new(vow_lit[i].text, vow_lit[i].len));
+    for (int64_t i = 0; i < 1803; i++) vow_s[i] = vow_immortal(vstr_new(vow_lit[i].text, vow_lit[i].len));
     f_main();
     vow_flush_stdout();
     vow_report_leaks();
@@ -19910,94 +19928,148 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t128;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[218])) {
+    if (vstr_eq(t24, vow_s[538])) {
         V t129 = l_v0;
         V t130 = VP(t129)[0];
-        vdup(vow_s[538]);
-        V t131 = vstr_append_n(vow_s[538], 2, (V[]){t130, vow_s[143]});
-        V t132 = f_owned_tmp(l_g, t131, 1);
-        vdrop(t131);
+        V t131 = l_v1;
+        V t132 = VP(t131)[0];
+        vdup(vow_s[539]);
+        V t133 = vstr_append_n(vow_s[539], 4, (V[]){t130, vow_s[147], t132, vow_s[143]});
+        V t134 = f_owned_tmp(l_g, t133, 1);
+        vdrop(t133);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t132;
+        return t134;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[540])) {
+        V t135 = l_v0;
+        V t136 = VP(t135)[0];
+        V t137 = l_v1;
+        V t138 = VP(t137)[0];
+        vdup(vow_s[541]);
+        V t139 = vstr_append_n(vow_s[541], 4, (V[]){t136, vow_s[147], t138, vow_s[143]});
+        V t140 = f_owned_tmp(l_g, t139, 1);
+        vdrop(t139);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t140;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[542])) {
+        V t141 = l_v0;
+        V t142 = VP(t141)[0];
+        V t143 = l_v1;
+        V t144 = VP(t143)[0];
+        vdup(vow_s[543]);
+        V t145 = vstr_append_n(vow_s[543], 4, (V[]){t142, vow_s[147], t144, vow_s[143]});
+        V t146 = f_owned_tmp(l_g, t145, 1);
+        vdrop(t145);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t146;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[218])) {
+        V t147 = l_v0;
+        V t148 = VP(t147)[0];
+        vdup(vow_s[544]);
+        V t149 = vstr_append_n(vow_s[544], 2, (V[]){t148, vow_s[143]});
+        V t150 = f_owned_tmp(l_g, t149, 1);
+        vdrop(t149);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t150;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[6])) {
-        V t133 = l_v0;
-        V t134 = VP(t133)[0];
-        vdup(vow_s[539]);
-        V t135 = vstr_append_n(vow_s[539], 2, (V[]){t134, vow_s[143]});
-        V t136 = f_owned_tmp(l_g, t135, 1);
-        vdrop(t135);
+        V t151 = l_v0;
+        V t152 = VP(t151)[0];
+        vdup(vow_s[545]);
+        V t153 = vstr_append_n(vow_s[545], 2, (V[]){t152, vow_s[143]});
+        V t154 = f_owned_tmp(l_g, t153, 1);
+        vdrop(t153);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t136;
+        return t154;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[213])) {
-        V t137 = l_t0;
-        V t138 = f_map_flags(t137);
-        V l_f = t138;
+        V t155 = l_t0;
+        V t156 = f_map_flags(t155);
+        V l_f = t156;
         V l_kh = 0;
         V l_vh = 0;
-        V t139 = l_t0;
-        vdup(t139);
-        V t140 = t139;
-        V t141 = VP(t140)[0];
-        if (t141 == 6) {
-            V l_k = VP(t140)[1];
-            V l_v = VP(t140)[2];
-            V t143 = l_k;
-            V t144 = f_is_heap(t143);
-            l_kh = t144;
-            V t145 = l_v;
-            V t146 = f_is_heap(t145);
-            l_vh = t146;
-            goto done_t142;
+        V t157 = l_t0;
+        vdup(t157);
+        V t158 = t157;
+        V t159 = VP(t158)[0];
+        if (t159 == 6) {
+            V l_k = VP(t158)[1];
+            V l_v = VP(t158)[2];
+            V t161 = l_k;
+            V t162 = f_is_heap(t161);
+            l_kh = t162;
+            V t163 = l_v;
+            V t164 = f_is_heap(t163);
+            l_vh = t164;
+            goto done_t160;
         }
-        if (t141 == 7) {
-            V l_k = VP(t140)[1];
-            V l_v = VP(t140)[2];
-            V t147 = l_k;
-            V t148 = f_is_heap(t147);
-            l_kh = t148;
-            V t149 = l_v;
-            V t150 = f_is_heap(t149);
-            l_vh = t150;
-            goto done_t142;
+        if (t159 == 7) {
+            V l_k = VP(t158)[1];
+            V l_v = VP(t158)[2];
+            V t165 = l_k;
+            V t166 = f_is_heap(t165);
+            l_kh = t166;
+            V t167 = l_v;
+            V t168 = f_is_heap(t167);
+            l_vh = t168;
+            goto done_t160;
         }
         {
         }
-        done_t142: ;
-        vdrop(t140);
-        V t151 = l_v0;
-        V t152 = f_take(l_g, t151, 1);
-        V l_m = t152;
-        V t153 = l_v1;
-        V t154 = l_kh;
-        V t155 = f_take(l_g, t153, t154);
-        V l_k = t155;
-        V t156 = l_v2;
-        V t157 = l_vh;
-        V t158 = f_take(l_g, t156, t157);
-        V l_x = t158;
-        V t159 = l_t0;
-        V t160 = f_map_ops(t159);
-        V t161 = l_m;
-        V t162 = l_k;
-        V t163 = l_x;
-        V t164 = l_f;
-        V t165 = vstr_append_n(t160, 9, (V[]){vow_s[238], t161, vow_s[147], t162, vow_s[147], t163, vow_s[147], t164, vow_s[143]});
-        V t166 = f_owned_tmp(l_g, t165, 1);
-        vdrop(t165);
+        done_t160: ;
+        vdrop(t158);
+        V t169 = l_v0;
+        V t170 = f_take(l_g, t169, 1);
+        V l_m = t170;
+        V t171 = l_v1;
+        V t172 = l_kh;
+        V t173 = f_take(l_g, t171, t172);
+        V l_k = t173;
+        V t174 = l_v2;
+        V t175 = l_vh;
+        V t176 = f_take(l_g, t174, t175);
+        V l_x = t176;
+        V t177 = l_t0;
+        V t178 = f_map_ops(t177);
+        V t179 = l_m;
+        V t180 = l_k;
+        V t181 = l_x;
+        V t182 = l_f;
+        V t183 = vstr_append_n(t178, 9, (V[]){vow_s[238], t179, vow_s[147], t180, vow_s[147], t181, vow_s[147], t182, vow_s[143]});
+        V t184 = f_owned_tmp(l_g, t183, 1);
+        vdrop(t183);
         vdrop(l_x);
         vdrop(l_k);
         vdrop(l_m);
@@ -20008,7 +20080,7 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t166;
+        return t184;
         vdrop(l_x);
         vdrop(l_k);
         vdrop(l_m);
@@ -20016,20 +20088,20 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[214])) {
-        V t167 = l_v0;
-        V t168 = f_take(l_g, t167, 1);
-        V l_m = t168;
-        V t169 = l_t0;
-        V t170 = f_map_ops(t169);
-        V t171 = l_m;
-        V t172 = l_v1;
-        V t173 = VP(t172)[0];
-        V t174 = l_t0;
-        V t175 = f_map_flags(t174);
-        V t176 = vstr_append_n(t170, 7, (V[]){vow_s[540], t171, vow_s[147], t173, vow_s[147], t175, vow_s[143]});
-        V t177 = f_owned_tmp(l_g, t176, 1);
-        vdrop(t176);
-        vdrop(t175);
+        V t185 = l_v0;
+        V t186 = f_take(l_g, t185, 1);
+        V l_m = t186;
+        V t187 = l_t0;
+        V t188 = f_map_ops(t187);
+        V t189 = l_m;
+        V t190 = l_v1;
+        V t191 = VP(t190)[0];
+        V t192 = l_t0;
+        V t193 = f_map_flags(t192);
+        V t194 = vstr_append_n(t188, 7, (V[]){vow_s[546], t189, vow_s[147], t191, vow_s[147], t193, vow_s[143]});
+        V t195 = f_owned_tmp(l_g, t194, 1);
+        vdrop(t194);
+        vdrop(t193);
         vdrop(l_m);
         vdrop(l_rt);
         vdrop(l_s0);
@@ -20037,258 +20109,181 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t177;
+        return t195;
         vdrop(l_m);
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[514])) {
-        V t178 = l_t0;
-        V t179 = f_map_ops(t178);
-        V t180 = l_v0;
-        V t181 = VP(t180)[0];
-        V t182 = l_v1;
-        V t183 = VP(t182)[0];
-        V t184 = l_t0;
-        V t185 = f_map_flags(t184);
-        V t186 = vstr_append_n(t179, 7, (V[]){vow_s[541], t181, vow_s[147], t183, vow_s[147], t185, vow_s[143]});
-        V t187 = f_owned_tmp(l_g, t186, 1);
-        vdrop(t186);
-        vdrop(t185);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t187;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[542])) {
-        V t188 = l_t0;
-        V t189 = f_map_ops(t188);
-        V t190 = l_v0;
-        V t191 = VP(t190)[0];
-        V t192 = l_v1;
-        V t193 = VP(t192)[0];
-        V t194 = l_t0;
-        V t195 = f_map_flags(t194);
-        V t196 = vstr_append_n(t189, 7, (V[]){vow_s[515], t191, vow_s[147], t193, vow_s[147], t195, vow_s[143]});
-        V t197 = f_bind(l_g, t196);
-        V t198 = f_plain_val(t197);
-        vdrop(t197);
-        vdrop(t196);
-        vdrop(t195);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t198;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[543])) {
-        V t199 = l_t0;
-        V t200 = f_map_ops(t199);
-        V t201 = l_v0;
-        V t202 = VP(t201)[0];
-        V t203 = l_t0;
-        V t204 = f_map_flags(t203);
-        V t205 = vstr_append_n(t200, 5, (V[]){vow_s[544], t202, vow_s[147], t204, vow_s[143]});
-        V t206 = f_owned_tmp(l_g, t205, 1);
-        vdrop(t205);
+        V t196 = l_t0;
+        V t197 = f_map_ops(t196);
+        V t198 = l_v0;
+        V t199 = VP(t198)[0];
+        V t200 = l_v1;
+        V t201 = VP(t200)[0];
+        V t202 = l_t0;
+        V t203 = f_map_flags(t202);
+        V t204 = vstr_append_n(t197, 7, (V[]){vow_s[547], t199, vow_s[147], t201, vow_s[147], t203, vow_s[143]});
+        V t205 = f_owned_tmp(l_g, t204, 1);
         vdrop(t204);
+        vdrop(t203);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t206;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[545])) {
-        V t207 = vdup((*l_g));
-        V t208 = l_e;
-        V t209 = VP(t208)[1];
-        V t210 = l_v0;
-        V t211 = VP(t210)[0];
-        vdup(vow_s[251]);
-        V t212 = vstr_append_n(vow_s[251], 2, (V[]){t211, vow_s[252]});
-        V t213 = f_panic_at(t207, t209, t212);
-        V t214 = f_line(l_g, t213);
-        (void)t214;
-        vdrop(t213);
-        vdrop(t212);
-        vdrop(t207);
-        V t215 = f_plain_val(vow_s[220]);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t215;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[546])) {
-        V t216 = l_v0;
-        V t217 = VP(t216)[0];
-        vdup(vow_s[547]);
-        V t218 = vstr_append_n(vow_s[547], 2, (V[]){t217, vow_s[156]});
-        V t219 = f_line(l_g, t218);
-        (void)t219;
-        vdrop(t218);
-        V t220 = f_plain_val(vow_s[220]);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t220;
+        return t205;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[548])) {
-        V t221 = l_v0;
-        V t222 = VP(t221)[0];
-        vdup(vow_s[549]);
-        V t223 = vstr_append_n(vow_s[549], 2, (V[]){t222, vow_s[143]});
-        V t224 = f_bind(l_g, t223);
-        V t225 = f_plain_val(t224);
-        vdrop(t224);
-        vdrop(t223);
+        V t206 = l_t0;
+        V t207 = f_map_ops(t206);
+        V t208 = l_v0;
+        V t209 = VP(t208)[0];
+        V t210 = l_v1;
+        V t211 = VP(t210)[0];
+        V t212 = l_t0;
+        V t213 = f_map_flags(t212);
+        V t214 = vstr_append_n(t207, 7, (V[]){vow_s[515], t209, vow_s[147], t211, vow_s[147], t213, vow_s[143]});
+        V t215 = f_bind(l_g, t214);
+        V t216 = f_plain_val(t215);
+        vdrop(t215);
+        vdrop(t214);
+        vdrop(t213);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t225;
+        return t216;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[550])) {
-        V t226 = l_v0;
-        V t227 = VP(t226)[0];
-        vdup(vow_s[551]);
-        V t228 = vstr_append_n(vow_s[551], 2, (V[]){t227, vow_s[143]});
-        V t229 = f_bind(l_g, t228);
-        V t230 = f_plain_val(t229);
-        vdrop(t229);
-        vdrop(t228);
+    if (vstr_eq(t24, vow_s[549])) {
+        V t217 = l_t0;
+        V t218 = f_map_ops(t217);
+        V t219 = l_v0;
+        V t220 = VP(t219)[0];
+        V t221 = l_t0;
+        V t222 = f_map_flags(t221);
+        V t223 = vstr_append_n(t218, 5, (V[]){vow_s[550], t220, vow_s[147], t222, vow_s[143]});
+        V t224 = f_owned_tmp(l_g, t223, 1);
+        vdrop(t223);
+        vdrop(t222);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t230;
+        return t224;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[551])) {
+        V t225 = vdup((*l_g));
+        V t226 = l_e;
+        V t227 = VP(t226)[1];
+        V t228 = l_v0;
+        V t229 = VP(t228)[0];
+        vdup(vow_s[251]);
+        V t230 = vstr_append_n(vow_s[251], 2, (V[]){t229, vow_s[252]});
+        V t231 = f_panic_at(t225, t227, t230);
+        V t232 = f_line(l_g, t231);
+        (void)t232;
+        vdrop(t231);
+        vdrop(t230);
+        vdrop(t225);
+        V t233 = f_plain_val(vow_s[220]);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t233;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[552])) {
-        V t231 = l_v0;
-        V t232 = VP(t231)[0];
+        V t234 = l_v0;
+        V t235 = VP(t234)[0];
         vdup(vow_s[553]);
-        V t233 = vstr_append_n(vow_s[553], 2, (V[]){t232, vow_s[143]});
-        V t234 = f_owned_tmp(l_g, t233, 1);
-        vdrop(t233);
+        V t236 = vstr_append_n(vow_s[553], 2, (V[]){t235, vow_s[156]});
+        V t237 = f_line(l_g, t236);
+        (void)t237;
+        vdrop(t236);
+        V t238 = f_plain_val(vow_s[220]);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t234;
+        return t238;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[554])) {
-        V t235 = l_v0;
-        V t236 = VP(t235)[0];
-        V t237 = l_v1;
-        V t238 = VP(t237)[0];
+        V t239 = l_v0;
+        V t240 = VP(t239)[0];
         vdup(vow_s[555]);
-        V t239 = vstr_append_n(vow_s[555], 4, (V[]){t236, vow_s[147], t238, vow_s[143]});
-        V t240 = f_bind(l_g, t239);
-        V t241 = f_plain_val(t240);
-        vdrop(t240);
-        vdrop(t239);
+        V t241 = vstr_append_n(vow_s[555], 2, (V[]){t240, vow_s[143]});
+        V t242 = f_bind(l_g, t241);
+        V t243 = f_plain_val(t242);
+        vdrop(t242);
+        vdrop(t241);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t241;
+        return t243;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[556])) {
-        V t242 = f_owned_tmp(l_g, vow_s[557], 1);
+        V t244 = l_v0;
+        V t245 = VP(t244)[0];
+        vdup(vow_s[557]);
+        V t246 = vstr_append_n(vow_s[557], 2, (V[]){t245, vow_s[143]});
+        V t247 = f_bind(l_g, t246);
+        V t248 = f_plain_val(t247);
+        vdrop(t247);
+        vdrop(t246);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t242;
+        return t248;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[558])) {
-        V t243 = l_v0;
-        V t244 = VP(t243)[0];
+        V t249 = l_v0;
+        V t250 = VP(t249)[0];
         vdup(vow_s[559]);
-        V t245 = vstr_append_n(vow_s[559], 2, (V[]){t244, vow_s[143]});
-        V t246 = f_bind(l_g, t245);
-        V t247 = f_plain_val(t246);
-        vdrop(t246);
-        vdrop(t245);
+        V t251 = vstr_append_n(vow_s[559], 2, (V[]){t250, vow_s[143]});
+        V t252 = f_owned_tmp(l_g, t251, 1);
+        vdrop(t251);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t247;
+        return t252;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[560])) {
-        V t248 = l_v0;
-        V t249 = VP(t248)[0];
+        V t253 = l_v0;
+        V t254 = VP(t253)[0];
+        V t255 = l_v1;
+        V t256 = VP(t255)[0];
         vdup(vow_s[561]);
-        V t250 = vstr_append_n(vow_s[561], 2, (V[]){t249, vow_s[143]});
-        V t251 = f_owned_tmp(l_g, t250, 1);
-        vdrop(t250);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t251;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[562])) {
-        V t252 = l_v0;
-        V t253 = VP(t252)[0];
-        vdup(vow_s[563]);
-        V t254 = vstr_append_n(vow_s[563], 2, (V[]){t253, vow_s[143]});
-        V t255 = f_owned_tmp(l_g, t254, 1);
-        vdrop(t254);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t255;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[564])) {
-        V t256 = l_v0;
-        V t257 = VP(t256)[0];
-        vdup(vow_s[565]);
-        V t258 = vstr_append_n(vow_s[565], 2, (V[]){t257, vow_s[143]});
-        V t259 = f_owned_tmp(l_g, t258, 1);
+        V t257 = vstr_append_n(vow_s[561], 4, (V[]){t254, vow_s[147], t256, vow_s[143]});
+        V t258 = f_bind(l_g, t257);
+        V t259 = f_plain_val(t258);
         vdrop(t258);
+        vdrop(t257);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
@@ -20298,8 +20293,8 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t259;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[566])) {
-        V t260 = f_owned_tmp(l_g, vow_s[567], 1);
+    if (vstr_eq(t24, vow_s[562])) {
+        V t260 = f_owned_tmp(l_g, vow_s[563], 1);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
@@ -20309,11 +20304,11 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t260;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[568])) {
+    if (vstr_eq(t24, vow_s[564])) {
         V t261 = l_v0;
         V t262 = VP(t261)[0];
-        vdup(vow_s[569]);
-        V t263 = vstr_append_n(vow_s[569], 2, (V[]){t262, vow_s[143]});
+        vdup(vow_s[565]);
+        V t263 = vstr_append_n(vow_s[565], 2, (V[]){t262, vow_s[143]});
         V t264 = f_bind(l_g, t263);
         V t265 = f_plain_val(t264);
         vdrop(t264);
@@ -20327,11 +20322,11 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t265;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[570])) {
+    if (vstr_eq(t24, vow_s[566])) {
         V t266 = l_v0;
         V t267 = VP(t266)[0];
-        vdup(vow_s[571]);
-        V t268 = vstr_append_n(vow_s[571], 2, (V[]){t267, vow_s[143]});
+        vdup(vow_s[567]);
+        V t268 = vstr_append_n(vow_s[567], 2, (V[]){t267, vow_s[143]});
         V t269 = f_owned_tmp(l_g, t268, 1);
         vdrop(t268);
         vdrop(l_rt);
@@ -20343,11 +20338,11 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t269;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[572])) {
+    if (vstr_eq(t24, vow_s[568])) {
         V t270 = l_v0;
         V t271 = VP(t270)[0];
-        vdup(vow_s[531]);
-        V t272 = vstr_append_n(vow_s[531], 2, (V[]){t271, vow_s[143]});
+        vdup(vow_s[569]);
+        V t272 = vstr_append_n(vow_s[569], 2, (V[]){t271, vow_s[143]});
         V t273 = f_owned_tmp(l_g, t272, 1);
         vdrop(t272);
         vdrop(l_rt);
@@ -20359,31 +20354,42 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t273;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[573])) {
+    if (vstr_eq(t24, vow_s[570])) {
         V t274 = l_v0;
         V t275 = VP(t274)[0];
-        V t276 = l_v1;
-        V t277 = VP(t276)[0];
-        vdup(vow_s[574]);
-        V t278 = vstr_append_n(vow_s[574], 4, (V[]){t275, vow_s[147], t277, vow_s[143]});
-        V t279 = f_owned_tmp(l_g, t278, 1);
-        vdrop(t278);
+        vdup(vow_s[571]);
+        V t276 = vstr_append_n(vow_s[571], 2, (V[]){t275, vow_s[143]});
+        V t277 = f_owned_tmp(l_g, t276, 1);
+        vdrop(t276);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t279;
+        return t277;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[575])) {
-        V t280 = l_v0;
-        V t281 = VP(t280)[0];
-        vdup(vow_s[576]);
-        V t282 = vstr_append_n(vow_s[576], 2, (V[]){t281, vow_s[143]});
-        V t283 = f_owned_tmp(l_g, t282, 1);
+    if (vstr_eq(t24, vow_s[572])) {
+        V t278 = f_owned_tmp(l_g, vow_s[573], 1);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t278;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[574])) {
+        V t279 = l_v0;
+        V t280 = VP(t279)[0];
+        vdup(vow_s[575]);
+        V t281 = vstr_append_n(vow_s[575], 2, (V[]){t280, vow_s[143]});
+        V t282 = f_bind(l_g, t281);
+        V t283 = f_plain_val(t282);
         vdrop(t282);
+        vdrop(t281);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
@@ -20393,14 +20399,12 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t283;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[577])) {
+    if (vstr_eq(t24, vow_s[576])) {
         V t284 = l_v0;
         V t285 = VP(t284)[0];
-        vdup(vow_s[578]);
-        V t286 = vstr_append_n(vow_s[578], 2, (V[]){t285, vow_s[143]});
-        V t287 = f_bind(l_g, t286);
-        V t288 = f_plain_val(t287);
-        vdrop(t287);
+        vdup(vow_s[577]);
+        V t286 = vstr_append_n(vow_s[577], 2, (V[]){t285, vow_s[143]});
+        V t287 = f_owned_tmp(l_g, t286, 1);
         vdrop(t286);
         vdrop(l_rt);
         vdrop(l_s0);
@@ -20408,35 +20412,33 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t288;
+        return t287;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[579])) {
-        V t289 = l_v0;
-        V t290 = VP(t289)[0];
-        vdup(vow_s[580]);
-        V t291 = vstr_append_n(vow_s[580], 2, (V[]){t290, vow_s[143]});
-        V t292 = f_bind(l_g, t291);
-        V t293 = f_plain_val(t292);
-        vdrop(t292);
-        vdrop(t291);
+    if (vstr_eq(t24, vow_s[578])) {
+        V t288 = l_v0;
+        V t289 = VP(t288)[0];
+        vdup(vow_s[531]);
+        V t290 = vstr_append_n(vow_s[531], 2, (V[]){t289, vow_s[143]});
+        V t291 = f_owned_tmp(l_g, t290, 1);
+        vdrop(t290);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t293;
+        return t291;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[581])) {
-        V t294 = l_v0;
+    if (vstr_eq(t24, vow_s[579])) {
+        V t292 = l_v0;
+        V t293 = VP(t292)[0];
+        V t294 = l_v1;
         V t295 = VP(t294)[0];
-        vdup(vow_s[582]);
-        V t296 = vstr_append_n(vow_s[582], 2, (V[]){t295, vow_s[143]});
-        V t297 = f_bind(l_g, t296);
-        V t298 = f_plain_val(t297);
-        vdrop(t297);
+        vdup(vow_s[580]);
+        V t296 = vstr_append_n(vow_s[580], 4, (V[]){t293, vow_s[147], t295, vow_s[143]});
+        V t297 = f_owned_tmp(l_g, t296, 1);
         vdrop(t296);
         vdrop(l_rt);
         vdrop(l_s0);
@@ -20444,528 +20446,544 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t298;
+        return t297;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[581])) {
+        V t298 = l_v0;
+        V t299 = VP(t298)[0];
+        vdup(vow_s[582]);
+        V t300 = vstr_append_n(vow_s[582], 2, (V[]){t299, vow_s[143]});
+        V t301 = f_owned_tmp(l_g, t300, 1);
+        vdrop(t300);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t301;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[583])) {
-        V t299 = l_v0;
-        V t300 = VP(t299)[0];
+        V t302 = l_v0;
+        V t303 = VP(t302)[0];
         vdup(vow_s[584]);
-        V t301 = vstr_append_n(vow_s[584], 2, (V[]){t300, vow_s[143]});
-        V t302 = f_bind(l_g, t301);
-        V t303 = f_plain_val(t302);
-        vdrop(t302);
-        vdrop(t301);
+        V t304 = vstr_append_n(vow_s[584], 2, (V[]){t303, vow_s[143]});
+        V t305 = f_bind(l_g, t304);
+        V t306 = f_plain_val(t305);
+        vdrop(t305);
+        vdrop(t304);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t303;
+        return t306;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[585])) {
-        V t304 = l_v0;
-        V t305 = VP(t304)[0];
+        V t307 = l_v0;
+        V t308 = VP(t307)[0];
         vdup(vow_s[586]);
-        V t306 = vstr_append_n(vow_s[586], 2, (V[]){t305, vow_s[143]});
-        V t307 = f_bind(l_g, t306);
-        V t308 = f_plain_val(t307);
-        vdrop(t307);
-        vdrop(t306);
+        V t309 = vstr_append_n(vow_s[586], 2, (V[]){t308, vow_s[143]});
+        V t310 = f_bind(l_g, t309);
+        V t311 = f_plain_val(t310);
+        vdrop(t310);
+        vdrop(t309);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t308;
+        return t311;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[587])) {
-        V t309 = l_v0;
-        V t310 = VP(t309)[0];
+        V t312 = l_v0;
+        V t313 = VP(t312)[0];
         vdup(vow_s[588]);
-        V t311 = vstr_append_n(vow_s[588], 2, (V[]){t310, vow_s[143]});
-        V t312 = f_bind(l_g, t311);
-        V t313 = f_plain_val(t312);
-        vdrop(t312);
-        vdrop(t311);
+        V t314 = vstr_append_n(vow_s[588], 2, (V[]){t313, vow_s[143]});
+        V t315 = f_bind(l_g, t314);
+        V t316 = f_plain_val(t315);
+        vdrop(t315);
+        vdrop(t314);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t313;
+        return t316;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[589])) {
-        V t314 = l_v0;
-        V t315 = VP(t314)[0];
+        V t317 = l_v0;
+        V t318 = VP(t317)[0];
         vdup(vow_s[590]);
-        V t316 = vstr_append_n(vow_s[590], 2, (V[]){t315, vow_s[143]});
-        V t317 = f_owned_tmp(l_g, t316, 1);
-        vdrop(t316);
+        V t319 = vstr_append_n(vow_s[590], 2, (V[]){t318, vow_s[143]});
+        V t320 = f_bind(l_g, t319);
+        V t321 = f_plain_val(t320);
+        vdrop(t320);
+        vdrop(t319);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t317;
+        return t321;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[591])) {
-        V t318 = l_v0;
-        V t319 = VP(t318)[0];
+        V t322 = l_v0;
+        V t323 = VP(t322)[0];
         vdup(vow_s[592]);
-        V t320 = vstr_append_n(vow_s[592], 2, (V[]){t319, vow_s[143]});
-        V t321 = f_bind(l_g, t320);
-        V t322 = f_plain_val(t321);
-        vdrop(t321);
-        vdrop(t320);
+        V t324 = vstr_append_n(vow_s[592], 2, (V[]){t323, vow_s[143]});
+        V t325 = f_bind(l_g, t324);
+        V t326 = f_plain_val(t325);
+        vdrop(t325);
+        vdrop(t324);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t322;
+        return t326;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[593])) {
-        V t323 = l_v0;
-        V t324 = VP(t323)[0];
+        V t327 = l_v0;
+        V t328 = VP(t327)[0];
         vdup(vow_s[594]);
-        V t325 = vstr_append_n(vow_s[594], 2, (V[]){t324, vow_s[143]});
-        V t326 = f_bind(l_g, t325);
-        V t327 = f_plain_val(t326);
-        vdrop(t326);
-        vdrop(t325);
+        V t329 = vstr_append_n(vow_s[594], 2, (V[]){t328, vow_s[143]});
+        V t330 = f_bind(l_g, t329);
+        V t331 = f_plain_val(t330);
+        vdrop(t330);
+        vdrop(t329);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t327;
+        return t331;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[595])) {
-        V t328 = l_v0;
-        V t329 = VP(t328)[0];
+        V t332 = l_v0;
+        V t333 = VP(t332)[0];
         vdup(vow_s[596]);
-        V t330 = vstr_append_n(vow_s[596], 2, (V[]){t329, vow_s[143]});
-        V t331 = f_bind(l_g, t330);
-        V t332 = f_plain_val(t331);
-        vdrop(t331);
-        vdrop(t330);
+        V t334 = vstr_append_n(vow_s[596], 2, (V[]){t333, vow_s[143]});
+        V t335 = f_owned_tmp(l_g, t334, 1);
+        vdrop(t334);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t332;
+        return t335;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[597])) {
-        V t333 = l_v0;
-        V t334 = VP(t333)[0];
+        V t336 = l_v0;
+        V t337 = VP(t336)[0];
         vdup(vow_s[598]);
-        V t335 = vstr_append_n(vow_s[598], 2, (V[]){t334, vow_s[143]});
-        V t336 = f_bind(l_g, t335);
-        V t337 = f_plain_val(t336);
-        vdrop(t336);
-        vdrop(t335);
+        V t338 = vstr_append_n(vow_s[598], 2, (V[]){t337, vow_s[143]});
+        V t339 = f_bind(l_g, t338);
+        V t340 = f_plain_val(t339);
+        vdrop(t339);
+        vdrop(t338);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t337;
+        return t340;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[599])) {
-        V t338 = l_v0;
-        V t339 = VP(t338)[0];
+        V t341 = l_v0;
+        V t342 = VP(t341)[0];
         vdup(vow_s[600]);
-        V t340 = vstr_append_n(vow_s[600], 2, (V[]){t339, vow_s[143]});
-        V t341 = f_bind(l_g, t340);
-        V t342 = f_plain_val(t341);
-        vdrop(t341);
-        vdrop(t340);
+        V t343 = vstr_append_n(vow_s[600], 2, (V[]){t342, vow_s[143]});
+        V t344 = f_bind(l_g, t343);
+        V t345 = f_plain_val(t344);
+        vdrop(t344);
+        vdrop(t343);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t342;
+        return t345;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[601])) {
-        V t343 = l_v0;
-        V t344 = VP(t343)[0];
+        V t346 = l_v0;
+        V t347 = VP(t346)[0];
         vdup(vow_s[602]);
-        V t345 = vstr_append_n(vow_s[602], 2, (V[]){t344, vow_s[143]});
-        V t346 = f_bind(l_g, t345);
-        V t347 = f_plain_val(t346);
-        vdrop(t346);
-        vdrop(t345);
+        V t348 = vstr_append_n(vow_s[602], 2, (V[]){t347, vow_s[143]});
+        V t349 = f_bind(l_g, t348);
+        V t350 = f_plain_val(t349);
+        vdrop(t349);
+        vdrop(t348);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t347;
+        return t350;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[603])) {
-        V t348 = l_v0;
-        V t349 = VP(t348)[0];
+        V t351 = l_v0;
+        V t352 = VP(t351)[0];
         vdup(vow_s[604]);
-        V t350 = vstr_append_n(vow_s[604], 2, (V[]){t349, vow_s[143]});
-        V t351 = f_bind(l_g, t350);
-        V t352 = f_plain_val(t351);
-        vdrop(t351);
-        vdrop(t350);
+        V t353 = vstr_append_n(vow_s[604], 2, (V[]){t352, vow_s[143]});
+        V t354 = f_bind(l_g, t353);
+        V t355 = f_plain_val(t354);
+        vdrop(t354);
+        vdrop(t353);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t352;
+        return t355;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[605])) {
-        V t353 = l_v0;
-        V t354 = VP(t353)[0];
+        V t356 = l_v0;
+        V t357 = VP(t356)[0];
         vdup(vow_s[606]);
-        V t355 = vstr_append_n(vow_s[606], 2, (V[]){t354, vow_s[143]});
-        V t356 = f_bind(l_g, t355);
-        V t357 = f_plain_val(t356);
-        vdrop(t356);
-        vdrop(t355);
+        V t358 = vstr_append_n(vow_s[606], 2, (V[]){t357, vow_s[143]});
+        V t359 = f_bind(l_g, t358);
+        V t360 = f_plain_val(t359);
+        vdrop(t359);
+        vdrop(t358);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t357;
+        return t360;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[607])) {
-        V t358 = l_v0;
-        V t359 = VP(t358)[0];
+        V t361 = l_v0;
+        V t362 = VP(t361)[0];
         vdup(vow_s[608]);
-        V t360 = vstr_append_n(vow_s[608], 2, (V[]){t359, vow_s[143]});
-        V t361 = f_bind(l_g, t360);
-        V t362 = f_plain_val(t361);
-        vdrop(t361);
-        vdrop(t360);
+        V t363 = vstr_append_n(vow_s[608], 2, (V[]){t362, vow_s[143]});
+        V t364 = f_bind(l_g, t363);
+        V t365 = f_plain_val(t364);
+        vdrop(t364);
+        vdrop(t363);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t362;
+        return t365;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[609])) {
-        V t363 = l_v0;
-        V t364 = VP(t363)[0];
+        V t366 = l_v0;
+        V t367 = VP(t366)[0];
         vdup(vow_s[610]);
-        V t365 = vstr_append_n(vow_s[610], 2, (V[]){t364, vow_s[143]});
-        V t366 = f_bind(l_g, t365);
-        V t367 = f_plain_val(t366);
-        vdrop(t366);
-        vdrop(t365);
+        V t368 = vstr_append_n(vow_s[610], 2, (V[]){t367, vow_s[143]});
+        V t369 = f_bind(l_g, t368);
+        V t370 = f_plain_val(t369);
+        vdrop(t369);
+        vdrop(t368);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t367;
+        return t370;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[611])) {
-        V t368 = l_v0;
-        V t369 = VP(t368)[0];
+        V t371 = l_v0;
+        V t372 = VP(t371)[0];
         vdup(vow_s[612]);
-        V t370 = vstr_append_n(vow_s[612], 2, (V[]){t369, vow_s[143]});
-        V t371 = f_bind(l_g, t370);
-        V t372 = f_plain_val(t371);
-        vdrop(t371);
-        vdrop(t370);
+        V t373 = vstr_append_n(vow_s[612], 2, (V[]){t372, vow_s[143]});
+        V t374 = f_bind(l_g, t373);
+        V t375 = f_plain_val(t374);
+        vdrop(t374);
+        vdrop(t373);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t372;
+        return t375;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[613])) {
-        V t373 = l_v0;
-        V t374 = VP(t373)[0];
+        V t376 = l_v0;
+        V t377 = VP(t376)[0];
         vdup(vow_s[614]);
-        V t375 = vstr_append_n(vow_s[614], 2, (V[]){t374, vow_s[143]});
-        V t376 = f_bind(l_g, t375);
-        V t377 = f_plain_val(t376);
-        vdrop(t376);
-        vdrop(t375);
+        V t378 = vstr_append_n(vow_s[614], 2, (V[]){t377, vow_s[143]});
+        V t379 = f_bind(l_g, t378);
+        V t380 = f_plain_val(t379);
+        vdrop(t379);
+        vdrop(t378);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t377;
+        return t380;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[615])) {
-        V t378 = l_v0;
-        V t379 = VP(t378)[0];
+        V t381 = l_v0;
+        V t382 = VP(t381)[0];
         vdup(vow_s[616]);
-        V t380 = vstr_append_n(vow_s[616], 2, (V[]){t379, vow_s[143]});
-        V t381 = f_bind(l_g, t380);
-        V t382 = f_plain_val(t381);
-        vdrop(t381);
-        vdrop(t380);
+        V t383 = vstr_append_n(vow_s[616], 2, (V[]){t382, vow_s[143]});
+        V t384 = f_bind(l_g, t383);
+        V t385 = f_plain_val(t384);
+        vdrop(t384);
+        vdrop(t383);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t382;
+        return t385;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[617])) {
-        V t383 = l_v0;
-        V t384 = VP(t383)[0];
+        V t386 = l_v0;
+        V t387 = VP(t386)[0];
         vdup(vow_s[618]);
-        V t385 = vstr_append_n(vow_s[618], 2, (V[]){t384, vow_s[143]});
-        V t386 = f_bind(l_g, t385);
-        V t387 = f_plain_val(t386);
-        vdrop(t386);
-        vdrop(t385);
+        V t388 = vstr_append_n(vow_s[618], 2, (V[]){t387, vow_s[143]});
+        V t389 = f_bind(l_g, t388);
+        V t390 = f_plain_val(t389);
+        vdrop(t389);
+        vdrop(t388);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t387;
+        return t390;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[619])) {
-        V t388 = l_v0;
-        V t389 = VP(t388)[0];
+        V t391 = l_v0;
+        V t392 = VP(t391)[0];
         vdup(vow_s[620]);
-        V t390 = vstr_append_n(vow_s[620], 2, (V[]){t389, vow_s[143]});
-        V t391 = f_bind(l_g, t390);
-        V t392 = f_plain_val(t391);
-        vdrop(t391);
-        vdrop(t390);
+        V t393 = vstr_append_n(vow_s[620], 2, (V[]){t392, vow_s[143]});
+        V t394 = f_bind(l_g, t393);
+        V t395 = f_plain_val(t394);
+        vdrop(t394);
+        vdrop(t393);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t392;
+        return t395;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[621])) {
-        V t393 = l_v0;
-        V t394 = VP(t393)[0];
+        V t396 = l_v0;
+        V t397 = VP(t396)[0];
         vdup(vow_s[622]);
-        V t395 = vstr_append_n(vow_s[622], 2, (V[]){t394, vow_s[143]});
-        V t396 = f_bind(l_g, t395);
-        V t397 = f_plain_val(t396);
-        vdrop(t396);
-        vdrop(t395);
+        V t398 = vstr_append_n(vow_s[622], 2, (V[]){t397, vow_s[143]});
+        V t399 = f_bind(l_g, t398);
+        V t400 = f_plain_val(t399);
+        vdrop(t399);
+        vdrop(t398);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t397;
+        return t400;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[623])) {
-        V t398 = l_v0;
-        V t399 = VP(t398)[0];
-        V t400 = l_v1;
-        V t401 = VP(t400)[0];
+        V t401 = l_v0;
+        V t402 = VP(t401)[0];
         vdup(vow_s[624]);
-        V t402 = vstr_append_n(vow_s[624], 4, (V[]){t399, vow_s[147], t401, vow_s[143]});
-        V t403 = f_bind(l_g, t402);
-        V t404 = f_plain_val(t403);
+        V t403 = vstr_append_n(vow_s[624], 2, (V[]){t402, vow_s[143]});
+        V t404 = f_bind(l_g, t403);
+        V t405 = f_plain_val(t404);
+        vdrop(t404);
         vdrop(t403);
-        vdrop(t402);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t404;
+        return t405;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[625])) {
-        V t405 = l_v0;
-        V t406 = VP(t405)[0];
-        V t407 = l_v1;
-        V t408 = VP(t407)[0];
+        V t406 = l_v0;
+        V t407 = VP(t406)[0];
         vdup(vow_s[626]);
-        V t409 = vstr_append_n(vow_s[626], 4, (V[]){t406, vow_s[147], t408, vow_s[143]});
-        V t410 = f_bind(l_g, t409);
-        V t411 = f_plain_val(t410);
-        vdrop(t410);
+        V t408 = vstr_append_n(vow_s[626], 2, (V[]){t407, vow_s[143]});
+        V t409 = f_bind(l_g, t408);
+        V t410 = f_plain_val(t409);
         vdrop(t409);
+        vdrop(t408);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t411;
+        return t410;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[627])) {
-        V t412 = l_v0;
-        V t413 = VP(t412)[0];
+        V t411 = l_v0;
+        V t412 = VP(t411)[0];
         vdup(vow_s[628]);
-        V t414 = vstr_append_n(vow_s[628], 2, (V[]){t413, vow_s[143]});
-        V t415 = f_bind(l_g, t414);
-        V t416 = f_plain_val(t415);
-        vdrop(t415);
+        V t413 = vstr_append_n(vow_s[628], 2, (V[]){t412, vow_s[143]});
+        V t414 = f_bind(l_g, t413);
+        V t415 = f_plain_val(t414);
         vdrop(t414);
+        vdrop(t413);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t416;
+        return t415;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[629])) {
-        V t417 = l_v0;
-        V t418 = VP(t417)[0];
+        V t416 = l_v0;
+        V t417 = VP(t416)[0];
+        V t418 = l_v1;
+        V t419 = VP(t418)[0];
         vdup(vow_s[630]);
-        V t419 = vstr_append_n(vow_s[630], 2, (V[]){t418, vow_s[143]});
-        V t420 = f_bind(l_g, t419);
-        V t421 = f_plain_val(t420);
+        V t420 = vstr_append_n(vow_s[630], 4, (V[]){t417, vow_s[147], t419, vow_s[143]});
+        V t421 = f_bind(l_g, t420);
+        V t422 = f_plain_val(t421);
+        vdrop(t421);
         vdrop(t420);
-        vdrop(t419);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t421;
+        return t422;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[631])) {
-        V t422 = l_v0;
-        V t423 = VP(t422)[0];
-        V t424 = l_v1;
-        V t425 = VP(t424)[0];
+        V t423 = l_v0;
+        V t424 = VP(t423)[0];
+        V t425 = l_v1;
+        V t426 = VP(t425)[0];
         vdup(vow_s[632]);
-        V t426 = vstr_append_n(vow_s[632], 4, (V[]){t423, vow_s[147], t425, vow_s[143]});
-        V t427 = f_bind(l_g, t426);
-        V t428 = f_plain_val(t427);
+        V t427 = vstr_append_n(vow_s[632], 4, (V[]){t424, vow_s[147], t426, vow_s[143]});
+        V t428 = f_bind(l_g, t427);
+        V t429 = f_plain_val(t428);
+        vdrop(t428);
         vdrop(t427);
-        vdrop(t426);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t428;
+        return t429;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[633])) {
-        V t429 = l_v0;
-        V t430 = VP(t429)[0];
-        V t431 = l_v1;
-        V t432 = VP(t431)[0];
+        V t430 = l_v0;
+        V t431 = VP(t430)[0];
         vdup(vow_s[634]);
-        V t433 = vstr_append_n(vow_s[634], 4, (V[]){t430, vow_s[147], t432, vow_s[143]});
-        V t434 = f_bind(l_g, t433);
-        V t435 = f_plain_val(t434);
-        vdrop(t434);
+        V t432 = vstr_append_n(vow_s[634], 2, (V[]){t431, vow_s[143]});
+        V t433 = f_bind(l_g, t432);
+        V t434 = f_plain_val(t433);
         vdrop(t433);
+        vdrop(t432);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t435;
+        return t434;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[635])) {
-        V t436 = l_v0;
-        V t437 = VP(t436)[0];
-        V t438 = l_v1;
-        V t439 = VP(t438)[0];
-        V t440 = l_v2;
-        V t441 = VP(t440)[0];
+        V t435 = l_v0;
+        V t436 = VP(t435)[0];
         vdup(vow_s[636]);
-        V t442 = vstr_append_n(vow_s[636], 6, (V[]){t437, vow_s[147], t439, vow_s[147], t441, vow_s[143]});
-        V t443 = f_owned_tmp(l_g, t442, 1);
-        vdrop(t442);
+        V t437 = vstr_append_n(vow_s[636], 2, (V[]){t436, vow_s[143]});
+        V t438 = f_bind(l_g, t437);
+        V t439 = f_plain_val(t438);
+        vdrop(t438);
+        vdrop(t437);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t443;
+        return t439;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[637])) {
-        V t444 = l_v0;
-        V t445 = VP(t444)[0];
-        V t446 = l_v1;
-        V t447 = VP(t446)[0];
+        V t440 = l_v0;
+        V t441 = VP(t440)[0];
+        V t442 = l_v1;
+        V t443 = VP(t442)[0];
         vdup(vow_s[638]);
-        V t448 = vstr_append_n(vow_s[638], 4, (V[]){t445, vow_s[147], t447, vow_s[143]});
-        V t449 = f_owned_tmp(l_g, t448, 1);
-        vdrop(t448);
+        V t444 = vstr_append_n(vow_s[638], 4, (V[]){t441, vow_s[147], t443, vow_s[143]});
+        V t445 = f_bind(l_g, t444);
+        V t446 = f_plain_val(t445);
+        vdrop(t445);
+        vdrop(t444);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t449;
+        return t446;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[639])) {
-        V t450 = l_v0;
-        V t451 = VP(t450)[0];
+        V t447 = l_v0;
+        V t448 = VP(t447)[0];
+        V t449 = l_v1;
+        V t450 = VP(t449)[0];
         vdup(vow_s[640]);
-        V t452 = vstr_append_n(vow_s[640], 2, (V[]){t451, vow_s[143]});
-        V t453 = f_owned_tmp(l_g, t452, 1);
+        V t451 = vstr_append_n(vow_s[640], 4, (V[]){t448, vow_s[147], t450, vow_s[143]});
+        V t452 = f_bind(l_g, t451);
+        V t453 = f_plain_val(t452);
         vdrop(t452);
+        vdrop(t451);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
@@ -20980,75 +20998,63 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         V t455 = VP(t454)[0];
         V t456 = l_v1;
         V t457 = VP(t456)[0];
+        V t458 = l_v2;
+        V t459 = VP(t458)[0];
         vdup(vow_s[642]);
-        V t458 = vstr_append_n(vow_s[642], 4, (V[]){t455, vow_s[147], t457, vow_s[143]});
-        V t459 = f_owned_tmp(l_g, t458, 1);
-        vdrop(t458);
+        V t460 = vstr_append_n(vow_s[642], 6, (V[]){t455, vow_s[147], t457, vow_s[147], t459, vow_s[143]});
+        V t461 = f_owned_tmp(l_g, t460, 1);
+        vdrop(t460);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t459;
+        return t461;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[643])) {
-        V t460 = l_v0;
-        V t461 = VP(t460)[0];
-        V t462 = l_v1;
+        V t462 = l_v0;
         V t463 = VP(t462)[0];
+        V t464 = l_v1;
+        V t465 = VP(t464)[0];
         vdup(vow_s[644]);
-        V t464 = vstr_append_n(vow_s[644], 4, (V[]){t461, vow_s[147], t463, vow_s[143]});
-        V t465 = f_bind(l_g, t464);
-        V t466 = f_plain_val(t465);
-        vdrop(t465);
-        vdrop(t464);
+        V t466 = vstr_append_n(vow_s[644], 4, (V[]){t463, vow_s[147], t465, vow_s[143]});
+        V t467 = f_owned_tmp(l_g, t466, 1);
+        vdrop(t466);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t466;
+        return t467;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[645])) {
-        V t467 = l_v0;
-        V t468 = VP(t467)[0];
-        V t469 = l_v1;
-        V t470 = VP(t469)[0];
+        V t468 = l_v0;
+        V t469 = VP(t468)[0];
         vdup(vow_s[646]);
-        V t471 = vstr_append_n(vow_s[646], 4, (V[]){t468, vow_s[147], t470, vow_s[143]});
-        V t472 = f_bind(l_g, t471);
-        V t473 = f_plain_val(t472);
-        vdrop(t472);
-        vdrop(t471);
+        V t470 = vstr_append_n(vow_s[646], 2, (V[]){t469, vow_s[143]});
+        V t471 = f_owned_tmp(l_g, t470, 1);
+        vdrop(t470);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t473;
+        return t471;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[647])) {
-        V t474 = f_bind(l_g, vow_s[648]);
-        V t475 = f_plain_val(t474);
-        vdrop(t474);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t475;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[649])) {
-        V t476 = f_bind(l_g, vow_s[650]);
-        V t477 = f_plain_val(t476);
+        V t472 = l_v0;
+        V t473 = VP(t472)[0];
+        V t474 = l_v1;
+        V t475 = VP(t474)[0];
+        vdup(vow_s[648]);
+        V t476 = vstr_append_n(vow_s[648], 4, (V[]){t473, vow_s[147], t475, vow_s[143]});
+        V t477 = f_owned_tmp(l_g, t476, 1);
         vdrop(t476);
         vdrop(l_rt);
         vdrop(l_s0);
@@ -21059,62 +21065,62 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t477;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[651])) {
+    if (vstr_eq(t24, vow_s[649])) {
         V t478 = l_v0;
         V t479 = VP(t478)[0];
-        vdup(vow_s[652]);
-        V t480 = vstr_append_n(vow_s[652], 2, (V[]){t479, vow_s[143]});
-        V t481 = f_owned_tmp(l_g, t480, 1);
-        vdrop(t480);
+        V t480 = l_v1;
+        V t481 = VP(t480)[0];
+        vdup(vow_s[650]);
+        V t482 = vstr_append_n(vow_s[650], 4, (V[]){t479, vow_s[147], t481, vow_s[143]});
+        V t483 = f_bind(l_g, t482);
+        V t484 = f_plain_val(t483);
+        vdrop(t483);
+        vdrop(t482);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t481;
+        return t484;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[651])) {
+        V t485 = l_v0;
+        V t486 = VP(t485)[0];
+        V t487 = l_v1;
+        V t488 = VP(t487)[0];
+        vdup(vow_s[652]);
+        V t489 = vstr_append_n(vow_s[652], 4, (V[]){t486, vow_s[147], t488, vow_s[143]});
+        V t490 = f_bind(l_g, t489);
+        V t491 = f_plain_val(t490);
+        vdrop(t490);
+        vdrop(t489);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t491;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[653])) {
-        V t482 = l_v0;
-        V t483 = VP(t482)[0];
-        vdup(vow_s[654]);
-        V t484 = vstr_append_n(vow_s[654], 2, (V[]){t483, vow_s[143]});
-        V t485 = f_owned_tmp(l_g, t484, 1);
-        vdrop(t484);
+        V t492 = f_bind(l_g, vow_s[654]);
+        V t493 = f_plain_val(t492);
+        vdrop(t492);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t485;
+        return t493;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[655])) {
-        V t486 = l_v0;
-        V t487 = VP(t486)[0];
-        vdup(vow_s[656]);
-        V t488 = vstr_append_n(vow_s[656], 2, (V[]){t487, vow_s[143]});
-        V t489 = f_owned_tmp(l_g, t488, 1);
-        vdrop(t488);
-        vdrop(l_rt);
-        vdrop(l_s0);
-        vdrop(l_t0);
-        vdrop(l_v2);
-        vdrop(l_v1);
-        vdrop(l_v0);
-        return t489;
-        goto done_t25;
-    }
-    if (vstr_eq(t24, vow_s[4])) {
-        V t490 = l_v0;
-        V t491 = VP(t490)[0];
-        V t492 = l_v1;
-        V t493 = VP(t492)[0];
-        vdup(vow_s[657]);
-        V t494 = vstr_append_n(vow_s[657], 4, (V[]){t491, vow_s[147], t493, vow_s[143]});
-        V t495 = f_owned_tmp(l_g, t494, 1);
+        V t494 = f_bind(l_g, vow_s[656]);
+        V t495 = f_plain_val(t494);
         vdrop(t494);
         vdrop(l_rt);
         vdrop(l_s0);
@@ -21125,14 +21131,12 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         return t495;
         goto done_t25;
     }
-    if (vstr_eq(t24, vow_s[658])) {
+    if (vstr_eq(t24, vow_s[657])) {
         V t496 = l_v0;
         V t497 = VP(t496)[0];
-        vdup(vow_s[659]);
-        V t498 = vstr_append_n(vow_s[659], 2, (V[]){t497, vow_s[143]});
-        V t499 = f_bind(l_g, t498);
-        V t500 = f_plain_val(t499);
-        vdrop(t499);
+        vdup(vow_s[658]);
+        V t498 = vstr_append_n(vow_s[658], 2, (V[]){t497, vow_s[143]});
+        V t499 = f_owned_tmp(l_g, t498, 1);
         vdrop(t498);
         vdrop(l_rt);
         vdrop(l_s0);
@@ -21140,61 +21144,129 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t500;
+        return t499;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[659])) {
+        V t500 = l_v0;
+        V t501 = VP(t500)[0];
+        vdup(vow_s[660]);
+        V t502 = vstr_append_n(vow_s[660], 2, (V[]){t501, vow_s[143]});
+        V t503 = f_owned_tmp(l_g, t502, 1);
+        vdrop(t502);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t503;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[661])) {
+        V t504 = l_v0;
+        V t505 = VP(t504)[0];
+        vdup(vow_s[662]);
+        V t506 = vstr_append_n(vow_s[662], 2, (V[]){t505, vow_s[143]});
+        V t507 = f_owned_tmp(l_g, t506, 1);
+        vdrop(t506);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t507;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[4])) {
+        V t508 = l_v0;
+        V t509 = VP(t508)[0];
+        V t510 = l_v1;
+        V t511 = VP(t510)[0];
+        vdup(vow_s[663]);
+        V t512 = vstr_append_n(vow_s[663], 4, (V[]){t509, vow_s[147], t511, vow_s[143]});
+        V t513 = f_owned_tmp(l_g, t512, 1);
+        vdrop(t512);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t513;
+        goto done_t25;
+    }
+    if (vstr_eq(t24, vow_s[664])) {
+        V t514 = l_v0;
+        V t515 = VP(t514)[0];
+        vdup(vow_s[665]);
+        V t516 = vstr_append_n(vow_s[665], 2, (V[]){t515, vow_s[143]});
+        V t517 = f_bind(l_g, t516);
+        V t518 = f_plain_val(t517);
+        vdrop(t517);
+        vdrop(t516);
+        vdrop(l_rt);
+        vdrop(l_s0);
+        vdrop(l_t0);
+        vdrop(l_v2);
+        vdrop(l_v1);
+        vdrop(l_v0);
+        return t518;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[508])) {
-        V t501 = l_v0;
-        V t502 = VP(t501)[0];
-        vdup(vow_s[660]);
-        V t503 = vstr_append_n(vow_s[660], 2, (V[]){t502, vow_s[661]});
-        V t504 = f_bind(l_g, t503);
-        V t505 = f_plain_val(t504);
-        vdrop(t504);
-        vdrop(t503);
+        V t519 = l_v0;
+        V t520 = VP(t519)[0];
+        vdup(vow_s[666]);
+        V t521 = vstr_append_n(vow_s[666], 2, (V[]){t520, vow_s[667]});
+        V t522 = f_bind(l_g, t521);
+        V t523 = f_plain_val(t522);
+        vdrop(t522);
+        vdrop(t521);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t505;
+        return t523;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[509])) {
-        V t506 = l_v0;
-        V t507 = VP(t506)[0];
-        vdup(vow_s[660]);
-        V t508 = vstr_append_n(vow_s[660], 2, (V[]){t507, vow_s[662]});
-        V t509 = f_bind(l_g, t508);
-        V t510 = f_plain_val(t509);
-        vdrop(t509);
-        vdrop(t508);
+        V t524 = l_v0;
+        V t525 = VP(t524)[0];
+        vdup(vow_s[666]);
+        V t526 = vstr_append_n(vow_s[666], 2, (V[]){t525, vow_s[668]});
+        V t527 = f_bind(l_g, t526);
+        V t528 = f_plain_val(t527);
+        vdrop(t527);
+        vdrop(t526);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t510;
+        return t528;
         goto done_t25;
     }
     if (vstr_eq(t24, vow_s[507])) {
-        V t511 = l_v1;
-        V t512 = l_rh;
-        V t513 = f_take(l_g, t511, t512);
-        V l_d = t513;
-        V t514 = l_v0;
-        V t515 = VP(t514)[0];
-        V t516 = l_d;
-        V t517 = l_rh;
-        V t518 = f_flag(t517);
-        vdup(vow_s[663]);
-        V t519 = vstr_append_n(vow_s[663], 6, (V[]){t515, vow_s[147], t516, vow_s[147], t518, vow_s[143]});
-        V t520 = l_rh;
-        V t521 = f_owned_tmp(l_g, t519, t520);
-        vdrop(t519);
-        vdrop(t518);
+        V t529 = l_v1;
+        V t530 = l_rh;
+        V t531 = f_take(l_g, t529, t530);
+        V l_d = t531;
+        V t532 = l_v0;
+        V t533 = VP(t532)[0];
+        V t534 = l_d;
+        V t535 = l_rh;
+        V t536 = f_flag(t535);
+        vdup(vow_s[669]);
+        V t537 = vstr_append_n(vow_s[669], 6, (V[]){t533, vow_s[147], t534, vow_s[147], t536, vow_s[143]});
+        V t538 = l_rh;
+        V t539 = f_owned_tmp(l_g, t537, t538);
+        vdrop(t537);
+        vdrop(t536);
         vdrop(l_d);
         vdrop(l_rt);
         vdrop(l_s0);
@@ -21202,19 +21274,19 @@ static V f_gen_builtin(V * l_g, V l_e, V l_name, V l_p, V l_pe) {
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t521;
+        return t539;
         vdrop(l_d);
         goto done_t25;
     }
     {
-        V t522 = f_plain_val(vow_s[220]);
+        V t540 = f_plain_val(vow_s[220]);
         vdrop(l_rt);
         vdrop(l_s0);
         vdrop(l_t0);
         vdrop(l_v2);
         vdrop(l_v1);
         vdrop(l_v0);
-        return t522;
+        return t540;
     }
     done_t25: ;
     vdrop(l_rt);
@@ -21240,8 +21312,8 @@ static V f_ty_show(V l_t) {
         goto done_t3;
     }
     if (t2 == 2) {
-        vdup(vow_s[664]);
-        return vow_s[664];
+        vdup(vow_s[670]);
+        return vow_s[670];
         goto done_t3;
     }
     if (t2 == 3) {
@@ -21250,8 +21322,8 @@ static V f_ty_show(V l_t) {
         goto done_t3;
     }
     if (t2 == 4) {
-        vdup(vow_s[665]);
-        return vow_s[665];
+        vdup(vow_s[671]);
+        return vow_s[671];
         goto done_t3;
     }
     if (t2 == 5) {
@@ -21296,8 +21368,8 @@ static V f_ty_show(V l_t) {
         V l_x = VP(t1)[1];
         V t17 = l_x;
         V t18 = f_ty_show(t17);
-        vdup(vow_s[666]);
-        V t19 = vstr_append_n(vow_s[666], 2, (V[]){t18, vow_s[356]});
+        vdup(vow_s[672]);
+        V t19 = vstr_append_n(vow_s[672], 2, (V[]){t18, vow_s[356]});
         vdrop(t18);
         return t19;
         goto done_t3;
@@ -21408,8 +21480,8 @@ static V f_builtin_params(V l_name) {
     V t1 = l_name;
     if (vstr_eq(t1, vow_s[228])) {
         V t3 = vlist_empty(1);
-        vdup(vow_s[667]);
-        t3 = vlist_push(t3, vow_s[667]);
+        vdup(vow_s[673]);
+        t3 = vlist_push(t3, vow_s[673]);
         V t4 = vow_fields(2, UINT64_C(2));
         VP(t4)[0] = 1;
         VP(t4)[1] = t3;
@@ -21418,10 +21490,10 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[507])) {
         V t5 = vlist_empty(1);
-        vdup(vow_s[668]);
-        t5 = vlist_push(t5, vow_s[668]);
-        vdup(vow_s[669]);
-        t5 = vlist_push(t5, vow_s[669]);
+        vdup(vow_s[674]);
+        t5 = vlist_push(t5, vow_s[674]);
+        vdup(vow_s[675]);
+        t5 = vlist_push(t5, vow_s[675]);
         V t6 = vow_fields(2, UINT64_C(2));
         VP(t6)[0] = 1;
         VP(t6)[1] = t5;
@@ -21430,8 +21502,8 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[508])) {
         V t7 = vlist_empty(1);
-        vdup(vow_s[667]);
-        t7 = vlist_push(t7, vow_s[667]);
+        vdup(vow_s[673]);
+        t7 = vlist_push(t7, vow_s[673]);
         V t8 = vow_fields(2, UINT64_C(2));
         VP(t8)[0] = 1;
         VP(t8)[1] = t7;
@@ -21440,8 +21512,8 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[509])) {
         V t9 = vlist_empty(1);
-        vdup(vow_s[667]);
-        t9 = vlist_push(t9, vow_s[667]);
+        vdup(vow_s[673]);
+        t9 = vlist_push(t9, vow_s[673]);
         V t10 = vow_fields(2, UINT64_C(2));
         VP(t10)[0] = 1;
         VP(t10)[1] = t9;
@@ -21452,8 +21524,8 @@ static V f_builtin_params(V l_name) {
         V t11 = vlist_empty(1);
         vdup(vow_s[274]);
         t11 = vlist_push(t11, vow_s[274]);
-        vdup(vow_s[670]);
-        t11 = vlist_push(t11, vow_s[670]);
+        vdup(vow_s[676]);
+        t11 = vlist_push(t11, vow_s[676]);
         V t12 = vow_fields(2, UINT64_C(2));
         VP(t12)[0] = 1;
         VP(t12)[1] = t11;
@@ -21476,12 +21548,12 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[209])) {
         V t15 = vlist_empty(1);
-        vdup(vow_s[671]);
-        t15 = vlist_push(t15, vow_s[671]);
-        vdup(vow_s[672]);
-        t15 = vlist_push(t15, vow_s[672]);
-        vdup(vow_s[673]);
-        t15 = vlist_push(t15, vow_s[673]);
+        vdup(vow_s[677]);
+        t15 = vlist_push(t15, vow_s[677]);
+        vdup(vow_s[678]);
+        t15 = vlist_push(t15, vow_s[678]);
+        vdup(vow_s[679]);
+        t15 = vlist_push(t15, vow_s[679]);
         V t16 = vow_fields(2, UINT64_C(2));
         VP(t16)[0] = 1;
         VP(t16)[1] = t15;
@@ -21490,10 +21562,10 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[526])) {
         V t17 = vlist_empty(1);
-        vdup(vow_s[674]);
-        t17 = vlist_push(t17, vow_s[674]);
-        vdup(vow_s[675]);
-        t17 = vlist_push(t17, vow_s[675]);
+        vdup(vow_s[680]);
+        t17 = vlist_push(t17, vow_s[680]);
+        vdup(vow_s[681]);
+        t17 = vlist_push(t17, vow_s[681]);
         V t18 = vow_fields(2, UINT64_C(2));
         VP(t18)[0] = 1;
         VP(t18)[1] = t17;
@@ -21502,8 +21574,8 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[528])) {
         V t19 = vlist_empty(1);
-        vdup(vow_s[676]);
-        t19 = vlist_push(t19, vow_s[676]);
+        vdup(vow_s[682]);
+        t19 = vlist_push(t19, vow_s[682]);
         V t20 = vow_fields(2, UINT64_C(2));
         VP(t20)[0] = 1;
         VP(t20)[1] = t19;
@@ -21512,8 +21584,8 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[530])) {
         V t21 = vlist_empty(1);
-        vdup(vow_s[667]);
-        t21 = vlist_push(t21, vow_s[667]);
+        vdup(vow_s[673]);
+        t21 = vlist_push(t21, vow_s[673]);
         V t22 = vow_fields(2, UINT64_C(2));
         VP(t22)[0] = 1;
         VP(t22)[1] = t21;
@@ -21535,128 +21607,134 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[536])) {
         V t26 = vlist_empty(1);
-        vdup(vow_s[677]);
-        t26 = vlist_push(t26, vow_s[677]);
+        vdup(vow_s[683]);
+        t26 = vlist_push(t26, vow_s[683]);
         V t27 = vow_fields(2, UINT64_C(2));
         VP(t27)[0] = 1;
         VP(t27)[1] = t26;
         return t27;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[218])) {
+    if (vstr_eq(t1, vow_s[538])) {
         V t28 = vlist_empty(1);
-        vdup(vow_s[678]);
-        t28 = vlist_push(t28, vow_s[678]);
+        vdup(vow_s[266]);
+        t28 = vlist_push(t28, vow_s[266]);
+        vdup(vow_s[684]);
+        t28 = vlist_push(t28, vow_s[684]);
         V t29 = vow_fields(2, UINT64_C(2));
         VP(t29)[0] = 1;
         VP(t29)[1] = t28;
         return t29;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[213])) {
+    if (vstr_eq(t1, vow_s[540])) {
         V t30 = vlist_empty(1);
-        vdup(vow_s[679]);
-        t30 = vlist_push(t30, vow_s[679]);
-        vdup(vow_s[231]);
-        t30 = vlist_push(t30, vow_s[231]);
-        vdup(vow_s[276]);
-        t30 = vlist_push(t30, vow_s[276]);
+        vdup(vow_s[266]);
+        t30 = vlist_push(t30, vow_s[266]);
+        vdup(vow_s[684]);
+        t30 = vlist_push(t30, vow_s[684]);
         V t31 = vow_fields(2, UINT64_C(2));
         VP(t31)[0] = 1;
         VP(t31)[1] = t30;
         return t31;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[514])) {
+    if (vstr_eq(t1, vow_s[542])) {
         V t32 = vlist_empty(1);
-        vdup(vow_s[679]);
-        t32 = vlist_push(t32, vow_s[679]);
-        vdup(vow_s[231]);
-        t32 = vlist_push(t32, vow_s[231]);
+        vdup(vow_s[266]);
+        t32 = vlist_push(t32, vow_s[266]);
+        vdup(vow_s[684]);
+        t32 = vlist_push(t32, vow_s[684]);
         V t33 = vow_fields(2, UINT64_C(2));
         VP(t33)[0] = 1;
         VP(t33)[1] = t32;
         return t33;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[214])) {
+    if (vstr_eq(t1, vow_s[218])) {
         V t34 = vlist_empty(1);
-        vdup(vow_s[679]);
-        t34 = vlist_push(t34, vow_s[679]);
-        vdup(vow_s[231]);
-        t34 = vlist_push(t34, vow_s[231]);
+        vdup(vow_s[685]);
+        t34 = vlist_push(t34, vow_s[685]);
         V t35 = vow_fields(2, UINT64_C(2));
         VP(t35)[0] = 1;
         VP(t35)[1] = t34;
         return t35;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[542])) {
+    if (vstr_eq(t1, vow_s[213])) {
         V t36 = vlist_empty(1);
-        vdup(vow_s[679]);
-        t36 = vlist_push(t36, vow_s[679]);
+        vdup(vow_s[686]);
+        t36 = vlist_push(t36, vow_s[686]);
         vdup(vow_s[231]);
         t36 = vlist_push(t36, vow_s[231]);
+        vdup(vow_s[276]);
+        t36 = vlist_push(t36, vow_s[276]);
         V t37 = vow_fields(2, UINT64_C(2));
         VP(t37)[0] = 1;
         VP(t37)[1] = t36;
         return t37;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[543])) {
+    if (vstr_eq(t1, vow_s[514])) {
         V t38 = vlist_empty(1);
-        vdup(vow_s[679]);
-        t38 = vlist_push(t38, vow_s[679]);
+        vdup(vow_s[686]);
+        t38 = vlist_push(t38, vow_s[686]);
+        vdup(vow_s[231]);
+        t38 = vlist_push(t38, vow_s[231]);
         V t39 = vow_fields(2, UINT64_C(2));
         VP(t39)[0] = 1;
         VP(t39)[1] = t38;
         return t39;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[6])) {
+    if (vstr_eq(t1, vow_s[214])) {
         V t40 = vlist_empty(1);
-        vdup(vow_s[677]);
-        t40 = vlist_push(t40, vow_s[677]);
+        vdup(vow_s[686]);
+        t40 = vlist_push(t40, vow_s[686]);
+        vdup(vow_s[231]);
+        t40 = vlist_push(t40, vow_s[231]);
         V t41 = vow_fields(2, UINT64_C(2));
         VP(t41)[0] = 1;
         VP(t41)[1] = t40;
         return t41;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[545])) {
+    if (vstr_eq(t1, vow_s[548])) {
         V t42 = vlist_empty(1);
-        vdup(vow_s[680]);
-        t42 = vlist_push(t42, vow_s[680]);
+        vdup(vow_s[686]);
+        t42 = vlist_push(t42, vow_s[686]);
+        vdup(vow_s[231]);
+        t42 = vlist_push(t42, vow_s[231]);
         V t43 = vow_fields(2, UINT64_C(2));
         VP(t43)[0] = 1;
         VP(t43)[1] = t42;
         return t43;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[548])) {
+    if (vstr_eq(t1, vow_s[549])) {
         V t44 = vlist_empty(1);
-        vdup(vow_s[677]);
-        t44 = vlist_push(t44, vow_s[677]);
+        vdup(vow_s[686]);
+        t44 = vlist_push(t44, vow_s[686]);
         V t45 = vow_fields(2, UINT64_C(2));
         VP(t45)[0] = 1;
         VP(t45)[1] = t44;
         return t45;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[550])) {
+    if (vstr_eq(t1, vow_s[6])) {
         V t46 = vlist_empty(1);
-        vdup(vow_s[677]);
-        t46 = vlist_push(t46, vow_s[677]);
+        vdup(vow_s[683]);
+        t46 = vlist_push(t46, vow_s[683]);
         V t47 = vow_fields(2, UINT64_C(2));
         VP(t47)[0] = 1;
         VP(t47)[1] = t46;
         return t47;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[552])) {
+    if (vstr_eq(t1, vow_s[551])) {
         V t48 = vlist_empty(1);
-        vdup(vow_s[681]);
-        t48 = vlist_push(t48, vow_s[681]);
+        vdup(vow_s[687]);
+        t48 = vlist_push(t48, vow_s[687]);
         V t49 = vow_fields(2, UINT64_C(2));
         VP(t49)[0] = 1;
         VP(t49)[1] = t48;
@@ -21665,10 +21743,8 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[554])) {
         V t50 = vlist_empty(1);
-        vdup(vow_s[681]);
-        t50 = vlist_push(t50, vow_s[681]);
-        vdup(vow_s[682]);
-        t50 = vlist_push(t50, vow_s[682]);
+        vdup(vow_s[683]);
+        t50 = vlist_push(t50, vow_s[683]);
         V t51 = vow_fields(2, UINT64_C(2));
         VP(t51)[0] = 1;
         VP(t51)[1] = t50;
@@ -21677,288 +21753,286 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[556])) {
         V t52 = vlist_empty(1);
-        V l_none = t52;
-        V t53 = l_none;
-        vdup(t53);
-        V t54 = vow_fields(2, UINT64_C(2));
-        VP(t54)[0] = 1;
-        VP(t54)[1] = t53;
-        vdrop(l_none);
-        return t54;
-        vdrop(l_none);
+        vdup(vow_s[683]);
+        t52 = vlist_push(t52, vow_s[683]);
+        V t53 = vow_fields(2, UINT64_C(2));
+        VP(t53)[0] = 1;
+        VP(t53)[1] = t52;
+        return t53;
         goto done_t2;
     }
     if (vstr_eq(t1, vow_s[558])) {
-        V t55 = vlist_empty(1);
-        vdup(vow_s[681]);
-        t55 = vlist_push(t55, vow_s[681]);
-        V t56 = vow_fields(2, UINT64_C(2));
-        VP(t56)[0] = 1;
-        VP(t56)[1] = t55;
-        return t56;
+        V t54 = vlist_empty(1);
+        vdup(vow_s[688]);
+        t54 = vlist_push(t54, vow_s[688]);
+        V t55 = vow_fields(2, UINT64_C(2));
+        VP(t55)[0] = 1;
+        VP(t55)[1] = t54;
+        return t55;
         goto done_t2;
     }
     if (vstr_eq(t1, vow_s[560])) {
-        V t57 = vlist_empty(1);
-        vdup(vow_s[681]);
-        t57 = vlist_push(t57, vow_s[681]);
-        V t58 = vow_fields(2, UINT64_C(2));
-        VP(t58)[0] = 1;
-        VP(t58)[1] = t57;
-        return t58;
+        V t56 = vlist_empty(1);
+        vdup(vow_s[688]);
+        t56 = vlist_push(t56, vow_s[688]);
+        vdup(vow_s[689]);
+        t56 = vlist_push(t56, vow_s[689]);
+        V t57 = vow_fields(2, UINT64_C(2));
+        VP(t57)[0] = 1;
+        VP(t57)[1] = t56;
+        return t57;
         goto done_t2;
     }
     if (vstr_eq(t1, vow_s[562])) {
-        V t59 = vlist_empty(1);
-        vdup(vow_s[681]);
-        t59 = vlist_push(t59, vow_s[681]);
+        V t58 = vlist_empty(1);
+        V l_none = t58;
+        V t59 = l_none;
+        vdup(t59);
         V t60 = vow_fields(2, UINT64_C(2));
         VP(t60)[0] = 1;
         VP(t60)[1] = t59;
+        vdrop(l_none);
         return t60;
+        vdrop(l_none);
         goto done_t2;
     }
     if (vstr_eq(t1, vow_s[564])) {
         V t61 = vlist_empty(1);
-        vdup(vow_s[683]);
-        t61 = vlist_push(t61, vow_s[683]);
+        vdup(vow_s[688]);
+        t61 = vlist_push(t61, vow_s[688]);
         V t62 = vow_fields(2, UINT64_C(2));
         VP(t62)[0] = 1;
         VP(t62)[1] = t61;
         return t62;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[4])) {
+    if (vstr_eq(t1, vow_s[566])) {
         V t63 = vlist_empty(1);
-        vdup(vow_s[684]);
-        t63 = vlist_push(t63, vow_s[684]);
-        vdup(vow_s[685]);
-        t63 = vlist_push(t63, vow_s[685]);
+        vdup(vow_s[688]);
+        t63 = vlist_push(t63, vow_s[688]);
         V t64 = vow_fields(2, UINT64_C(2));
         VP(t64)[0] = 1;
         VP(t64)[1] = t63;
         return t64;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[658])) {
+    if (vstr_eq(t1, vow_s[568])) {
         V t65 = vlist_empty(1);
-        vdup(vow_s[684]);
-        t65 = vlist_push(t65, vow_s[684]);
+        vdup(vow_s[688]);
+        t65 = vlist_push(t65, vow_s[688]);
         V t66 = vow_fields(2, UINT64_C(2));
         VP(t66)[0] = 1;
         VP(t66)[1] = t65;
         return t66;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[546])) {
+    if (vstr_eq(t1, vow_s[570])) {
         V t67 = vlist_empty(1);
-        vdup(vow_s[678]);
-        t67 = vlist_push(t67, vow_s[678]);
+        vdup(vow_s[690]);
+        t67 = vlist_push(t67, vow_s[690]);
         V t68 = vow_fields(2, UINT64_C(2));
         VP(t68)[0] = 1;
         VP(t68)[1] = t67;
         return t68;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[566])) {
+    if (vstr_eq(t1, vow_s[4])) {
         V t69 = vlist_empty(1);
-        V l_none = t69;
-        V t70 = l_none;
-        vdup(t70);
-        V t71 = vow_fields(2, UINT64_C(2));
-        VP(t71)[0] = 1;
-        VP(t71)[1] = t70;
-        vdrop(l_none);
-        return t71;
-        vdrop(l_none);
+        vdup(vow_s[691]);
+        t69 = vlist_push(t69, vow_s[691]);
+        vdup(vow_s[692]);
+        t69 = vlist_push(t69, vow_s[692]);
+        V t70 = vow_fields(2, UINT64_C(2));
+        VP(t70)[0] = 1;
+        VP(t70)[1] = t69;
+        return t70;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[589])) {
-        V t72 = vlist_empty(1);
-        vdup(vow_s[676]);
-        t72 = vlist_push(t72, vow_s[676]);
-        V t73 = vow_fields(2, UINT64_C(2));
-        VP(t73)[0] = 1;
-        VP(t73)[1] = t72;
-        return t73;
+    if (vstr_eq(t1, vow_s[664])) {
+        V t71 = vlist_empty(1);
+        vdup(vow_s[691]);
+        t71 = vlist_push(t71, vow_s[691]);
+        V t72 = vow_fields(2, UINT64_C(2));
+        VP(t72)[0] = 1;
+        VP(t72)[1] = t71;
+        return t72;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[591])) {
-        V t74 = vlist_empty(1);
-        vdup(vow_s[686]);
-        t74 = vlist_push(t74, vow_s[686]);
-        V t75 = vow_fields(2, UINT64_C(2));
-        VP(t75)[0] = 1;
-        VP(t75)[1] = t74;
-        return t75;
+    if (vstr_eq(t1, vow_s[552])) {
+        V t73 = vlist_empty(1);
+        vdup(vow_s[685]);
+        t73 = vlist_push(t73, vow_s[685]);
+        V t74 = vow_fields(2, UINT64_C(2));
+        VP(t74)[0] = 1;
+        VP(t74)[1] = t73;
+        return t74;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[623])) {
-        V t76 = vlist_empty(1);
-        vdup(vow_s[681]);
-        t76 = vlist_push(t76, vow_s[681]);
-        vdup(vow_s[682]);
-        t76 = vlist_push(t76, vow_s[682]);
+    if (vstr_eq(t1, vow_s[572])) {
+        V t75 = vlist_empty(1);
+        V l_none = t75;
+        V t76 = l_none;
+        vdup(t76);
         V t77 = vow_fields(2, UINT64_C(2));
         VP(t77)[0] = 1;
         VP(t77)[1] = t76;
+        vdrop(l_none);
         return t77;
+        vdrop(l_none);
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[625])) {
+    if (vstr_eq(t1, vow_s[595])) {
         V t78 = vlist_empty(1);
-        vdup(vow_s[672]);
-        t78 = vlist_push(t78, vow_s[672]);
-        vdup(vow_s[673]);
-        t78 = vlist_push(t78, vow_s[673]);
+        vdup(vow_s[682]);
+        t78 = vlist_push(t78, vow_s[682]);
         V t79 = vow_fields(2, UINT64_C(2));
         VP(t79)[0] = 1;
         VP(t79)[1] = t78;
         return t79;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[647])) {
+    if (vstr_eq(t1, vow_s[597])) {
         V t80 = vlist_empty(1);
-        V l_none = t80;
-        V t81 = l_none;
-        vdup(t81);
-        V t82 = vow_fields(2, UINT64_C(2));
-        VP(t82)[0] = 1;
-        VP(t82)[1] = t81;
-        vdrop(l_none);
-        return t82;
-        vdrop(l_none);
+        vdup(vow_s[693]);
+        t80 = vlist_push(t80, vow_s[693]);
+        V t81 = vow_fields(2, UINT64_C(2));
+        VP(t81)[0] = 1;
+        VP(t81)[1] = t80;
+        return t81;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[649])) {
-        V t83 = vlist_empty(1);
-        V l_none = t83;
-        V t84 = l_none;
-        vdup(t84);
+    if (vstr_eq(t1, vow_s[629])) {
+        V t82 = vlist_empty(1);
+        vdup(vow_s[688]);
+        t82 = vlist_push(t82, vow_s[688]);
+        vdup(vow_s[689]);
+        t82 = vlist_push(t82, vow_s[689]);
+        V t83 = vow_fields(2, UINT64_C(2));
+        VP(t83)[0] = 1;
+        VP(t83)[1] = t82;
+        return t83;
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[631])) {
+        V t84 = vlist_empty(1);
+        vdup(vow_s[678]);
+        t84 = vlist_push(t84, vow_s[678]);
+        vdup(vow_s[679]);
+        t84 = vlist_push(t84, vow_s[679]);
         V t85 = vow_fields(2, UINT64_C(2));
         VP(t85)[0] = 1;
         VP(t85)[1] = t84;
-        vdrop(l_none);
         return t85;
-        vdrop(l_none);
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[601])) {
+    if (vstr_eq(t1, vow_s[653])) {
         V t86 = vlist_empty(1);
-        vdup(vow_s[686]);
-        t86 = vlist_push(t86, vow_s[686]);
-        V t87 = vow_fields(2, UINT64_C(2));
-        VP(t87)[0] = 1;
-        VP(t87)[1] = t86;
-        return t87;
-        goto done_t2;
-    }
-    if (vstr_eq(t1, vow_s[603])) {
-        V t88 = vlist_empty(1);
-        vdup(vow_s[275]);
-        t88 = vlist_push(t88, vow_s[275]);
-        V t89 = vow_fields(2, UINT64_C(2));
-        VP(t89)[0] = 1;
-        VP(t89)[1] = t88;
-        return t89;
-        goto done_t2;
-    }
-    if (vstr_eq(t1, vow_s[605])) {
-        V t90 = vlist_empty(1);
-        vdup(vow_s[676]);
-        t90 = vlist_push(t90, vow_s[676]);
-        V t91 = vow_fields(2, UINT64_C(2));
-        VP(t91)[0] = 1;
-        VP(t91)[1] = t90;
-        return t91;
+        V l_none = t86;
+        V t87 = l_none;
+        vdup(t87);
+        V t88 = vow_fields(2, UINT64_C(2));
+        VP(t88)[0] = 1;
+        VP(t88)[1] = t87;
+        vdrop(l_none);
+        return t88;
+        vdrop(l_none);
         goto done_t2;
     }
     if (vstr_eq(t1, vow_s[655])) {
+        V t89 = vlist_empty(1);
+        V l_none = t89;
+        V t90 = l_none;
+        vdup(t90);
+        V t91 = vow_fields(2, UINT64_C(2));
+        VP(t91)[0] = 1;
+        VP(t91)[1] = t90;
+        vdrop(l_none);
+        return t91;
+        vdrop(l_none);
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[607])) {
         V t92 = vlist_empty(1);
-        vdup(vow_s[676]);
-        t92 = vlist_push(t92, vow_s[676]);
+        vdup(vow_s[693]);
+        t92 = vlist_push(t92, vow_s[693]);
         V t93 = vow_fields(2, UINT64_C(2));
         VP(t93)[0] = 1;
         VP(t93)[1] = t92;
         return t93;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[643])) {
+    if (vstr_eq(t1, vow_s[609])) {
         V t94 = vlist_empty(1);
-        vdup(vow_s[687]);
-        t94 = vlist_push(t94, vow_s[687]);
-        vdup(vow_s[667]);
-        t94 = vlist_push(t94, vow_s[667]);
+        vdup(vow_s[275]);
+        t94 = vlist_push(t94, vow_s[275]);
         V t95 = vow_fields(2, UINT64_C(2));
         VP(t95)[0] = 1;
         VP(t95)[1] = t94;
         return t95;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[635])) {
+    if (vstr_eq(t1, vow_s[611])) {
         V t96 = vlist_empty(1);
-        vdup(vow_s[688]);
-        t96 = vlist_push(t96, vow_s[688]);
-        vdup(vow_s[689]);
-        t96 = vlist_push(t96, vow_s[689]);
-        vdup(vow_s[690]);
-        t96 = vlist_push(t96, vow_s[690]);
+        vdup(vow_s[682]);
+        t96 = vlist_push(t96, vow_s[682]);
         V t97 = vow_fields(2, UINT64_C(2));
         VP(t97)[0] = 1;
         VP(t97)[1] = t96;
         return t97;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[637])) {
+    if (vstr_eq(t1, vow_s[661])) {
         V t98 = vlist_empty(1);
-        vdup(vow_s[688]);
-        t98 = vlist_push(t98, vow_s[688]);
-        vdup(vow_s[689]);
-        t98 = vlist_push(t98, vow_s[689]);
+        vdup(vow_s[682]);
+        t98 = vlist_push(t98, vow_s[682]);
         V t99 = vow_fields(2, UINT64_C(2));
         VP(t99)[0] = 1;
         VP(t99)[1] = t98;
         return t99;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[639])) {
+    if (vstr_eq(t1, vow_s[649])) {
         V t100 = vlist_empty(1);
-        vdup(vow_s[691]);
-        t100 = vlist_push(t100, vow_s[691]);
+        vdup(vow_s[694]);
+        t100 = vlist_push(t100, vow_s[694]);
+        vdup(vow_s[673]);
+        t100 = vlist_push(t100, vow_s[673]);
         V t101 = vow_fields(2, UINT64_C(2));
         VP(t101)[0] = 1;
         VP(t101)[1] = t100;
         return t101;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[627])) {
+    if (vstr_eq(t1, vow_s[641])) {
         V t102 = vlist_empty(1);
-        vdup(vow_s[691]);
-        t102 = vlist_push(t102, vow_s[691]);
+        vdup(vow_s[695]);
+        t102 = vlist_push(t102, vow_s[695]);
+        vdup(vow_s[696]);
+        t102 = vlist_push(t102, vow_s[696]);
+        vdup(vow_s[697]);
+        t102 = vlist_push(t102, vow_s[697]);
         V t103 = vow_fields(2, UINT64_C(2));
         VP(t103)[0] = 1;
         VP(t103)[1] = t102;
         return t103;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[641])) {
+    if (vstr_eq(t1, vow_s[643])) {
         V t104 = vlist_empty(1);
-        vdup(vow_s[692]);
-        t104 = vlist_push(t104, vow_s[692]);
-        vdup(vow_s[693]);
-        t104 = vlist_push(t104, vow_s[693]);
+        vdup(vow_s[695]);
+        t104 = vlist_push(t104, vow_s[695]);
+        vdup(vow_s[696]);
+        t104 = vlist_push(t104, vow_s[696]);
         V t105 = vow_fields(2, UINT64_C(2));
         VP(t105)[0] = 1;
         VP(t105)[1] = t104;
         return t105;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[631])) {
+    if (vstr_eq(t1, vow_s[645])) {
         V t106 = vlist_empty(1);
-        vdup(vow_s[692]);
-        t106 = vlist_push(t106, vow_s[692]);
-        vdup(vow_s[694]);
-        t106 = vlist_push(t106, vow_s[694]);
+        vdup(vow_s[698]);
+        t106 = vlist_push(t106, vow_s[698]);
         V t107 = vow_fields(2, UINT64_C(2));
         VP(t107)[0] = 1;
         VP(t107)[1] = t106;
@@ -21967,99 +22041,133 @@ static V f_builtin_params(V l_name) {
     }
     if (vstr_eq(t1, vow_s[633])) {
         V t108 = vlist_empty(1);
-        vdup(vow_s[695]);
-        t108 = vlist_push(t108, vow_s[695]);
-        vdup(vow_s[686]);
-        t108 = vlist_push(t108, vow_s[686]);
+        vdup(vow_s[698]);
+        t108 = vlist_push(t108, vow_s[698]);
         V t109 = vow_fields(2, UINT64_C(2));
         VP(t109)[0] = 1;
         VP(t109)[1] = t108;
         return t109;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[629])) {
+    if (vstr_eq(t1, vow_s[647])) {
         V t110 = vlist_empty(1);
-        vdup(vow_s[695]);
-        t110 = vlist_push(t110, vow_s[695]);
+        vdup(vow_s[699]);
+        t110 = vlist_push(t110, vow_s[699]);
+        vdup(vow_s[700]);
+        t110 = vlist_push(t110, vow_s[700]);
         V t111 = vow_fields(2, UINT64_C(2));
         VP(t111)[0] = 1;
         VP(t111)[1] = t110;
         return t111;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[645])) {
+    if (vstr_eq(t1, vow_s[637])) {
         V t112 = vlist_empty(1);
-        vdup(vow_s[696]);
-        t112 = vlist_push(t112, vow_s[696]);
-        vdup(vow_s[607]);
-        t112 = vlist_push(t112, vow_s[607]);
+        vdup(vow_s[699]);
+        t112 = vlist_push(t112, vow_s[699]);
+        vdup(vow_s[701]);
+        t112 = vlist_push(t112, vow_s[701]);
         V t113 = vow_fields(2, UINT64_C(2));
         VP(t113)[0] = 1;
         VP(t113)[1] = t112;
         return t113;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[568])) {
+    if (vstr_eq(t1, vow_s[639])) {
         V t114 = vlist_empty(1);
-        vdup(vow_s[676]);
-        t114 = vlist_push(t114, vow_s[676]);
+        vdup(vow_s[702]);
+        t114 = vlist_push(t114, vow_s[702]);
+        vdup(vow_s[693]);
+        t114 = vlist_push(t114, vow_s[693]);
         V t115 = vow_fields(2, UINT64_C(2));
         VP(t115)[0] = 1;
         VP(t115)[1] = t114;
         return t115;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[575])) {
+    if (vstr_eq(t1, vow_s[635])) {
         V t116 = vlist_empty(1);
-        vdup(vow_s[677]);
-        t116 = vlist_push(t116, vow_s[677]);
+        vdup(vow_s[702]);
+        t116 = vlist_push(t116, vow_s[702]);
         V t117 = vow_fields(2, UINT64_C(2));
         VP(t117)[0] = 1;
         VP(t117)[1] = t116;
         return t117;
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[573])) {
+    if (vstr_eq(t1, vow_s[651])) {
         V t118 = vlist_empty(1);
-        vdup(vow_s[667]);
-        t118 = vlist_push(t118, vow_s[667]);
-        vdup(vow_s[697]);
-        t118 = vlist_push(t118, vow_s[697]);
+        vdup(vow_s[703]);
+        t118 = vlist_push(t118, vow_s[703]);
+        vdup(vow_s[613]);
+        t118 = vlist_push(t118, vow_s[613]);
         V t119 = vow_fields(2, UINT64_C(2));
         VP(t119)[0] = 1;
         VP(t119)[1] = t118;
         return t119;
         goto done_t2;
     }
+    if (vstr_eq(t1, vow_s[574])) {
+        V t120 = vlist_empty(1);
+        vdup(vow_s[682]);
+        t120 = vlist_push(t120, vow_s[682]);
+        V t121 = vow_fields(2, UINT64_C(2));
+        VP(t121)[0] = 1;
+        VP(t121)[1] = t120;
+        return t121;
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[581])) {
+        V t122 = vlist_empty(1);
+        vdup(vow_s[683]);
+        t122 = vlist_push(t122, vow_s[683]);
+        V t123 = vow_fields(2, UINT64_C(2));
+        VP(t123)[0] = 1;
+        VP(t123)[1] = t122;
+        return t123;
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[579])) {
+        V t124 = vlist_empty(1);
+        vdup(vow_s[673]);
+        t124 = vlist_push(t124, vow_s[673]);
+        vdup(vow_s[704]);
+        t124 = vlist_push(t124, vow_s[704]);
+        V t125 = vow_fields(2, UINT64_C(2));
+        VP(t125)[0] = 1;
+        VP(t125)[1] = t124;
+        return t125;
+        goto done_t2;
+    }
     {
-        V t120 = f_float_unary_builtins();
-        V t121 = l_name;
-        V t122 = f_contains_str(t120, t121);
-        vdrop(t120);
-        if (t122) {
-            V t123 = vlist_empty(1);
-            vdup(vow_s[667]);
-            t123 = vlist_push(t123, vow_s[667]);
-            V t124 = vow_fields(2, UINT64_C(2));
-            VP(t124)[0] = 1;
-            VP(t124)[1] = t123;
-            return t124;
+        V t126 = f_float_unary_builtins();
+        V t127 = l_name;
+        V t128 = f_contains_str(t126, t127);
+        vdrop(t126);
+        if (t128) {
+            V t129 = vlist_empty(1);
+            vdup(vow_s[673]);
+            t129 = vlist_push(t129, vow_s[673]);
+            V t130 = vow_fields(2, UINT64_C(2));
+            VP(t130)[0] = 1;
+            VP(t130)[1] = t129;
+            return t130;
         }
-        V t125 = f_path_builtins();
-        V t126 = l_name;
-        V t127 = f_contains_str(t125, t126);
-        vdrop(t125);
-        if (t127) {
-            V t128 = vlist_empty(1);
-            vdup(vow_s[681]);
-            t128 = vlist_push(t128, vow_s[681]);
-            V t129 = vow_fields(2, UINT64_C(2));
-            VP(t129)[0] = 1;
-            VP(t129)[1] = t128;
-            return t129;
+        V t131 = f_path_builtins();
+        V t132 = l_name;
+        V t133 = f_contains_str(t131, t132);
+        vdrop(t131);
+        if (t133) {
+            V t134 = vlist_empty(1);
+            vdup(vow_s[688]);
+            t134 = vlist_push(t134, vow_s[688]);
+            V t135 = vow_fields(2, UINT64_C(2));
+            VP(t135)[0] = 1;
+            VP(t135)[1] = t134;
+            return t135;
         }
-        V t130 = vow_variant0(0);
-        return t130;
+        V t136 = vow_variant0(0);
+        return t136;
     }
     done_t2: ;
     return 0;
@@ -22067,22 +22175,22 @@ static V f_builtin_params(V l_name) {
 
 static V f_float_unary_builtins(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[570]);
-    t1 = vlist_push(t1, vow_s[570]);
-    vdup(vow_s[572]);
-    t1 = vlist_push(t1, vow_s[572]);
-    vdup(vow_s[577]);
-    t1 = vlist_push(t1, vow_s[577]);
-    vdup(vow_s[579]);
-    t1 = vlist_push(t1, vow_s[579]);
-    vdup(vow_s[581]);
-    t1 = vlist_push(t1, vow_s[581]);
+    vdup(vow_s[576]);
+    t1 = vlist_push(t1, vow_s[576]);
+    vdup(vow_s[578]);
+    t1 = vlist_push(t1, vow_s[578]);
     vdup(vow_s[583]);
     t1 = vlist_push(t1, vow_s[583]);
     vdup(vow_s[585]);
     t1 = vlist_push(t1, vow_s[585]);
     vdup(vow_s[587]);
     t1 = vlist_push(t1, vow_s[587]);
+    vdup(vow_s[589]);
+    t1 = vlist_push(t1, vow_s[589]);
+    vdup(vow_s[591]);
+    t1 = vlist_push(t1, vow_s[591]);
+    vdup(vow_s[593]);
+    t1 = vlist_push(t1, vow_s[593]);
     V t2 = f_float_math_builtins();
     V t3 = vlist_cat(t1, t2);
     vdrop(t2);
@@ -22092,12 +22200,6 @@ static V f_float_unary_builtins(void) {
 
 static V f_float_math_builtins(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[607]);
-    t1 = vlist_push(t1, vow_s[607]);
-    vdup(vow_s[609]);
-    t1 = vlist_push(t1, vow_s[609]);
-    vdup(vow_s[611]);
-    t1 = vlist_push(t1, vow_s[611]);
     vdup(vow_s[613]);
     t1 = vlist_push(t1, vow_s[613]);
     vdup(vow_s[615]);
@@ -22108,24 +22210,30 @@ static V f_float_math_builtins(void) {
     t1 = vlist_push(t1, vow_s[619]);
     vdup(vow_s[621]);
     t1 = vlist_push(t1, vow_s[621]);
+    vdup(vow_s[623]);
+    t1 = vlist_push(t1, vow_s[623]);
+    vdup(vow_s[625]);
+    t1 = vlist_push(t1, vow_s[625]);
+    vdup(vow_s[627]);
+    t1 = vlist_push(t1, vow_s[627]);
     return t1;
     return 0;
 }
 
 static V f_path_builtins(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[593]);
-    t1 = vlist_push(t1, vow_s[593]);
-    vdup(vow_s[595]);
-    t1 = vlist_push(t1, vow_s[595]);
-    vdup(vow_s[651]);
-    t1 = vlist_push(t1, vow_s[651]);
-    vdup(vow_s[653]);
-    t1 = vlist_push(t1, vow_s[653]);
-    vdup(vow_s[597]);
-    t1 = vlist_push(t1, vow_s[597]);
     vdup(vow_s[599]);
     t1 = vlist_push(t1, vow_s[599]);
+    vdup(vow_s[601]);
+    t1 = vlist_push(t1, vow_s[601]);
+    vdup(vow_s[657]);
+    t1 = vlist_push(t1, vow_s[657]);
+    vdup(vow_s[659]);
+    t1 = vlist_push(t1, vow_s[659]);
+    vdup(vow_s[603]);
+    t1 = vlist_push(t1, vow_s[603]);
+    vdup(vow_s[605]);
+    t1 = vlist_push(t1, vow_s[605]);
     return t1;
     return 0;
 }
@@ -22160,73 +22268,73 @@ static V f_is_builtin(V l_name) {
 static V f_builtin_effect(V l_name) {
     {
         V t2 = l_name;
-        V t3 = (V)vstr_eq(t2, vow_s[548]);
+        V t3 = (V)vstr_eq(t2, vow_s[554]);
         V t4 = t3;
         if (!t4) {
             V t5 = l_name;
-            V t6 = (V)vstr_eq(t5, vow_s[550]);
+            V t6 = (V)vstr_eq(t5, vow_s[556]);
             t4 = t6;
         }
         V t7 = t4;
         if (!t7) {
             V t8 = l_name;
-            V t9 = (V)vstr_eq(t8, vow_s[566]);
+            V t9 = (V)vstr_eq(t8, vow_s[572]);
             t7 = t9;
         }
         V t10 = t7;
         if (!t10) {
             V t11 = l_name;
-            V t12 = (V)vstr_eq(t11, vow_s[589]);
+            V t12 = (V)vstr_eq(t11, vow_s[595]);
             t10 = t12;
         }
         V t13 = t10;
         if (!t13) {
             V t14 = l_name;
-            V t15 = (V)vstr_eq(t14, vow_s[591]);
+            V t15 = (V)vstr_eq(t14, vow_s[597]);
             t13 = t15;
         }
         if (t13) {
-            vdup(vow_s[698]);
-            return vow_s[698];
+            vdup(vow_s[705]);
+            return vow_s[705];
             goto done_t1;
         }
         V t16 = l_name;
-        V t17 = (V)vstr_eq(t16, vow_s[552]);
+        V t17 = (V)vstr_eq(t16, vow_s[558]);
         V t18 = t17;
         if (!t18) {
             V t19 = l_name;
-            V t20 = (V)vstr_eq(t19, vow_s[554]);
+            V t20 = (V)vstr_eq(t19, vow_s[560]);
             t18 = t20;
         }
         V t21 = t18;
         if (!t21) {
             V t22 = l_name;
-            V t23 = (V)vstr_eq(t22, vow_s[558]);
+            V t23 = (V)vstr_eq(t22, vow_s[564]);
             t21 = t23;
         }
         V t24 = t21;
         if (!t24) {
             V t25 = l_name;
-            V t26 = (V)vstr_eq(t25, vow_s[560]);
+            V t26 = (V)vstr_eq(t25, vow_s[566]);
             t24 = t26;
         }
         V t27 = t24;
         if (!t27) {
             V t28 = l_name;
-            V t29 = (V)vstr_eq(t28, vow_s[562]);
+            V t29 = (V)vstr_eq(t28, vow_s[568]);
             t27 = t29;
         }
         if (t27) {
-            vdup(vow_s[699]);
-            return vow_s[699];
+            vdup(vow_s[706]);
+            return vow_s[706];
             goto done_t1;
         }
         V t30 = l_name;
-        V t31 = (V)vstr_eq(t30, vow_s[623]);
+        V t31 = (V)vstr_eq(t30, vow_s[629]);
         V t32 = t31;
         if (!t32) {
             V t33 = l_name;
-            V t34 = (V)vstr_eq(t33, vow_s[625]);
+            V t34 = (V)vstr_eq(t33, vow_s[631]);
             t32 = t34;
         }
         V t35 = t32;
@@ -22238,79 +22346,79 @@ static V f_builtin_effect(V l_name) {
             vdrop(t36);
         }
         if (t35) {
-            vdup(vow_s[699]);
-            return vow_s[699];
+            vdup(vow_s[706]);
+            return vow_s[706];
             goto done_t1;
         }
         V t39 = l_name;
-        V t40 = (V)vstr_eq(t39, vow_s[647]);
+        V t40 = (V)vstr_eq(t39, vow_s[653]);
         V t41 = t40;
         if (!t41) {
             V t42 = l_name;
-            V t43 = (V)vstr_eq(t42, vow_s[649]);
+            V t43 = (V)vstr_eq(t42, vow_s[655]);
             t41 = t43;
         }
         V t44 = t41;
         if (!t44) {
             V t45 = l_name;
-            V t46 = (V)vstr_eq(t45, vow_s[601]);
+            V t46 = (V)vstr_eq(t45, vow_s[607]);
             t44 = t46;
         }
         V t47 = t44;
         if (!t47) {
             V t48 = l_name;
-            V t49 = (V)vstr_eq(t48, vow_s[603]);
+            V t49 = (V)vstr_eq(t48, vow_s[609]);
             t47 = t49;
         }
         if (t47) {
-            vdup(vow_s[700]);
-            return vow_s[700];
+            vdup(vow_s[707]);
+            return vow_s[707];
             goto done_t1;
         }
         V t50 = l_name;
-        V t51 = (V)vstr_eq(t50, vow_s[605]);
+        V t51 = (V)vstr_eq(t50, vow_s[611]);
         V t52 = t51;
         if (!t52) {
             V t53 = l_name;
-            V t54 = (V)vstr_eq(t53, vow_s[655]);
+            V t54 = (V)vstr_eq(t53, vow_s[661]);
             t52 = t54;
         }
         if (t52) {
-            vdup(vow_s[701]);
-            return vow_s[701];
+            vdup(vow_s[708]);
+            return vow_s[708];
             goto done_t1;
         }
         V t55 = vlist_empty(1);
-        vdup(vow_s[635]);
-        t55 = vlist_push(t55, vow_s[635]);
+        vdup(vow_s[641]);
+        t55 = vlist_push(t55, vow_s[641]);
+        vdup(vow_s[643]);
+        t55 = vlist_push(t55, vow_s[643]);
+        vdup(vow_s[645]);
+        t55 = vlist_push(t55, vow_s[645]);
+        vdup(vow_s[633]);
+        t55 = vlist_push(t55, vow_s[633]);
+        vdup(vow_s[647]);
+        t55 = vlist_push(t55, vow_s[647]);
         vdup(vow_s[637]);
         t55 = vlist_push(t55, vow_s[637]);
         vdup(vow_s[639]);
         t55 = vlist_push(t55, vow_s[639]);
-        vdup(vow_s[627]);
-        t55 = vlist_push(t55, vow_s[627]);
-        vdup(vow_s[641]);
-        t55 = vlist_push(t55, vow_s[641]);
-        vdup(vow_s[631]);
-        t55 = vlist_push(t55, vow_s[631]);
-        vdup(vow_s[633]);
-        t55 = vlist_push(t55, vow_s[633]);
-        vdup(vow_s[629]);
-        t55 = vlist_push(t55, vow_s[629]);
+        vdup(vow_s[635]);
+        t55 = vlist_push(t55, vow_s[635]);
         V t56 = l_name;
         V t57 = f_contains_str(t55, t56);
         vdrop(t55);
         if (t57) {
-            vdup(vow_s[702]);
-            return vow_s[702];
+            vdup(vow_s[709]);
+            return vow_s[709];
             goto done_t1;
         }
         V t58 = l_name;
-        V t59 = (V)vstr_eq(t58, vow_s[556]);
+        V t59 = (V)vstr_eq(t58, vow_s[562]);
         V t60 = t59;
         if (!t60) {
             V t61 = l_name;
-            V t62 = (V)vstr_eq(t61, vow_s[564]);
+            V t62 = (V)vstr_eq(t61, vow_s[570]);
             t60 = t62;
         }
         V t63 = t60;
@@ -22322,18 +22430,18 @@ static V f_builtin_effect(V l_name) {
         V t66 = t63;
         if (!t66) {
             V t67 = l_name;
-            V t68 = (V)vstr_eq(t67, vow_s[658]);
+            V t68 = (V)vstr_eq(t67, vow_s[664]);
             t66 = t68;
         }
         V t69 = t66;
         if (!t69) {
             V t70 = l_name;
-            V t71 = (V)vstr_eq(t70, vow_s[546]);
+            V t71 = (V)vstr_eq(t70, vow_s[552]);
             t69 = t71;
         }
         if (t69) {
-            vdup(vow_s[703]);
-            return vow_s[703];
+            vdup(vow_s[710]);
+            return vow_s[710];
             goto done_t1;
         }
     }
@@ -22345,18 +22453,18 @@ static V f_builtin_effect(V l_name) {
 
 static V f_effect_names(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[698]);
-    t1 = vlist_push(t1, vow_s[698]);
-    vdup(vow_s[699]);
-    t1 = vlist_push(t1, vow_s[699]);
-    vdup(vow_s[703]);
-    t1 = vlist_push(t1, vow_s[703]);
-    vdup(vow_s[700]);
-    t1 = vlist_push(t1, vow_s[700]);
-    vdup(vow_s[701]);
-    t1 = vlist_push(t1, vow_s[701]);
-    vdup(vow_s[702]);
-    t1 = vlist_push(t1, vow_s[702]);
+    vdup(vow_s[705]);
+    t1 = vlist_push(t1, vow_s[705]);
+    vdup(vow_s[706]);
+    t1 = vlist_push(t1, vow_s[706]);
+    vdup(vow_s[710]);
+    t1 = vlist_push(t1, vow_s[710]);
+    vdup(vow_s[707]);
+    t1 = vlist_push(t1, vow_s[707]);
+    vdup(vow_s[708]);
+    t1 = vlist_push(t1, vow_s[708]);
+    vdup(vow_s[709]);
+    t1 = vlist_push(t1, vow_s[709]);
     return t1;
     return 0;
 }
@@ -22371,10 +22479,10 @@ static V f_spec_builtin(V l_name) {
     t1 = vlist_push(t1, vow_s[508]);
     vdup(vow_s[509]);
     t1 = vlist_push(t1, vow_s[509]);
-    vdup(vow_s[587]);
-    t1 = vlist_push(t1, vow_s[587]);
-    vdup(vow_s[568]);
-    t1 = vlist_push(t1, vow_s[568]);
+    vdup(vow_s[593]);
+    t1 = vlist_push(t1, vow_s[593]);
+    vdup(vow_s[574]);
+    t1 = vlist_push(t1, vow_s[574]);
     V t2 = l_name;
     V t3 = f_contains_str(t1, t2);
     vdrop(t1);
@@ -22384,11 +22492,11 @@ static V f_spec_builtin(V l_name) {
 
 static V f_builtin_noreturn(V l_name) {
     V t1 = l_name;
-    V t2 = (V)vstr_eq(t1, vow_s[545]);
+    V t2 = (V)vstr_eq(t1, vow_s[551]);
     V t3 = t2;
     if (!t3) {
         V t4 = l_name;
-        V t5 = (V)vstr_eq(t4, vow_s[546]);
+        V t5 = (V)vstr_eq(t4, vow_s[552]);
         t3 = t5;
     }
     return t3;
@@ -22486,9 +22594,9 @@ static V f_variants_of(V l_info, V l_t) {
     if (t2 == 8) {
         V l_x = VP(t1)[1];
         V t4 = vlist_empty(1);
-        vdup(vow_s[704]);
+        vdup(vow_s[711]);
         V t5 = vow_fields(2, UINT64_C(3));
-        VP(t5)[0] = vow_s[704];
+        VP(t5)[0] = vow_s[711];
         VP(t5)[1] = t4;
         V l_none = t5;
         V t6 = vlist_empty(1);
@@ -22499,9 +22607,9 @@ static V f_variants_of(V l_info, V l_t) {
         VP(t9)[0] = vow_s[276];
         VP(t9)[1] = t8;
         t6 = vlist_push(t6, t9);
-        vdup(vow_s[705]);
+        vdup(vow_s[712]);
         V t10 = vow_fields(2, UINT64_C(3));
-        VP(t10)[0] = vow_s[705];
+        VP(t10)[0] = vow_s[712];
         VP(t10)[1] = t6;
         V l_some = t10;
         V t11 = vlist_empty(1);
@@ -22975,9 +23083,9 @@ static V f_ord_problem(V l_info, V l_t) {
         goto done_t5;
     }
     if (t4 == 1) {
-        vdup(vow_s[706]);
+        vdup(vow_s[713]);
         vdrop(l_st);
-        return vow_s[706];
+        return vow_s[713];
         goto done_t5;
     }
     if (t4 == 11) {
@@ -22994,7 +23102,7 @@ static V f_ord_problem(V l_info, V l_t) {
         V t10 = l_n;
         V t11 = l_n;
         vdup(t10);
-        V t12 = vstr_append_n(t10, 3, (V[]){vow_s[707], t11, vow_s[708]});
+        V t12 = vstr_append_n(t10, 3, (V[]){vow_s[714], t11, vow_s[715]});
         vdrop(l_st);
         return t12;
         goto done_t5;
@@ -23002,7 +23110,7 @@ static V f_ord_problem(V l_info, V l_t) {
     {
         V t13 = l_st;
         vdup(t13);
-        V t14 = vstr_append(t13, vow_s[709]);
+        V t14 = vstr_append(t13, vow_s[716]);
         vdrop(l_st);
         return t14;
     }
@@ -23015,22 +23123,22 @@ static V f_eq_problem(V l_info, V l_t, V * l_seen) {
     V t1 = l_t;
     V t2 = VP(t1)[0];
     if (t2 == 1) {
-        vdup(vow_s[710]);
-        return vow_s[710];
+        vdup(vow_s[717]);
+        return vow_s[717];
         goto done_t3;
     }
     if (t2 == 6) {
         V l_k = VP(t1)[1];
         V l_x = VP(t1)[2];
-        vdup(vow_s[711]);
-        return vow_s[711];
+        vdup(vow_s[718]);
+        return vow_s[718];
         goto done_t3;
     }
     if (t2 == 7) {
         V l_k = VP(t1)[1];
         V l_x = VP(t1)[2];
-        vdup(vow_s[711]);
-        return vow_s[711];
+        vdup(vow_s[718]);
+        return vow_s[718];
         goto done_t3;
     }
     if (t2 == 5) {
@@ -23061,8 +23169,8 @@ static V f_eq_problem(V l_info, V l_t, V * l_seen) {
         }
         V t14 = l_n;
         V t15 = l_n;
-        vdup(vow_s[712]);
-        V t16 = vstr_append_n(vow_s[712], 4, (V[]){t14, vow_s[713], t15, vow_s[714]});
+        vdup(vow_s[719]);
+        V t16 = vstr_append_n(vow_s[719], 4, (V[]){t14, vow_s[720], t15, vow_s[721]});
         return t16;
         goto done_t3;
     }
@@ -23215,7 +23323,7 @@ static V f_all_unit(V l_fields) {
         V t4 = VP(t3)[1];
         V t5 = VP(t4)[0];
         V t6 = f_ty_show(t5);
-        V t7 = (V)!vstr_eq(t6, vow_s[665]);
+        V t7 = (V)!vstr_eq(t6, vow_s[671]);
         vdrop(t6);
         if (t7) {
             return 0;
@@ -23286,8 +23394,8 @@ static V f_ensure_record(V * l_info, V l_name, V l_pos) {
             V t11 = l_i;
             V t12 = vadd(t11, (V)INT64_C(1));
             V t13 = vint_to_str(t12);
-            vdup(vow_s[715]);
-            V t14 = vstr_append(vow_s[715], t13);
+            vdup(vow_s[722]);
+            V t14 = vstr_append(vow_s[722], t13);
             V l_tp = t14;
             vdrop(t13);
             V t15 = l_tp;
@@ -23378,7 +23486,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
     V t14 = l_te;
     V t15 = VP(t14)[0];
     vdup(vow_s[120]);
-    V t16 = vstr_append_n(vow_s[120], 2, (V[]){t15, vow_s[716]});
+    V t16 = vstr_append_n(vow_s[120], 2, (V[]){t15, vow_s[723]});
     V l_msg = t16;
     V l_is_param = 0;
     V t17 = (*l_info);
@@ -23397,8 +23505,8 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
             V t27 = l_te;
             V t28 = VP(t27)[3];
             V t29 = l_msg;
-            vdup(vow_s[717]);
-            V t30 = vstr_append_n(vow_s[717], 2, (V[]){t29, vow_s[718]});
+            vdup(vow_s[724]);
+            V t30 = vstr_append_n(vow_s[724], 2, (V[]){t29, vow_s[725]});
             V t31 = f_diag(t28, t30);
             V t32 = vlist_push((*l_errs), t31);
             (*l_errs) = t32;
@@ -23435,7 +23543,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
         if (!t44) {
             V t45 = l_te;
             V t46 = VP(t45)[0];
-            V t47 = (V)vstr_eq(t46, vow_s[664]);
+            V t47 = (V)vstr_eq(t46, vow_s[670]);
             t44 = t47;
         }
         V t48 = t44;
@@ -23449,28 +23557,28 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
         if (!t52) {
             V t53 = l_te;
             V t54 = VP(t53)[0];
-            V t55 = (V)vstr_eq(t54, vow_s[665]);
+            V t55 = (V)vstr_eq(t54, vow_s[671]);
             t52 = t55;
         }
         V t56 = t52;
         if (!t56) {
             V t57 = l_te;
             V t58 = VP(t57)[0];
-            V t59 = (V)vstr_eq(t58, vow_s[719]);
+            V t59 = (V)vstr_eq(t58, vow_s[726]);
             t56 = t59;
         }
         V t60 = t56;
         if (!t60) {
             V t61 = l_te;
             V t62 = VP(t61)[0];
-            V t63 = (V)vstr_eq(t62, vow_s[720]);
+            V t63 = (V)vstr_eq(t62, vow_s[727]);
             t60 = t63;
         }
         V t64 = t60;
         if (!t64) {
             V t65 = l_te;
             V t66 = VP(t65)[0];
-            V t67 = (V)vstr_eq(t66, vow_s[721]);
+            V t67 = (V)vstr_eq(t66, vow_s[728]);
             t64 = t67;
         }
         if (t64) {
@@ -23483,7 +23591,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 V t73 = l_n;
                 V t74 = vint_to_str(t73);
                 vdup(t72);
-                V t75 = vstr_append_n(t72, 2, (V[]){vow_s[722], t74});
+                V t75 = vstr_append_n(t72, 2, (V[]){vow_s[729], t74});
                 V t76 = f_diag(t71, t75);
                 V t77 = vlist_push((*l_errs), t76);
                 (*l_errs) = t77;
@@ -23508,7 +23616,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 vdrop(t83);
                 goto done_t80;
             }
-            if (vstr_eq(t79, vow_s[664])) {
+            if (vstr_eq(t79, vow_s[670])) {
                 V t85 = vow_variant0(2);
                 V t86 = f_plain(t85);
                 vdrop(l_base);
@@ -23524,7 +23632,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 vdrop(t87);
                 goto done_t80;
             }
-            if (vstr_eq(t79, vow_s[665])) {
+            if (vstr_eq(t79, vow_s[671])) {
                 V t89 = vow_variant0(4);
                 V t90 = f_plain(t89);
                 vdrop(l_base);
@@ -23549,12 +23657,12 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
         }
         V t95 = l_te;
         V t96 = VP(t95)[0];
-        V t97 = (V)vstr_eq(t96, vow_s[723]);
+        V t97 = (V)vstr_eq(t96, vow_s[730]);
         V t98 = t97;
         if (!t98) {
             V t99 = l_te;
             V t100 = VP(t99)[0];
-            V t101 = (V)vstr_eq(t100, vow_s[724]);
+            V t101 = (V)vstr_eq(t100, vow_s[731]);
             t98 = t101;
         }
         if (t98) {
@@ -23567,7 +23675,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 V t107 = l_n;
                 V t108 = vint_to_str(t107);
                 vdup(t106);
-                V t109 = vstr_append_n(t106, 2, (V[]){vow_s[725], t108});
+                V t109 = vstr_append_n(t106, 2, (V[]){vow_s[732], t108});
                 V t110 = f_diag(t105, t109);
                 V t111 = vlist_push((*l_errs), t110);
                 (*l_errs) = t111;
@@ -23594,7 +23702,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 }
                 V t122 = l_te;
                 V t123 = VP(t122)[0];
-                V t124 = (V)vstr_eq(t123, vow_s[723]);
+                V t124 = (V)vstr_eq(t123, vow_s[730]);
                 if (t124) {
                     V t125 = l_a;
                     V t126 = VP(t125)[0];
@@ -23635,12 +23743,12 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
         }
         V t137 = l_te;
         V t138 = VP(t137)[0];
-        V t139 = (V)vstr_eq(t138, vow_s[726]);
+        V t139 = (V)vstr_eq(t138, vow_s[733]);
         V t140 = t139;
         if (!t140) {
             V t141 = l_te;
             V t142 = VP(t141)[0];
-            V t143 = (V)vstr_eq(t142, vow_s[727]);
+            V t143 = (V)vstr_eq(t142, vow_s[734]);
             t140 = t143;
         }
         if (t140) {
@@ -23653,7 +23761,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 V t149 = l_n;
                 V t150 = vint_to_str(t149);
                 vdup(t148);
-                V t151 = vstr_append_n(t148, 2, (V[]){vow_s[728], t150});
+                V t151 = vstr_append_n(t148, 2, (V[]){vow_s[735], t150});
                 V t152 = f_diag(t147, t151);
                 V t153 = vlist_push((*l_errs), t152);
                 (*l_errs) = t153;
@@ -23705,7 +23813,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                         V t180 = VP(t179)[1];
                         V t181 = vlist_get(t180, (V)INT64_C(0));
                         V t182 = VP(t181)[3];
-                        V t183 = f_diag(t182, vow_s[729]);
+                        V t183 = f_diag(t182, vow_s[736]);
                         V t184 = vlist_push((*l_errs), t183);
                         (*l_errs) = t184;
                         goto done_t164;
@@ -23730,8 +23838,8 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                         V t198 = l_ks;
                         V t199 = (*l_info);
                         V t200 = f_bound_site(t199);
-                        vdup(vow_s[730]);
-                        V t201 = vstr_append_n(vow_s[730], 5, (V[]){t197, vow_s[731], t198, vow_s[732], t200});
+                        vdup(vow_s[737]);
+                        V t201 = vstr_append_n(vow_s[737], 5, (V[]){t197, vow_s[738], t198, vow_s[739], t200});
                         V t202 = f_diag(t196, t201);
                         V t203 = vlist_push((*l_errs), t202);
                         (*l_errs) = t203;
@@ -23743,7 +23851,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 done_t164: ;
                 V t204 = l_te;
                 V t205 = VP(t204)[0];
-                V t206 = (V)vstr_eq(t205, vow_s[726]);
+                V t206 = (V)vstr_eq(t205, vow_s[733]);
                 if (t206) {
                     V t207 = l_k;
                     V t208 = l_v;
@@ -23811,7 +23919,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 V t239 = l_n;
                 V t240 = vint_to_str(t239);
                 vdup(t236);
-                V t241 = vstr_append_n(t236, 3, (V[]){t238, vow_s[733], t240});
+                V t241 = vstr_append_n(t236, 3, (V[]){t238, vow_s[740], t240});
                 V t242 = f_diag(t235, t241);
                 V t243 = vlist_push((*l_errs), t242);
                 (*l_errs) = t243;
@@ -23912,7 +24020,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 V t294 = l_n;
                 V t295 = vint_to_str(t294);
                 vdup(t293);
-                V t296 = vstr_append_n(t293, 2, (V[]){vow_s[722], t295});
+                V t296 = vstr_append_n(t293, 2, (V[]){vow_s[729], t295});
                 V t297 = f_diag(t292, t296);
                 V t298 = vlist_push((*l_errs), t297);
                 (*l_errs) = t298;
@@ -23946,7 +24054,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 V t313 = l_n;
                 V t314 = vint_to_str(t313);
                 vdup(t312);
-                V t315 = vstr_append_n(t312, 2, (V[]){vow_s[722], t314});
+                V t315 = vstr_append_n(t312, 2, (V[]){vow_s[729], t314});
                 V t316 = f_diag(t311, t315);
                 V t317 = vlist_push((*l_errs), t316);
                 (*l_errs) = t317;
@@ -23983,7 +24091,7 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
                 V t335 = l_n;
                 V t336 = vint_to_str(t335);
                 vdup(t334);
-                V t337 = vstr_append_n(t334, 2, (V[]){vow_s[722], t336});
+                V t337 = vstr_append_n(t334, 2, (V[]){vow_s[729], t336});
                 V t338 = f_diag(t333, t337);
                 V t339 = vlist_push((*l_errs), t338);
                 (*l_errs) = t339;
@@ -24001,8 +24109,8 @@ static V f_resolve_type(V * l_info, V l_te, V * l_errs) {
             V t342 = VP(t341)[3];
             V t343 = l_te;
             V t344 = VP(t343)[0];
-            vdup(vow_s[734]);
-            V t345 = vstr_append_n(vow_s[734], 2, (V[]){t344, vow_s[120]});
+            vdup(vow_s[741]);
+            V t345 = vstr_append_n(vow_s[741], 2, (V[]){t344, vow_s[120]});
             V t346 = f_diag(t342, t345);
             V t347 = vlist_push((*l_errs), t346);
             (*l_errs) = t347;
@@ -24380,10 +24488,10 @@ static V f_resolve_arg(V * l_info, V l_te, V * l_errs) {
     if (t5) {
         V t6 = l_te;
         V t7 = VP(t6)[3];
-        V t8 = f_diag(t7, vow_s[735]);
+        V t8 = f_diag(t7, vow_s[742]);
         V l_d = t8;
         V t9 = l_d;
-        V t10 = f_with_note(t9, vow_s[736]);
+        V t10 = f_with_note(t9, vow_s[743]);
         V t11 = vlist_push((*l_errs), t10);
         (*l_errs) = t11;
         vdrop(l_d);
@@ -24689,56 +24797,56 @@ static V f_mangle(V l_name) {
             V t8 = l_ch;
             V t9 = (V)(t8 == (V)INT64_C(95));
             if (t9) {
-                vdup(vow_s[737]);
-                V t10 = vlist_push(l_parts, vow_s[737]);
+                vdup(vow_s[744]);
+                V t10 = vlist_push(l_parts, vow_s[744]);
                 l_parts = t10;
                 goto done_t7;
             }
             V t11 = l_ch;
             V t12 = (V)(t11 == (V)INT64_C(60));
             if (t12) {
-                vdup(vow_s[738]);
-                V t13 = vlist_push(l_parts, vow_s[738]);
+                vdup(vow_s[745]);
+                V t13 = vlist_push(l_parts, vow_s[745]);
                 l_parts = t13;
                 goto done_t7;
             }
             V t14 = l_ch;
             V t15 = (V)(t14 == (V)INT64_C(62));
             if (t15) {
-                vdup(vow_s[739]);
-                V t16 = vlist_push(l_parts, vow_s[739]);
+                vdup(vow_s[746]);
+                V t16 = vlist_push(l_parts, vow_s[746]);
                 l_parts = t16;
                 goto done_t7;
             }
             V t17 = l_ch;
             V t18 = (V)(t17 == (V)INT64_C(44));
             if (t18) {
-                vdup(vow_s[740]);
-                V t19 = vlist_push(l_parts, vow_s[740]);
+                vdup(vow_s[747]);
+                V t19 = vlist_push(l_parts, vow_s[747]);
                 l_parts = t19;
                 goto done_t7;
             }
             V t20 = l_ch;
             V t21 = (V)(t20 == (V)INT64_C(46));
             if (t21) {
-                vdup(vow_s[741]);
-                V t22 = vlist_push(l_parts, vow_s[741]);
+                vdup(vow_s[748]);
+                V t22 = vlist_push(l_parts, vow_s[748]);
                 l_parts = t22;
                 goto done_t7;
             }
             V t23 = l_ch;
             V t24 = (V)(t23 == (V)INT64_C(40));
             if (t24) {
-                vdup(vow_s[742]);
-                V t25 = vlist_push(l_parts, vow_s[742]);
+                vdup(vow_s[749]);
+                V t25 = vlist_push(l_parts, vow_s[749]);
                 l_parts = t25;
                 goto done_t7;
             }
             V t26 = l_ch;
             V t27 = (V)(t26 == (V)INT64_C(41));
             if (t27) {
-                vdup(vow_s[743]);
-                V t28 = vlist_push(l_parts, vow_s[743]);
+                vdup(vow_s[750]);
+                V t28 = vlist_push(l_parts, vow_s[750]);
                 l_parts = t28;
                 goto done_t7;
             }
@@ -24860,8 +24968,8 @@ static V f_instantiate_type(V * l_info, V l_name, V l_args, V l_pos, V * l_errs)
     if (t19) {
         V t20 = l_pos;
         V t21 = l_name;
-        vdup(vow_s[744]);
-        V t22 = vstr_append_n(vow_s[744], 2, (V[]){t21, vow_s[745]});
+        vdup(vow_s[751]);
+        V t22 = vstr_append_n(vow_s[751], 2, (V[]){t21, vow_s[752]});
         V t23 = f_diag(t20, t22);
         V t24 = vlist_push((*l_errs), t23);
         (*l_errs) = t24;
@@ -25114,7 +25222,7 @@ static V f_unify(V l_info, V l_te, V l_t, V l_tps, V * l_subst) {
         V l_x = VP(t21)[1];
         V t24 = l_te;
         V t25 = VP(t24)[0];
-        V t26 = (V)vstr_eq(t25, vow_s[723]);
+        V t26 = (V)vstr_eq(t25, vow_s[730]);
         V t27 = t26;
         if (t26) {
             V t28 = l_n;
@@ -25137,7 +25245,7 @@ static V f_unify(V l_info, V l_te, V l_t, V l_tps, V * l_subst) {
         V l_x = VP(t21)[1];
         V t37 = l_te;
         V t38 = VP(t37)[0];
-        V t39 = (V)vstr_eq(t38, vow_s[724]);
+        V t39 = (V)vstr_eq(t38, vow_s[731]);
         V t40 = t39;
         if (t39) {
             V t41 = l_n;
@@ -25161,7 +25269,7 @@ static V f_unify(V l_info, V l_te, V l_t, V l_tps, V * l_subst) {
         V l_v = VP(t21)[2];
         V t50 = l_te;
         V t51 = VP(t50)[0];
-        V t52 = (V)vstr_eq(t51, vow_s[726]);
+        V t52 = (V)vstr_eq(t51, vow_s[733]);
         V t53 = t52;
         if (t52) {
             V t54 = l_n;
@@ -25193,7 +25301,7 @@ static V f_unify(V l_info, V l_te, V l_t, V l_tps, V * l_subst) {
         V l_v = VP(t21)[2];
         V t70 = l_te;
         V t71 = VP(t70)[0];
-        V t72 = (V)vstr_eq(t71, vow_s[727]);
+        V t72 = (V)vstr_eq(t71, vow_s[734]);
         V t73 = t72;
         if (t72) {
             V t74 = l_n;
@@ -25871,14 +25979,14 @@ static V f_check_refined_cycles(V * l_c, V l_te) {
             V t18 = VP(t17)[3];
             V t19 = l_cyc;
             V t20 = f_generic_base(t19);
-            vdup(vow_s[746]);
-            V t21 = vstr_append_n(vow_s[746], 2, (V[]){t20, vow_s[747]});
+            vdup(vow_s[753]);
+            V t21 = vstr_append_n(vow_s[753], 2, (V[]){t20, vow_s[754]});
             V t22 = f_diag(t18, t21);
             V l_d = t22;
             vdrop(t21);
             vdrop(t20);
             V t23 = l_d;
-            V t24 = f_with_note(t23, vow_s[748]);
+            V t24 = f_with_note(t23, vow_s[755]);
             V t25 = f_err_d(l_c, t24);
             (void)t25;
             vdrop(t24);
@@ -26052,7 +26160,7 @@ static V f_declare(V * l_c, V l_pos, V l_name, V l_t, V l_mutable) {
         V t4 = l_pos;
         V t5 = l_name;
         vdup(vow_s[120]);
-        V t6 = vstr_append_n(vow_s[120], 2, (V[]){t5, vow_s[749]});
+        V t6 = vstr_append_n(vow_s[120], 2, (V[]){t5, vow_s[756]});
         V t7 = f_err(l_c, t4, t6);
         (void)t7;
         vdrop(t6);
@@ -26221,7 +26329,7 @@ static V f_expect_ty(V * l_c, V l_pos, V l_got, V l_want, V l_what) {
         V t9 = l_got;
         V t10 = f_ty_show(t9);
         vdup(t6);
-        V t11 = vstr_append_n(t6, 4, (V[]){vow_s[750], t8, vow_s[751], t10});
+        V t11 = vstr_append_n(t6, 4, (V[]){vow_s[757], t8, vow_s[758], t10});
         V t12 = f_err(l_c, t5, t11);
         (void)t12;
         vdrop(t11);
@@ -26293,45 +26401,45 @@ static V f_new_info(void) {
     V t1 = vlist_empty(1);
     V t2 = vow_variant0(0);
     V t3 = f_plain(t2);
-    vdup(vow_s[678]);
+    vdup(vow_s[685]);
     V t4 = vow_fields(2, UINT64_C(3));
-    VP(t4)[0] = vow_s[678];
+    VP(t4)[0] = vow_s[685];
     VP(t4)[1] = t3;
     t1 = vlist_push(t1, t4);
     V t5 = vow_variant0(3);
     V t6 = f_plain(t5);
-    vdup(vow_s[752]);
+    vdup(vow_s[759]);
     V t7 = vow_fields(2, UINT64_C(3));
-    VP(t7)[0] = vow_s[752];
+    VP(t7)[0] = vow_s[759];
     VP(t7)[1] = t6;
     t1 = vlist_push(t1, t7);
-    vdup(vow_s[719]);
-    V t8 = vmap_insert(l_structs, vow_s[719], t1, 7);
+    vdup(vow_s[726]);
+    V t8 = vmap_insert(l_structs, vow_s[726], t1, 7);
     l_structs = t8;
     vdrop(t5);
     vdrop(t2);
     V t9 = vlist_empty(1);
     V t10 = vow_variant0(0);
     V t11 = f_plain(t10);
-    vdup(vow_s[753]);
+    vdup(vow_s[760]);
     V t12 = vow_fields(2, UINT64_C(3));
-    VP(t12)[0] = vow_s[753];
+    VP(t12)[0] = vow_s[760];
     VP(t12)[1] = t11;
     t9 = vlist_push(t9, t12);
-    vdup(vow_s[720]);
-    V t13 = vmap_insert(l_structs, vow_s[720], t9, 7);
+    vdup(vow_s[727]);
+    V t13 = vmap_insert(l_structs, vow_s[727], t9, 7);
     l_structs = t13;
     vdrop(t10);
     V t14 = vlist_empty(1);
     V t15 = vow_variant0(0);
     V t16 = f_plain(t15);
-    vdup(vow_s[753]);
+    vdup(vow_s[760]);
     V t17 = vow_fields(2, UINT64_C(3));
-    VP(t17)[0] = vow_s[753];
+    VP(t17)[0] = vow_s[760];
     VP(t17)[1] = t16;
     t14 = vlist_push(t14, t17);
-    vdup(vow_s[721]);
-    V t18 = vmap_insert(l_structs, vow_s[721], t14, 7);
+    vdup(vow_s[728]);
+    V t18 = vmap_insert(l_structs, vow_s[728], t14, 7);
     l_structs = t18;
     vdrop(t15);
     V t19 = l_structs;
@@ -26677,26 +26785,26 @@ static V f_primitive_types(void) {
     t1 = vlist_push(t1, vow_s[337]);
     vdup(vow_s[435]);
     t1 = vlist_push(t1, vow_s[435]);
-    vdup(vow_s[664]);
-    t1 = vlist_push(t1, vow_s[664]);
+    vdup(vow_s[670]);
+    t1 = vlist_push(t1, vow_s[670]);
     vdup(vow_s[217]);
     t1 = vlist_push(t1, vow_s[217]);
-    vdup(vow_s[665]);
-    t1 = vlist_push(t1, vow_s[665]);
-    vdup(vow_s[723]);
-    t1 = vlist_push(t1, vow_s[723]);
+    vdup(vow_s[671]);
+    t1 = vlist_push(t1, vow_s[671]);
+    vdup(vow_s[730]);
+    t1 = vlist_push(t1, vow_s[730]);
+    vdup(vow_s[733]);
+    t1 = vlist_push(t1, vow_s[733]);
+    vdup(vow_s[734]);
+    t1 = vlist_push(t1, vow_s[734]);
+    vdup(vow_s[731]);
+    t1 = vlist_push(t1, vow_s[731]);
     vdup(vow_s[726]);
     t1 = vlist_push(t1, vow_s[726]);
     vdup(vow_s[727]);
     t1 = vlist_push(t1, vow_s[727]);
-    vdup(vow_s[724]);
-    t1 = vlist_push(t1, vow_s[724]);
-    vdup(vow_s[719]);
-    t1 = vlist_push(t1, vow_s[719]);
-    vdup(vow_s[720]);
-    t1 = vlist_push(t1, vow_s[720]);
-    vdup(vow_s[721]);
-    t1 = vlist_push(t1, vow_s[721]);
+    vdup(vow_s[728]);
+    t1 = vlist_push(t1, vow_s[728]);
     return t1;
     return 0;
 }
@@ -26782,7 +26890,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t33 = l_name;
                 V t34 = f_local_name(t33);
                 vdup(vow_s[120]);
-                V t35 = vstr_append_n(vow_s[120], 2, (V[]){t34, vow_s[754]});
+                V t35 = vstr_append_n(vow_s[120], 2, (V[]){t34, vow_s[761]});
                 V t36 = f_err(&l_c, t32, t35);
                 (void)t36;
                 vdrop(t35);
@@ -26800,8 +26908,8 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                     V t45 = vdup(l_c);
                     V t46 = l_p;
                     V t47 = f_at(t45, t46);
-                    vdup(vow_s[755]);
-                    V t48 = vstr_append_n(vow_s[755], 3, (V[]){t44, vow_s[756], t47});
+                    vdup(vow_s[762]);
+                    V t48 = vstr_append_n(vow_s[762], 3, (V[]){t44, vow_s[763], t47});
                     V t49 = f_err(&l_c, t43, t48);
                     (void)t49;
                     vdrop(t48);
@@ -26832,7 +26940,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t57 = l_name;
                 V t58 = f_local_name(t57);
                 vdup(vow_s[120]);
-                V t59 = vstr_append_n(vow_s[120], 2, (V[]){t58, vow_s[757]});
+                V t59 = vstr_append_n(vow_s[120], 2, (V[]){t58, vow_s[764]});
                 V t60 = f_err(&l_c, t56, t59);
                 (void)t60;
                 vdrop(t59);
@@ -26850,8 +26958,8 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                     V t69 = vdup(l_c);
                     V t70 = l_p;
                     V t71 = f_at(t69, t70);
-                    vdup(vow_s[758]);
-                    V t72 = vstr_append_n(vow_s[758], 3, (V[]){t68, vow_s[756], t71});
+                    vdup(vow_s[765]);
+                    V t72 = vstr_append_n(vow_s[765], 3, (V[]){t68, vow_s[763], t71});
                     V t73 = f_err(&l_c, t67, t72);
                     (void)t73;
                     vdrop(t72);
@@ -26940,8 +27048,8 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t110 = VP(t109)[5];
                 V t111 = l_e;
                 V t112 = VP(t111)[0];
-                vdup(vow_s[759]);
-                V t113 = vstr_append_n(vow_s[759], 2, (V[]){t112, vow_s[760]});
+                vdup(vow_s[766]);
+                V t113 = vstr_append_n(vow_s[766], 2, (V[]){t112, vow_s[767]});
                 V t114 = f_err(&l_c, t110, t113);
                 (void)t114;
                 vdrop(t113);
@@ -27051,8 +27159,8 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t167 = vdup(l_c);
                 V t168 = l_p;
                 V t169 = f_at(t167, t168);
-                vdup(vow_s[758]);
-                V t170 = vstr_append_n(vow_s[758], 3, (V[]){t166, vow_s[761], t169});
+                vdup(vow_s[765]);
+                V t170 = vstr_append_n(vow_s[765], 3, (V[]){t166, vow_s[768], t169});
                 V t171 = f_err(&l_c, t164, t170);
                 (void)t171;
                 vdrop(t170);
@@ -27095,8 +27203,8 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t185 = l_item;
                 V t186 = f_item_pos(t185);
                 V t187 = l_tp;
-                vdup(vow_s[762]);
-                V t188 = vstr_append_n(vow_s[762], 2, (V[]){t187, vow_s[763]});
+                vdup(vow_s[769]);
+                V t188 = vstr_append_n(vow_s[769], 2, (V[]){t187, vow_s[770]});
                 V t189 = f_err(&l_c, t186, t188);
                 (void)t189;
                 vdrop(t188);
@@ -27251,8 +27359,8 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
         V t266 = VP(t265)[2];
         V t267 = l_a;
         V t268 = VP(t267)[0];
-        vdup(vow_s[764]);
-        V t269 = vstr_append_n(vow_s[764], 2, (V[]){t268, vow_s[765]});
+        vdup(vow_s[771]);
+        V t269 = vstr_append_n(vow_s[771], 2, (V[]){t268, vow_s[772]});
         V t270 = f_err(&l_c, t266, t269);
         (void)t270;
         vdrop(t269);
@@ -27348,8 +27456,8 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                     V t318 = VP(t317)[2];
                     V t319 = l_v;
                     V t320 = VP(t319)[0];
-                    vdup(vow_s[766]);
-                    V t321 = vstr_append_n(vow_s[766], 2, (V[]){t320, vow_s[120]});
+                    vdup(vow_s[773]);
+                    V t321 = vstr_append_n(vow_s[773], 2, (V[]){t320, vow_s[120]});
                     V t322 = f_err(&l_c, t318, t321);
                     (void)t322;
                     vdrop(t321);
@@ -27417,7 +27525,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
             V t352 = VP(t351)[2];
             V t353 = l_f;
             V t354 = VP(t353)[3];
-            V t355 = f_set_bounds(&l_c, t352, t354, vow_s[767]);
+            V t355 = f_set_bounds(&l_c, t352, t354, vow_s[774]);
             (void)t355;
             V t356 = l_f;
             V t357 = f_fn_signature(&l_c, t356);
@@ -27535,7 +27643,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t420 = VP(t419)[2];
                 V t421 = l_e;
                 V t422 = VP(t421)[3];
-                V t423 = f_set_bounds(&l_c, t420, t422, vow_s[768]);
+                V t423 = f_set_bounds(&l_c, t420, t422, vow_s[775]);
                 (void)t423;
                 V t424 = l_e;
                 V t425 = VP(t424)[0];
@@ -27698,7 +27806,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t508 = VP(t507)[2];
                 V t509 = l_e;
                 V t510 = VP(t509)[3];
-                V t511 = f_set_bounds(&l_c, t508, t510, vow_s[768]);
+                V t511 = f_set_bounds(&l_c, t508, t510, vow_s[775]);
                 (void)t511;
                 V t512 = l_e;
                 V t513 = VP(t512)[4];
@@ -27779,7 +27887,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
             V t555 = VP(t554)[2];
             V t556 = l_f;
             V t557 = VP(t556)[3];
-            V t558 = f_set_bounds(&l_c, t555, t557, vow_s[767]);
+            V t558 = f_set_bounds(&l_c, t555, t557, vow_s[774]);
             (void)t558;
             V t559 = l_f;
             V t560 = f_check_contracts(&l_c, t559);
@@ -27814,7 +27922,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
             V t575 = VP(t574)[2];
             V t576 = l_f;
             V t577 = VP(t576)[3];
-            V t578 = f_set_bounds(&l_c, t575, t577, vow_s[767]);
+            V t578 = f_set_bounds(&l_c, t575, t577, vow_s[774]);
             (void)t578;
             V t579 = l_f;
             V t580 = f_check_fn(&l_c, t579);
@@ -27869,7 +27977,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
         V t610 = l_next;
         V t611 = VP(t610)[1];
         V t612 = f_inst_bound(t609, t611);
-        V t613 = f_set_bounds(&l_c, t606, t612, vow_s[767]);
+        V t613 = f_set_bounds(&l_c, t606, t612, vow_s[774]);
         (void)t613;
         vdrop(t612);
         vdrop(t606);
@@ -28005,7 +28113,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 V t693 = VP(t692)[0];
                 V t694 = VP(t693)[0];
                 vdup(t691);
-                V t695 = vstr_append_n(t691, 2, (V[]){vow_s[769], t694});
+                V t695 = vstr_append_n(t691, 2, (V[]){vow_s[776], t694});
                 vdup(t689);
                 V t696 = vow_with(t689);
                 vdrop(VP(t696)[2]);
@@ -28061,7 +28169,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
     V t717 = VP(t716)[0];
     if (t717 == 0) {
         V t719 = f_no_pos();
-        V t720 = f_err(&l_c, t719, vow_s[770]);
+        V t720 = f_err(&l_c, t719, vow_s[777]);
         (void)t720;
         vdrop(t719);
         goto done_t718;
@@ -28078,14 +28186,14 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
             V t727 = VP(t726)[3];
             V t728 = VP(t727)[0];
             V t729 = f_ty_show(t728);
-            V t730 = (V)!vstr_eq(t729, vow_s[665]);
+            V t730 = (V)!vstr_eq(t729, vow_s[671]);
             t725 = t730;
             vdrop(t729);
         }
         if (t725) {
             V t731 = l_m;
             V t732 = VP(t731)[11];
-            V t733 = f_err(&l_c, t732, vow_s[771]);
+            V t733 = f_err(&l_c, t732, vow_s[778]);
             (void)t733;
         }
         V t734 = l_items;
@@ -28109,7 +28217,7 @@ static V f_check_program(V l_items, V l_files, V l_next_id) {
                 if (t742) {
                     V t747 = l_f;
                     V t748 = VP(t747)[12];
-                    V t749 = f_err(&l_c, t748, vow_s[772]);
+                    V t749 = f_err(&l_c, t748, vow_s[779]);
                     (void)t749;
                 }
                 goto done_t738;
@@ -28300,18 +28408,18 @@ static V f_bound_site(V l_info) {
     if (!t4) {
         V t5 = l_info;
         V t6 = VP(t5)[13];
-        V t7 = (V)vstr_eq(t6, vow_s[768]);
+        V t7 = (V)vstr_eq(t6, vow_s[775]);
         t4 = t7;
     }
     if (t4) {
         V t8 = l_info;
         V t9 = VP(t8)[13];
-        vdup(vow_s[773]);
-        V t10 = vstr_append_n(vow_s[773], 2, (V[]){t9, vow_s[774]});
+        vdup(vow_s[780]);
+        V t10 = vstr_append_n(vow_s[780], 2, (V[]){t9, vow_s[781]});
         return t10;
     }
-    vdup(vow_s[775]);
-    return vow_s[775];
+    vdup(vow_s[782]);
+    return vow_s[782];
     return 0;
 }
 
@@ -28348,7 +28456,7 @@ static V f_bounds_error(V l_info, V l_what, V l_tps, V l_eq, V l_ord, V l_targs)
                             V t20 = l_tp;
                             V t21 = l_why_ord;
                             vdup(vow_s[120]);
-                            V t22 = vstr_append_n(vow_s[120], 5, (V[]){t19, vow_s[776], t20, vow_s[777], t21});
+                            V t22 = vstr_append_n(vow_s[120], 5, (V[]){t19, vow_s[783], t20, vow_s[784], t21});
                             vdrop(l_why_ord);
                             vdrop(l_tp);
                             return t22;
@@ -28386,7 +28494,7 @@ static V f_bounds_error(V l_info, V l_what, V l_tps, V l_eq, V l_ord, V l_targs)
                                 V t43 = l_n;
                                 V t44 = l_n;
                                 vdup(t43);
-                                V t45 = vstr_append_n(t43, 3, (V[]){vow_s[707], t44, vow_s[714]});
+                                V t45 = vstr_append_n(t43, 3, (V[]){vow_s[714], t44, vow_s[721]});
                                 vdrop(l_shown);
                                 l_shown = t45;
                                 goto done_t42;
@@ -28399,7 +28507,7 @@ static V f_bounds_error(V l_info, V l_what, V l_tps, V l_eq, V l_ord, V l_targs)
                             V t47 = l_tp;
                             V t48 = l_shown;
                             vdup(vow_s[120]);
-                            V t49 = vstr_append_n(vow_s[120], 5, (V[]){t46, vow_s[776], t47, vow_s[778], t48});
+                            V t49 = vstr_append_n(vow_s[120], 5, (V[]){t46, vow_s[783], t47, vow_s[785], t48});
                             vdrop(l_shown);
                             vdrop(l_why);
                             vdrop(l_seen);
@@ -28590,9 +28698,9 @@ static V f_enter_type_instance(V * l_info, V l_inst) {
             vdup(t36);
             vdrop(l_ord);
             l_ord = t36;
-            vdup(vow_s[768]);
+            vdup(vow_s[775]);
             vdrop(l_owner);
-            l_owner = vow_s[768];
+            l_owner = vow_s[775];
             goto done_t30;
         }
         if (t29 == 0) {
@@ -28727,8 +28835,8 @@ static V f_fn_signature(V * l_c, V l_f) {
             V t12 = VP(t11)[3];
             V t13 = l_p;
             V t14 = VP(t13)[0];
-            vdup(vow_s[779]);
-            V t15 = vstr_append_n(vow_s[779], 2, (V[]){t14, vow_s[120]});
+            vdup(vow_s[786]);
+            V t15 = vstr_append_n(vow_s[786], 2, (V[]){t14, vow_s[120]});
             V t16 = f_err(l_c, t12, t15);
             (void)t16;
             vdrop(t15);
@@ -28790,8 +28898,8 @@ static V f_fn_signature(V * l_c, V l_f) {
             V t46 = VP(t45)[1];
             V t47 = l_u;
             V t48 = VP(t47)[0];
-            vdup(vow_s[780]);
-            V t49 = vstr_append_n(vow_s[780], 2, (V[]){t48, vow_s[781]});
+            vdup(vow_s[787]);
+            V t49 = vstr_append_n(vow_s[787], 2, (V[]){t48, vow_s[788]});
             V t50 = f_err(l_c, t46, t49);
             (void)t50;
             vdrop(t49);
@@ -28932,7 +29040,7 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
         V t10 = VP(t9)[12];
         V t11 = l_name;
         vdup(vow_s[120]);
-        V t12 = vstr_append_n(vow_s[120], 2, (V[]){t11, vow_s[782]});
+        V t12 = vstr_append_n(vow_s[120], 2, (V[]){t11, vow_s[789]});
         V t13 = f_err(l_c, t10, t12);
         (void)t13;
         vdrop(t12);
@@ -28953,7 +29061,7 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
                 V t25 = l_i;
                 V t26 = vlist_get(t24, t25);
                 V t27 = VP(t26)[3];
-                V t28 = f_err(l_c, t27, vow_s[783]);
+                V t28 = f_err(l_c, t27, vow_s[790]);
                 (void)t28;
                 goto done_t17;
             }
@@ -28976,8 +29084,8 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
                 t41 = vlist_push(t41, vow_s[337]);
                 vdup(vow_s[435]);
                 t41 = vlist_push(t41, vow_s[435]);
-                vdup(vow_s[664]);
-                t41 = vlist_push(t41, vow_s[664]);
+                vdup(vow_s[670]);
+                t41 = vlist_push(t41, vow_s[670]);
                 vdup(vow_s[217]);
                 t41 = vlist_push(t41, vow_s[217]);
                 vdup(vow_s[28]);
@@ -28993,8 +29101,8 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
                     V t48 = vlist_get(t46, t47);
                     V t49 = VP(t48)[3];
                     V t50 = l_shown;
-                    vdup(vow_s[784]);
-                    V t51 = vstr_append_n(vow_s[784], 2, (V[]){t50, vow_s[785]});
+                    vdup(vow_s[791]);
+                    V t51 = vstr_append_n(vow_s[791], 2, (V[]){t50, vow_s[792]});
                     V t52 = f_err(l_c, t49, t51);
                     (void)t52;
                     vdrop(t51);
@@ -29011,18 +29119,18 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
     V t56 = f_ty_show(t55);
     V l_ret = t56;
     V t57 = vlist_empty(1);
-    vdup(vow_s[665]);
-    t57 = vlist_push(t57, vow_s[665]);
+    vdup(vow_s[671]);
+    t57 = vlist_push(t57, vow_s[671]);
     vdup(vow_s[337]);
     t57 = vlist_push(t57, vow_s[337]);
     vdup(vow_s[435]);
     t57 = vlist_push(t57, vow_s[435]);
-    vdup(vow_s[664]);
-    t57 = vlist_push(t57, vow_s[664]);
+    vdup(vow_s[670]);
+    t57 = vlist_push(t57, vow_s[670]);
     vdup(vow_s[217]);
     t57 = vlist_push(t57, vow_s[217]);
-    vdup(vow_s[786]);
-    t57 = vlist_push(t57, vow_s[786]);
+    vdup(vow_s[793]);
+    t57 = vlist_push(t57, vow_s[793]);
     vdup(vow_s[28]);
     t57 = vlist_push(t57, vow_s[28]);
     V t58 = l_ret;
@@ -29033,8 +29141,8 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
         V t61 = l_f;
         V t62 = VP(t61)[12];
         V t63 = l_ret;
-        vdup(vow_s[787]);
-        V t64 = vstr_append(vow_s[787], t63);
+        vdup(vow_s[794]);
+        V t64 = vstr_append(vow_s[794], t63);
         V t65 = f_err(l_c, t62, t64);
         (void)t65;
         vdrop(t64);
@@ -29071,8 +29179,8 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
         V t84 = VP(t83)[12];
         V t85 = l_ext;
         V t86 = VP(t85)[1];
-        vdup(vow_s[788]);
-        V t87 = vstr_append_n(vow_s[788], 2, (V[]){t86, vow_s[789]});
+        vdup(vow_s[795]);
+        V t87 = vstr_append_n(vow_s[795], 2, (V[]){t86, vow_s[796]});
         V t88 = f_err(l_c, t84, t87);
         (void)t88;
         vdrop(t87);
@@ -29085,7 +29193,7 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
     if (t92) {
         V t94 = l_ext;
         V t95 = VP(t94)[2];
-        V t96 = f_made_of(t95, vow_s[790]);
+        V t96 = f_made_of(t95, vow_s[797]);
         V t97 = (V)!t96;
         t93 = t97;
     }
@@ -29094,8 +29202,8 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
         V t99 = VP(t98)[12];
         V t100 = l_ext;
         V t101 = VP(t100)[2];
-        vdup(vow_s[791]);
-        V t102 = vstr_append_n(vow_s[791], 2, (V[]){t101, vow_s[792]});
+        vdup(vow_s[798]);
+        V t102 = vstr_append_n(vow_s[798], 2, (V[]){t101, vow_s[799]});
         V t103 = f_err(l_c, t99, t102);
         (void)t103;
         vdrop(t102);
@@ -29105,7 +29213,7 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
     for (int64_t t106 = 0; t106 < VL(t105)->len; t106++) {
         V l_l = VB(VL(t105)->buf)->items[t106];
         V t107 = l_l;
-        V t108 = f_made_of(t107, vow_s[793]);
+        V t108 = f_made_of(t107, vow_s[800]);
         V t109 = (V)!t108;
         V t110 = t109;
         if (!t110) {
@@ -29117,8 +29225,8 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
             V t113 = l_f;
             V t114 = VP(t113)[12];
             V t115 = l_l;
-            vdup(vow_s[794]);
-            V t116 = vstr_append_n(vow_s[794], 2, (V[]){t115, vow_s[795]});
+            vdup(vow_s[801]);
+            V t116 = vstr_append_n(vow_s[801], 2, (V[]){t115, vow_s[802]});
             V t117 = f_err(l_c, t114, t116);
             (void)t117;
             vdrop(t116);
@@ -29129,7 +29237,7 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
     for (int64_t t120 = 0; t120 < VL(t119)->len; t120++) {
         V l_x = VB(VL(t119)->buf)->items[t120];
         V t121 = l_x;
-        V t122 = f_made_of(t121, vow_s[790]);
+        V t122 = f_made_of(t121, vow_s[797]);
         V t123 = (V)!t122;
         V t124 = t123;
         if (!t124) {
@@ -29146,7 +29254,7 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
         V t130 = t127;
         if (!t130) {
             V t131 = l_x;
-            V t132 = f_ends_with(t131, vow_s[796]);
+            V t132 = f_ends_with(t131, vow_s[803]);
             V t133 = (V)!t132;
             t130 = t133;
         }
@@ -29154,8 +29262,8 @@ static V f_check_extern(V * l_c, V l_f, V l_fi) {
             V t134 = l_f;
             V t135 = VP(t134)[12];
             V t136 = l_x;
-            vdup(vow_s[797]);
-            V t137 = vstr_append_n(vow_s[797], 2, (V[]){t136, vow_s[798]});
+            vdup(vow_s[804]);
+            V t137 = vstr_append_n(vow_s[804], 2, (V[]){t136, vow_s[805]});
             V t138 = f_err(l_c, t135, t137);
             (void)t138;
             vdrop(t137);
@@ -29493,7 +29601,7 @@ static V f_instantiate_fn(V * l_c, V l_g, V l_args, V l_pos) {
         V t45 = l_g;
         V t46 = VP(t45)[0];
         vdup(vow_s[120]);
-        V t47 = vstr_append_n(vow_s[120], 2, (V[]){t46, vow_s[745]});
+        V t47 = vstr_append_n(vow_s[120], 2, (V[]){t46, vow_s[752]});
         V t48 = f_err(l_c, t44, t47);
         (void)t48;
         vdrop(t47);
@@ -29541,7 +29649,7 @@ static V f_instantiate_fn(V * l_c, V l_g, V l_args, V l_pos) {
     V t74 = f_inst_bound(t72, t73);
     vdup(t64);
     vdup(t66);
-    vdup(vow_s[767]);
+    vdup(vow_s[774]);
     V t75 = vow_with(t64);
     VP(t75)[19] = t65;
     vdrop(VP(t75)[10]);
@@ -29551,7 +29659,7 @@ static V f_instantiate_fn(V * l_c, V l_g, V l_args, V l_pos) {
     vdrop(VP(t75)[12]);
     VP(t75)[12] = t74;
     vdrop(VP(t75)[13]);
-    VP(t75)[13] = vow_s[767];
+    VP(t75)[13] = vow_s[774];
     VP(t75)[14] = 1;
     V t76 = vow_with((*l_c));
     vdrop(VP(t76)[0]);
@@ -29808,8 +29916,8 @@ static V f_check_generic_shape(V * l_c, V l_item) {
                 V t16 = VP(t15)[2];
                 V t17 = l_v;
                 V t18 = VP(t17)[0];
-                vdup(vow_s[766]);
-                V t19 = vstr_append_n(vow_s[766], 2, (V[]){t18, vow_s[120]});
+                vdup(vow_s[773]);
+                V t19 = vstr_append_n(vow_s[773], 2, (V[]){t18, vow_s[120]});
                 V t20 = f_err(l_c, t16, t19);
                 (void)t20;
                 vdrop(t19);
@@ -29841,7 +29949,7 @@ static V f_check_field_count(V * l_c, V l_ps) {
         V t4 = l_ps;
         V t5 = vlist_get(t4, (V)INT64_C(65534));
         V t6 = VP(t5)[3];
-        V t7 = f_err(l_c, t6, vow_s[799]);
+        V t7 = f_err(l_c, t6, vow_s[806]);
         (void)t7;
     }
     return 0;
@@ -29861,7 +29969,7 @@ static V f_check_param_shape(V * l_c, V l_ps) {
         if (t7) {
             V t8 = l_f;
             V t9 = VP(t8)[3];
-            V t10 = f_err(l_c, t9, vow_s[800]);
+            V t10 = f_err(l_c, t9, vow_s[807]);
             (void)t10;
         }
         V t11 = l_names;
@@ -29873,8 +29981,8 @@ static V f_check_param_shape(V * l_c, V l_ps) {
             V t16 = VP(t15)[3];
             V t17 = l_f;
             V t18 = VP(t17)[0];
-            vdup(vow_s[801]);
-            V t19 = vstr_append_n(vow_s[801], 2, (V[]){t18, vow_s[120]});
+            vdup(vow_s[808]);
+            V t19 = vstr_append_n(vow_s[808], 2, (V[]){t18, vow_s[120]});
             V t20 = f_err(l_c, t16, t19);
             (void)t20;
             vdrop(t19);
@@ -29903,7 +30011,7 @@ static V f_collect_fields(V * l_c, V l_ps) {
         if (t7) {
             V t8 = l_f;
             V t9 = VP(t8)[3];
-            V t10 = f_err(l_c, t9, vow_s[800]);
+            V t10 = f_err(l_c, t9, vow_s[807]);
             (void)t10;
         }
         V t11 = l_fields;
@@ -29916,8 +30024,8 @@ static V f_collect_fields(V * l_c, V l_ps) {
             V t17 = VP(t16)[3];
             V t18 = l_f;
             V t19 = VP(t18)[0];
-            vdup(vow_s[801]);
-            V t20 = vstr_append_n(vow_s[801], 2, (V[]){t19, vow_s[120]});
+            vdup(vow_s[808]);
+            V t20 = vstr_append_n(vow_s[808], 2, (V[]){t19, vow_s[120]});
             V t21 = f_err(l_c, t17, t20);
             (void)t21;
             vdrop(t20);
@@ -30133,7 +30241,7 @@ static V f_check_pred(V * l_c, V l_e, V l_scope, V l_subject, V l_res) {
     V t28 = VP(t27)[1];
     V t29 = l_t;
     V t30 = vow_variant0(2);
-    V t31 = f_expect_ty(l_c, t28, t29, t30, vow_s[802]);
+    V t31 = f_expect_ty(l_c, t28, t29, t30, vow_s[809]);
     (void)t31;
     vdrop(t30);
     V t32 = vow_variant0(0);
@@ -30281,8 +30389,8 @@ static V f_expect_measure(V * l_c, V l_pos, V l_t) {
         V t4 = l_pos;
         V t5 = l_t;
         V t6 = f_ty_show(t5);
-        vdup(vow_s[803]);
-        V t7 = vstr_append(vow_s[803], t6);
+        vdup(vow_s[810]);
+        V t7 = vstr_append(vow_s[810], t6);
         V t8 = f_err(l_c, t4, t7);
         (void)t8;
         vdrop(t7);
@@ -30344,7 +30452,7 @@ static V f_compute_inline(V * l_c, V l_items) {
                     V t23 = VP(t22)[3];
                     V t24 = VP(t23)[0];
                     V t25 = f_ty_show(t24);
-                    V t26 = (V)!vstr_eq(t25, vow_s[665]);
+                    V t26 = (V)!vstr_eq(t25, vow_s[671]);
                     t21 = t26;
                     vdrop(t25);
                 }
@@ -30557,8 +30665,8 @@ static V f_compute_inline(V * l_c, V l_items) {
                 V t129 = l_f;
                 V t130 = VP(t129)[0];
                 vdup(t130);
-                vdup(vow_s[804]);
-                V t131 = vmap_insert(l_notes, t130, vow_s[804], 7);
+                vdup(vow_s[811]);
+                V t131 = vmap_insert(l_notes, t130, vow_s[811], 7);
                 l_notes = t131;
             }
             goto done_t125;
@@ -30609,8 +30717,8 @@ static V f_compute_inline(V * l_c, V l_items) {
                 l_dropped = t156;
                 V t157 = l_n;
                 vdup(t157);
-                vdup(vow_s[805]);
-                V t158 = vmap_insert(l_notes, t157, vow_s[805], 7);
+                vdup(vow_s[812]);
+                V t158 = vmap_insert(l_notes, t157, vow_s[812], 7);
                 l_notes = t158;
                 goto done_t136;
             }
@@ -31614,7 +31722,7 @@ static V f_spec_safe(V l_c, V l_e, V l_cand) {
             V t39 = t38;
             if (!t39) {
                 V t40 = l_n;
-                V t41 = (V)vstr_eq(t40, vow_s[724]);
+                V t41 = (V)vstr_eq(t40, vow_s[731]);
                 t39 = t41;
             }
             V t42 = (V)!t39;
@@ -31977,7 +32085,7 @@ static V f_check_old(V * l_c, V l_e, V l_args) {
     if (t25) {
         V t26 = l_e;
         V t27 = VP(t26)[1];
-        V t28 = f_err(l_c, t27, vow_s[806]);
+        V t28 = f_err(l_c, t27, vow_s[813]);
         (void)t28;
         V t29 = vow_variant0(12);
         vdrop(l_name);
@@ -31992,8 +32100,8 @@ static V f_check_old(V * l_c, V l_e, V l_args) {
         V t35 = l_e;
         V t36 = VP(t35)[1];
         V t37 = l_name;
-        vdup(vow_s[807]);
-        V t38 = vstr_append_n(vow_s[807], 2, (V[]){t37, vow_s[808]});
+        vdup(vow_s[814]);
+        V t38 = vstr_append_n(vow_s[814], 2, (V[]){t37, vow_s[815]});
         V t39 = f_err(l_c, t36, t38);
         (void)t39;
         vdrop(t38);
@@ -32042,7 +32150,7 @@ static V f_spec_expr(V * l_c, V l_e) {
     V t7 = VP(t6)[1];
     V t8 = l_t;
     V t9 = vow_variant0(2);
-    V t10 = f_expect_ty(l_c, t7, t8, t9, vow_s[802]);
+    V t10 = f_expect_ty(l_c, t7, t8, t9, vow_s[809]);
     (void)t10;
     vdrop(t9);
     V t11 = vow_with((*l_c));
@@ -32149,7 +32257,7 @@ static V f_check_fn(V * l_c, V l_f) {
         V t54 = VP(t53)[3];
         V t55 = VP(t54)[0];
         V t56 = f_ty_show(t55);
-        V t57 = (V)!vstr_eq(t56, vow_s[665]);
+        V t57 = (V)!vstr_eq(t56, vow_s[671]);
         V t58 = t57;
         if (t57) {
             V t59 = l_f;
@@ -32176,8 +32284,8 @@ static V f_check_fn(V * l_c, V l_f) {
             V t73 = VP(t72)[3];
             V t74 = VP(t73)[0];
             V t75 = f_ty_show(t74);
-            vdup(vow_s[758]);
-            V t76 = vstr_append_n(vow_s[758], 3, (V[]){t71, vow_s[809], t75});
+            vdup(vow_s[765]);
+            V t76 = vstr_append_n(vow_s[765], 3, (V[]){t71, vow_s[816], t75});
             V t77 = f_err(l_c, t69, t76);
             (void)t77;
             vdrop(t76);
@@ -32232,7 +32340,7 @@ static V f_check_block(V * l_c, V l_stmts) {
                 V t17 = vadd(t16, (V)INT64_C(1));
                 V t18 = p_stmts[VI(t17)];
                 V t19 = VP(t18)[0];
-                V t20 = f_err(l_c, t19, vow_s[810]);
+                V t20 = f_err(l_c, t19, vow_s[817]);
                 (void)t20;
             }
         }
@@ -32342,8 +32450,8 @@ static V f_check_stmt(V * l_c, V l_s) {
             V t52 = l_r;
             V t53 = VP(t52)[0];
             V t54 = l_name;
-            vdup(vow_s[811]);
-            V t55 = vstr_append_n(vow_s[811], 2, (V[]){t54, vow_s[120]});
+            vdup(vow_s[818]);
+            V t55 = vstr_append_n(vow_s[818], 2, (V[]){t54, vow_s[120]});
             V t56 = f_expect_ty(l_c, t50, t51, t53, t55);
             (void)t56;
             vdrop(t55);
@@ -32374,18 +32482,18 @@ static V f_check_stmt(V * l_c, V l_s) {
             if (t64) {
                 V t65 = l_s;
                 V t66 = VP(t65)[0];
-                V t67 = f_err(l_c, t66, vow_s[812]);
+                V t67 = f_err(l_c, t66, vow_s[819]);
                 (void)t67;
             }
         } else {
             V t68 = l_t;
             V t69 = f_ty_show(t68);
-            V t70 = (V)vstr_eq(t69, vow_s[665]);
+            V t70 = (V)vstr_eq(t69, vow_s[671]);
             vdrop(t69);
             if (t70) {
                 V t71 = l_s;
                 V t72 = VP(t71)[0];
-                V t73 = f_err(l_c, t72, vow_s[813]);
+                V t73 = f_err(l_c, t72, vow_s[820]);
                 (void)t73;
             }
             V t74 = l_s;
@@ -32411,8 +32519,8 @@ static V f_check_stmt(V * l_c, V l_s) {
             V t86 = l_s;
             V t87 = VP(t86)[0];
             V t88 = l_name;
-            vdup(vow_s[814]);
-            V t89 = vstr_append_n(vow_s[814], 2, (V[]){t88, vow_s[120]});
+            vdup(vow_s[821]);
+            V t89 = vstr_append_n(vow_s[821], 2, (V[]){t88, vow_s[120]});
             V t90 = f_err(l_c, t87, t89);
             (void)t90;
             vdrop(t89);
@@ -32428,7 +32536,7 @@ static V f_check_stmt(V * l_c, V l_s) {
                 V t95 = VP(t94)[0];
                 V t96 = l_name;
                 vdup(vow_s[120]);
-                V t97 = vstr_append_n(vow_s[120], 2, (V[]){t96, vow_s[815]});
+                V t97 = vstr_append_n(vow_s[120], 2, (V[]){t96, vow_s[822]});
                 V t98 = f_err(l_c, t95, t97);
                 (void)t98;
                 vdrop(t97);
@@ -32449,8 +32557,8 @@ static V f_check_stmt(V * l_c, V l_s) {
             V t107 = l_l;
             V t108 = VP(t107)[1];
             V t109 = l_name;
-            vdup(vow_s[816]);
-            V t110 = vstr_append_n(vow_s[816], 2, (V[]){t109, vow_s[120]});
+            vdup(vow_s[823]);
+            V t110 = vstr_append_n(vow_s[823], 2, (V[]){t109, vow_s[120]});
             V t111 = f_expect_ty(l_c, t105, t106, t108, t110);
             (void)t111;
             vdrop(t110);
@@ -32473,15 +32581,15 @@ static V f_check_stmt(V * l_c, V l_s) {
         if (t115 == 0) {
             V t117 = l_ret;
             V t118 = f_ty_show(t117);
-            V t119 = (V)!vstr_eq(t118, vow_s[665]);
+            V t119 = (V)!vstr_eq(t118, vow_s[671]);
             vdrop(t118);
             if (t119) {
                 V t120 = l_s;
                 V t121 = VP(t120)[0];
                 V t122 = l_ret;
                 V t123 = f_ty_show(t122);
-                vdup(vow_s[817]);
-                V t124 = vstr_append(vow_s[817], t123);
+                vdup(vow_s[824]);
+                V t124 = vstr_append(vow_s[824], t123);
                 V t125 = f_err(l_c, t121, t124);
                 (void)t125;
                 vdrop(t124);
@@ -32493,12 +32601,12 @@ static V f_check_stmt(V * l_c, V l_s) {
             V l_e = VP(t114)[1];
             V t126 = l_ret;
             V t127 = f_ty_show(t126);
-            V t128 = (V)vstr_eq(t127, vow_s[665]);
+            V t128 = (V)vstr_eq(t127, vow_s[671]);
             vdrop(t127);
             if (t128) {
                 V t129 = l_s;
                 V t130 = VP(t129)[0];
-                V t131 = f_err(l_c, t130, vow_s[818]);
+                V t131 = f_err(l_c, t130, vow_s[825]);
                 (void)t131;
             }
             V t132 = l_e;
@@ -32514,7 +32622,7 @@ static V f_check_stmt(V * l_c, V l_s) {
             V t137 = VP(t136)[1];
             V t138 = l_got;
             V t139 = l_ret;
-            V t140 = f_expect_ty(l_c, t137, t138, t139, vow_s[819]);
+            V t140 = f_expect_ty(l_c, t137, t138, t139, vow_s[826]);
             (void)t140;
             vdrop(l_got);
             goto done_t116;
@@ -32544,7 +32652,7 @@ static V f_check_stmt(V * l_c, V l_s) {
             V t150 = VP(t149)[1];
             V t151 = l_t;
             V t152 = vow_variant0(2);
-            V t153 = f_expect_ty(l_c, t150, t151, t152, vow_s[820]);
+            V t153 = f_expect_ty(l_c, t150, t151, t152, vow_s[827]);
             (void)t153;
             vdrop(t152);
             V t154 = l_a;
@@ -32586,11 +32694,11 @@ static V f_check_stmt(V * l_c, V l_s) {
         V t167 = VP(t166)[1];
         V t168 = l_t;
         V t169 = vow_variant0(2);
-        V t170 = f_expect_ty(l_c, t167, t168, t169, vow_s[821]);
+        V t170 = f_expect_ty(l_c, t167, t168, t169, vow_s[828]);
         (void)t170;
         vdrop(t169);
         V t171 = l_cond;
-        V t172 = f_no_inout(l_c, t171, vow_s[822], vow_s[823]);
+        V t172 = f_no_inout(l_c, t171, vow_s[829], vow_s[830]);
         (void)t172;
         V t173 = l_invs;
         for (int64_t t174 = 0; t174 < VL(t173)->len; t174++) {
@@ -32656,7 +32764,7 @@ static V f_check_stmt(V * l_c, V l_s) {
         V t203 = VP(t202)[1];
         V t204 = l_a;
         V t205 = vow_variant0(0);
-        V t206 = f_expect_ty(l_c, t203, t204, t205, vow_s[824]);
+        V t206 = f_expect_ty(l_c, t203, t204, t205, vow_s[831]);
         (void)t206;
         vdrop(t205);
         V t207 = l_hi;
@@ -32671,7 +32779,7 @@ static V f_check_stmt(V * l_c, V l_s) {
         V t212 = VP(t211)[1];
         V t213 = l_b;
         V t214 = vow_variant0(0);
-        V t215 = f_expect_ty(l_c, t212, t213, t214, vow_s[824]);
+        V t215 = f_expect_ty(l_c, t212, t213, t214, vow_s[831]);
         (void)t215;
         vdrop(t214);
         V t216 = f_enter(l_c);
@@ -32741,8 +32849,8 @@ static V f_check_stmt(V * l_c, V l_s) {
             V t246 = VP(t245)[1];
             V t247 = l_lt;
             V t248 = f_ty_show(t247);
-            vdup(vow_s[825]);
-            V t249 = vstr_append(vow_s[825], t248);
+            vdup(vow_s[832]);
+            V t249 = vstr_append(vow_s[832], t248);
             V t250 = f_err(l_c, t246, t249);
             (void)t250;
             vdrop(t249);
@@ -32819,7 +32927,7 @@ static V f_check_stmt(V * l_c, V l_s) {
         if (t284) {
             V t285 = l_s;
             V t286 = VP(t285)[0];
-            V t287 = f_err(l_c, t286, vow_s[826]);
+            V t287 = f_err(l_c, t286, vow_s[833]);
             (void)t287;
         }
         goto done_t4;
@@ -32831,7 +32939,7 @@ static V f_check_stmt(V * l_c, V l_s) {
         if (t290) {
             V t291 = l_s;
             V t292 = VP(t291)[0];
-            V t293 = f_err(l_c, t292, vow_s[826]);
+            V t293 = f_err(l_c, t292, vow_s[833]);
             (void)t293;
         }
         goto done_t4;
@@ -32847,7 +32955,7 @@ static V f_check_stmt(V * l_c, V l_s) {
         V t298 = f_ty_show(t297);
         V l_ts = t298;
         V t299 = l_ts;
-        V t300 = (V)!vstr_eq(t299, vow_s[665]);
+        V t300 = (V)!vstr_eq(t299, vow_s[671]);
         V t301 = t300;
         if (t300) {
             V t302 = l_ts;
@@ -32858,8 +32966,8 @@ static V f_check_stmt(V * l_c, V l_s) {
             V t304 = l_e;
             V t305 = VP(t304)[1];
             V t306 = l_ts;
-            vdup(vow_s[773]);
-            V t307 = vstr_append_n(vow_s[773], 2, (V[]){t306, vow_s[827]});
+            vdup(vow_s[780]);
+            V t307 = vstr_append_n(vow_s[780], 2, (V[]){t306, vow_s[834]});
             V t308 = f_err(l_c, t305, t307);
             (void)t308;
             vdrop(t307);
@@ -32947,8 +33055,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
                 V t30 = l_cs;
                 V t31 = VP(t30)[2];
                 V t32 = l_sts;
-                vdup(vow_s[828]);
-                V t33 = vstr_append(vow_s[828], t32);
+                vdup(vow_s[835]);
+                V t33 = vstr_append(vow_s[835], t32);
                 V t34 = f_err(l_c, t31, t33);
                 (void)t34;
                 vdrop(t33);
@@ -32961,7 +33069,7 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
             if (t37) {
                 V t38 = l_cs;
                 V t39 = VP(t38)[2];
-                V t40 = f_err(l_c, t39, vow_s[829]);
+                V t40 = f_err(l_c, t39, vow_s[836]);
                 (void)t40;
             }
             V t41 = l_key;
@@ -32986,8 +33094,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
         if (t47 == 0) {
             V t51 = l_pos;
             V t52 = l_sts;
-            vdup(vow_s[830]);
-            V t53 = vstr_append_n(vow_s[830], 2, (V[]){t52, vow_s[831]});
+            vdup(vow_s[837]);
+            V t53 = vstr_append_n(vow_s[837], 2, (V[]){t52, vow_s[838]});
             V t54 = f_err(l_c, t51, t53);
             (void)t54;
             vdrop(t53);
@@ -33038,8 +33146,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
             V t76 = l_scrut;
             V t77 = VP(t76)[1];
             V t78 = l_sts;
-            vdup(vow_s[832]);
-            V t79 = vstr_append(vow_s[832], t78);
+            vdup(vow_s[839]);
+            V t79 = vstr_append(vow_s[839], t78);
             V t80 = f_err(l_c, t77, t79);
             (void)t80;
             vdrop(t79);
@@ -33098,8 +33206,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
         V t105 = l_scrut;
         V t106 = VP(t105)[1];
         V t107 = l_sts;
-        vdup(vow_s[833]);
-        V t108 = vstr_append_n(vow_s[833], 2, (V[]){t107, vow_s[834]});
+        vdup(vow_s[840]);
+        V t108 = vstr_append_n(vow_s[840], 2, (V[]){t107, vow_s[841]});
         V t109 = f_err(l_c, t106, t108);
         (void)t109;
         vdrop(t108);
@@ -33134,7 +33242,7 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
                     V t124 = l_sts;
                     V t125 = l_name;
                     vdup(t124);
-                    V t126 = vstr_append_n(t124, 3, (V[]){vow_s[835], t125, vow_s[120]});
+                    V t126 = vstr_append_n(t124, 3, (V[]){vow_s[842], t125, vow_s[120]});
                     V t127 = f_err(l_c, t123, t126);
                     (void)t127;
                     vdrop(t126);
@@ -33147,8 +33255,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
                     V t131 = l_cs;
                     V t132 = VP(t131)[2];
                     V t133 = l_name;
-                    vdup(vow_s[836]);
-                    V t134 = vstr_append_n(vow_s[836], 2, (V[]){t133, vow_s[120]});
+                    vdup(vow_s[843]);
+                    V t134 = vstr_append_n(vow_s[843], 2, (V[]){t133, vow_s[120]});
                     V t135 = f_err(l_c, t132, t134);
                     (void)t135;
                     vdrop(t134);
@@ -33173,7 +33281,7 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
                         V t148 = l_b;
                         V t149 = VP(t148)[0];
                         vdup(vow_s[366]);
-                        V t150 = vstr_append_n(vow_s[366], 2, (V[]){t149, vow_s[837]});
+                        V t150 = vstr_append_n(vow_s[366], 2, (V[]){t149, vow_s[844]});
                         V t151 = f_err(l_c, t147, t150);
                         (void)t151;
                         vdrop(t150);
@@ -33213,8 +33321,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
                         V t176 = l_name;
                         V t177 = l_b;
                         V t178 = VP(t177)[0];
-                        vdup(vow_s[838]);
-                        V t179 = vstr_append_n(vow_s[838], 4, (V[]){t176, vow_s[839], t178, vow_s[120]});
+                        vdup(vow_s[845]);
+                        V t179 = vstr_append_n(vow_s[845], 4, (V[]){t176, vow_s[846], t178, vow_s[120]});
                         V t180 = f_err(l_c, t175, t179);
                         (void)t180;
                         vdrop(t179);
@@ -33234,8 +33342,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
                 V t185 = l_cs;
                 V t186 = VP(t185)[2];
                 V t187 = l_sts;
-                vdup(vow_s[840]);
-                V t188 = vstr_append(vow_s[840], t187);
+                vdup(vow_s[847]);
+                V t188 = vstr_append(vow_s[847], t187);
                 V t189 = f_err(l_c, t186, t188);
                 (void)t189;
                 vdrop(t188);
@@ -33273,7 +33381,7 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
         V t204 = l_all;
         if (t204) {
             V t205 = l_pos;
-            V t206 = f_err(l_c, t205, vow_s[841]);
+            V t206 = f_err(l_c, t205, vow_s[848]);
             (void)t206;
         }
         V t207 = l_b;
@@ -33288,8 +33396,8 @@ static V f_check_match(V * l_c, V l_pos, V l_scrut, V l_cases, V l_els) {
             V t211 = l_pos;
             V t212 = l_missing;
             V t213 = vjoin(t212, vow_s[147]);
-            vdup(vow_s[842]);
-            V t214 = vstr_append(vow_s[842], t213);
+            vdup(vow_s[849]);
+            V t214 = vstr_append(vow_s[849], t213);
             V t215 = f_err(l_c, t211, t214);
             (void)t215;
             vdrop(t214);
@@ -33346,15 +33454,15 @@ static V f_try_kind(V l_scrut, V l_cases) {
             V l_v = VP(t20)[1];
             V l_b = VP(t20)[2];
             V t23 = l_v;
-            V t24 = (V)vstr_eq(t23, vow_s[843]);
+            V t24 = (V)vstr_eq(t23, vow_s[850]);
             if (t24) {
-                vdup(vow_s[844]);
+                vdup(vow_s[851]);
                 vdrop(t20);
-                return vow_s[844];
+                return vow_s[851];
             }
-            vdup(vow_s[724]);
+            vdup(vow_s[731]);
             vdrop(t20);
-            return vow_s[724];
+            return vow_s[731];
             goto done_t22;
         }
         {
@@ -33380,20 +33488,20 @@ static V f_try_type(V l_t, V l_kind) {
     if (t2 == 8) {
         V l_x = VP(t1)[1];
         V t4 = l_kind;
-        V t5 = (V)vstr_eq(t4, vow_s[724]);
+        V t5 = (V)vstr_eq(t4, vow_s[731]);
         return t5;
         goto done_t3;
     }
     if (t2 == 10) {
         V l_n = VP(t1)[1];
         V t6 = l_kind;
-        V t7 = (V)vstr_eq(t6, vow_s[844]);
+        V t7 = (V)vstr_eq(t6, vow_s[851]);
         V t8 = t7;
         if (t7) {
             V t9 = l_n;
             V t10 = f_generic_base(t9);
             V t11 = f_local_name(t10);
-            V t12 = (V)vstr_eq(t11, vow_s[844]);
+            V t12 = (V)vstr_eq(t11, vow_s[851]);
             t8 = t12;
             vdrop(t11);
             vdrop(t10);
@@ -33410,18 +33518,18 @@ static V f_try_type(V l_t, V l_kind) {
 
 static V f_try_shape(V l_vs, V l_kind, V l_binds) {
     V t1 = l_kind;
-    V t2 = (V)!vstr_eq(t1, vow_s[844]);
+    V t2 = (V)!vstr_eq(t1, vow_s[851]);
     if (t2) {
         V t3 = l_vs;
-        V t4 = f_find_variant(t3, vow_s[704]);
+        V t4 = f_find_variant(t3, vow_s[711]);
         V t5 = (V)(VI(t4) >= VI((V)INT64_C(0)));
         return t5;
     }
     V t6 = l_vs;
-    V t7 = f_find_variant(t6, vow_s[845]);
+    V t7 = f_find_variant(t6, vow_s[852]);
     V l_ok = t7;
     V t8 = l_vs;
-    V t9 = f_find_variant(t8, vow_s[843]);
+    V t9 = f_find_variant(t8, vow_s[850]);
     V l_bad = t9;
     V t10 = l_ok;
     V t11 = (V)(VI(t10) < VI((V)INT64_C(0)));
@@ -33459,7 +33567,7 @@ static V f_try_shape(V l_vs, V l_kind, V l_binds) {
         V t30 = l_bad;
         V t31 = vlist_get(t29, t30);
         V t32 = VP(t31)[1];
-        V t33 = f_find_field(t32, vow_s[846]);
+        V t33 = f_find_field(t32, vow_s[853]);
         V t34 = (V)(VI(t33) < VI((V)INT64_C(0)));
         t28 = t34;
     }
@@ -33518,8 +33626,8 @@ static V f_try_msg(V l_kind, V l_got) {
     V t1 = l_kind;
     V t2 = l_kind;
     V t3 = l_got;
-    vdup(vow_s[847]);
-    V t4 = vstr_append_n(vow_s[847], 5, (V[]){t1, vow_s[848], t2, vow_s[751], t3});
+    vdup(vow_s[854]);
+    V t4 = vstr_append_n(vow_s[854], 5, (V[]){t1, vow_s[855], t2, vow_s[758], t3});
     return t4;
     return 0;
 }
@@ -33783,7 +33891,7 @@ static V f_spec_forbid(V * l_c, V l_e, V l_what) {
         V t4 = VP(t3)[1];
         V t5 = l_what;
         vdup(t5);
-        V t6 = vstr_append(t5, vow_s[849]);
+        V t6 = vstr_append(t5, vow_s[856]);
         V t7 = f_err(l_c, t4, t6);
         (void)t7;
         vdrop(t6);
@@ -33804,14 +33912,14 @@ static V f_need_effect(V * l_c, V l_pos, V l_eff, V l_what) {
         V t7 = l_what;
         V t8 = l_eff;
         vdup(t7);
-        V t9 = vstr_append_n(t7, 3, (V[]){vow_s[850], t8, vow_s[851]});
+        V t9 = vstr_append_n(t7, 3, (V[]){vow_s[857], t8, vow_s[858]});
         V t10 = f_diag(t6, t9);
         V l_d = t10;
         vdrop(t9);
         V t11 = l_d;
         V t12 = l_eff;
-        vdup(vow_s[852]);
-        V t13 = vstr_append_n(vow_s[852], 2, (V[]){t12, vow_s[853]});
+        vdup(vow_s[859]);
+        V t13 = vstr_append_n(vow_s[859], 2, (V[]){t12, vow_s[860]});
         V t14 = f_with_note(t11, t13);
         V t15 = f_err_d(l_c, t14);
         (void)t15;
@@ -33874,8 +33982,8 @@ static V f_check_inout(V * l_c, V l_fname, V l_args, V l_order, V l_io) {
                     V t27 = l_a;
                     V t28 = VP(t27)[3];
                     V t29 = l_fname;
-                    vdup(vow_s[854]);
-                    V t30 = vstr_append_n(vow_s[854], 2, (V[]){t29, vow_s[855]});
+                    vdup(vow_s[861]);
+                    V t30 = vstr_append_n(vow_s[861], 2, (V[]){t29, vow_s[862]});
                     V t31 = f_err(l_c, t28, t30);
                     (void)t31;
                     vdrop(t30);
@@ -33894,8 +34002,8 @@ static V f_check_inout(V * l_c, V l_fname, V l_args, V l_order, V l_io) {
                     V t38 = l_a;
                     V t39 = VP(t38)[3];
                     V t40 = l_fname;
-                    vdup(vow_s[854]);
-                    V t41 = vstr_append_n(vow_s[854], 2, (V[]){t40, vow_s[856]});
+                    vdup(vow_s[861]);
+                    V t41 = vstr_append_n(vow_s[861], 2, (V[]){t40, vow_s[863]});
                     V t42 = f_err(l_c, t39, t41);
                     (void)t42;
                     vdrop(t41);
@@ -33936,7 +34044,7 @@ static V f_check_inout(V * l_c, V l_fname, V l_args, V l_order, V l_io) {
                             V t61 = VP(t60)[3];
                             V t62 = l_v;
                             vdup(vow_s[120]);
-                            V t63 = vstr_append_n(vow_s[120], 2, (V[]){t62, vow_s[857]});
+                            V t63 = vstr_append_n(vow_s[120], 2, (V[]){t62, vow_s[864]});
                             V t64 = f_err(l_c, t61, t63);
                             (void)t64;
                             vdrop(t63);
@@ -33949,7 +34057,7 @@ static V f_check_inout(V * l_c, V l_fname, V l_args, V l_order, V l_io) {
                             V t69 = VP(t68)[3];
                             V t70 = l_v;
                             vdup(vow_s[120]);
-                            V t71 = vstr_append_n(vow_s[120], 2, (V[]){t70, vow_s[858]});
+                            V t71 = vstr_append_n(vow_s[120], 2, (V[]){t70, vow_s[865]});
                             V t72 = f_err(l_c, t69, t71);
                             (void)t72;
                             vdrop(t71);
@@ -33997,7 +34105,7 @@ static V f_check_inout(V * l_c, V l_fname, V l_args, V l_order, V l_io) {
                     V t92 = l_v;
                     V t93 = l_fname;
                     vdup(vow_s[120]);
-                    V t94 = vstr_append_n(vow_s[120], 4, (V[]){t92, vow_s[859], t93, vow_s[860]});
+                    V t94 = vstr_append_n(vow_s[120], 4, (V[]){t92, vow_s[866], t93, vow_s[867]});
                     V t95 = f_err(l_c, t91, t94);
                     (void)t95;
                     vdrop(t94);
@@ -34187,7 +34295,7 @@ static V f_named_call(V l_params) {
         V l_p = VB(VL(t2)->buf)->items[t3];
         V t4 = l_p;
         vdup(t4);
-        V t5 = vstr_append(t4, vow_s[861]);
+        V t5 = vstr_append(t4, vow_s[868]);
         V t6 = vlist_push(l_parts, t5);
         l_parts = t6;
     }
@@ -34220,7 +34328,7 @@ static V f_match_args(V * l_c, V l_pos, V l_what, V l_params, V l_args) {
             V t10 = VP(t9)[3];
             V t11 = l_what;
             vdup(t11);
-            V t12 = vstr_append(t11, vow_s[862]);
+            V t12 = vstr_append(t11, vow_s[869]);
             V t13 = f_err(l_c, t10, t12);
             (void)t13;
             vdrop(t12);
@@ -34287,16 +34395,16 @@ static V f_match_args(V * l_c, V l_pos, V l_what, V l_params, V l_args) {
                     V t45 = l_a;
                     V t46 = VP(t45)[3];
                     V t47 = l_what;
-                    vdup(vow_s[863]);
-                    V t48 = vstr_append_n(vow_s[863], 2, (V[]){t47, vow_s[864]});
+                    vdup(vow_s[870]);
+                    V t48 = vstr_append_n(vow_s[870], 2, (V[]){t47, vow_s[871]});
                     V t49 = f_diag(t46, t48);
                     V l_d = t49;
                     vdrop(t48);
                     V t50 = l_d;
                     V t51 = l_params;
                     V t52 = f_named_call(t51);
-                    vdup(vow_s[865]);
-                    V t53 = vstr_append(vow_s[865], t52);
+                    vdup(vow_s[872]);
+                    V t53 = vstr_append(vow_s[872], t52);
                     V t54 = f_with_note(t50, t53);
                     V t55 = f_err_d(l_c, t54);
                     (void)t55;
@@ -34323,7 +34431,7 @@ static V f_match_args(V * l_c, V l_pos, V l_what, V l_params, V l_args) {
                         V t66 = l_a;
                         V t67 = VP(t66)[0];
                         vdup(t65);
-                        V t68 = vstr_append_n(t65, 3, (V[]){vow_s[866], t67, vow_s[120]});
+                        V t68 = vstr_append_n(t65, 3, (V[]){vow_s[873], t67, vow_s[120]});
                         V t69 = f_err(l_c, t64, t68);
                         (void)t69;
                         vdrop(t68);
@@ -34345,8 +34453,8 @@ static V f_match_args(V * l_c, V l_pos, V l_what, V l_params, V l_args) {
                             V t80 = VP(t79)[3];
                             V t81 = l_a;
                             V t82 = VP(t81)[0];
-                            vdup(vow_s[867]);
-                            V t83 = vstr_append_n(vow_s[867], 2, (V[]){t82, vow_s[868]});
+                            vdup(vow_s[874]);
+                            V t83 = vstr_append_n(vow_s[874], 2, (V[]){t82, vow_s[875]});
                             V t84 = f_err(l_c, t80, t83);
                             (void)t84;
                             vdrop(t83);
@@ -34408,8 +34516,8 @@ static V f_match_args(V * l_c, V l_pos, V l_what, V l_params, V l_args) {
                 V t112 = l_pi;
                 V t113 = p_params[VI(t112)];
                 V t114 = l_what;
-                vdup(vow_s[869]);
-                V t115 = vstr_append_n(vow_s[869], 3, (V[]){t113, vow_s[870], t114});
+                vdup(vow_s[876]);
+                V t115 = vstr_append_n(vow_s[876], 3, (V[]){t113, vow_s[877], t114});
                 V t116 = f_err(l_c, t111, t115);
                 (void)t116;
                 vdrop(t115);
@@ -34483,7 +34591,7 @@ static V f_is_enum_name(V l_c, V l_n) {
         V t17 = t11;
         if (!t17) {
             V t18 = l_n;
-            V t19 = (V)vstr_eq(t18, vow_s[724]);
+            V t19 = (V)vstr_eq(t18, vow_s[731]);
             t17 = t19;
         }
         t5 = t17;
@@ -34539,13 +34647,13 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                 V t21 = (*l_c);
                 V t22 = VP(t21)[17];
                 V t23 = l_n;
-                vdup(vow_s[871]);
-                V t24 = vstr_append_n(vow_s[871], 4, (V[]){t22, vow_s[872], t23, vow_s[873]});
+                vdup(vow_s[878]);
+                V t24 = vstr_append_n(vow_s[878], 4, (V[]){t22, vow_s[879], t23, vow_s[880]});
                 V t25 = f_diag(t20, t24);
                 V l_d = t25;
                 vdrop(t24);
-                vdup(vow_s[874]);
-                V l_note = vow_s[874];
+                vdup(vow_s[881]);
+                V l_note = vow_s[881];
                 V t26 = l_d;
                 V t27 = l_note;
                 V t28 = f_with_note(t26, t27);
@@ -34585,7 +34693,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                 V t46 = VP(t45)[1];
                 V t47 = l_n;
                 vdup(vow_s[120]);
-                V t48 = vstr_append_n(vow_s[120], 2, (V[]){t47, vow_s[875]});
+                V t48 = vstr_append_n(vow_s[120], 2, (V[]){t47, vow_s[882]});
                 V t49 = f_err(l_c, t46, t48);
                 (void)t49;
                 vdrop(t48);
@@ -34593,8 +34701,8 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                 V t50 = l_e;
                 V t51 = VP(t50)[1];
                 V t52 = l_n;
-                vdup(vow_s[814]);
-                V t53 = vstr_append_n(vow_s[814], 2, (V[]){t52, vow_s[120]});
+                vdup(vow_s[821]);
+                V t53 = vstr_append_n(vow_s[821], 2, (V[]){t52, vow_s[120]});
                 V t54 = f_err(l_c, t51, t53);
                 (void)t54;
                 vdrop(t53);
@@ -34626,7 +34734,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         if (t59 == 0) {
             V t62 = l_e;
             V t63 = VP(t62)[1];
-            V t64 = f_err(l_c, t63, vow_s[876]);
+            V t64 = f_err(l_c, t63, vow_s[883]);
             (void)t64;
             V t65 = vow_variant0(12);
             vdrop(t58);
@@ -34655,7 +34763,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         if (t69 == 0) {
             V t72 = l_e;
             V t73 = VP(t72)[1];
-            V t74 = f_err(l_c, t73, vow_s[877]);
+            V t74 = f_err(l_c, t73, vow_s[884]);
             (void)t74;
             V t75 = vow_variant0(12);
             vdrop(t68);
@@ -34670,7 +34778,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
     if (t3 == 7) {
         V l_name = VP(t2)[1];
         V t76 = l_e;
-        V t77 = f_spec_forbid(l_c, t76, vow_s[878]);
+        V t77 = f_spec_forbid(l_c, t76, vow_s[885]);
         if (t77) {
             V t78 = vow_variant0(12);
             return t78;
@@ -34816,7 +34924,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
             V t144 = l_sn;
             V t145 = l_name;
             vdup(t144);
-            V t146 = vstr_append_n(t144, 3, (V[]){vow_s[879], t145, vow_s[120]});
+            V t146 = vstr_append_n(t144, 3, (V[]){vow_s[886], t145, vow_s[120]});
             V t147 = f_err(l_c, t143, t146);
             (void)t147;
             vdrop(t146);
@@ -34838,7 +34946,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
             V t151 = VP(t150)[1];
             V t152 = l_ot;
             V t153 = f_ty_show(t152);
-            V t154 = vstr_append(t153, vow_s[880]);
+            V t154 = vstr_append(t153, vow_s[887]);
             V t155 = f_err(l_c, t151, t154);
             (void)t155;
             vdrop(t154);
@@ -34880,14 +34988,14 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
             V t171 = VP(t170)[1];
             V t172 = l_ot;
             V t173 = f_ty_show(t172);
-            vdup(vow_s[881]);
-            V t174 = vstr_append(vow_s[881], t173);
+            vdup(vow_s[888]);
+            V t174 = vstr_append(vow_s[888], t173);
             V t175 = f_diag(t171, t174);
             V l_d = t175;
             vdrop(t174);
             vdrop(t173);
             V t176 = l_d;
-            V t177 = f_with_note(t176, vow_s[882]);
+            V t177 = f_with_note(t176, vow_s[889]);
             V t178 = f_err_d(l_c, t177);
             (void)t178;
             vdrop(t177);
@@ -34911,7 +35019,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V t185 = VP(t184)[1];
         V t186 = l_ix;
         V t187 = vow_variant0(0);
-        V t188 = f_expect_ty(l_c, t185, t186, t187, vow_s[883]);
+        V t188 = f_expect_ty(l_c, t185, t186, t187, vow_s[890]);
         (void)t188;
         vdrop(t187);
         V t189 = l_ot;
@@ -34944,8 +35052,8 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
             V t196 = VP(t195)[1];
             V t197 = l_ot;
             V t198 = f_ty_show(t197);
-            vdup(vow_s[881]);
-            V t199 = vstr_append(vow_s[881], t198);
+            vdup(vow_s[888]);
+            V t199 = vstr_append(vow_s[888], t198);
             V t200 = f_err(l_c, t196, t199);
             (void)t200;
             vdrop(t199);
@@ -34963,7 +35071,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
     if (t3 == 9) {
         V l_items = VP(t2)[1];
         V t202 = l_e;
-        V t203 = f_spec_forbid(l_c, t202, vow_s[884]);
+        V t203 = f_spec_forbid(l_c, t202, vow_s[891]);
         if (t203) {
             V t204 = vow_variant0(12);
             return t204;
@@ -35020,7 +35128,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
             if (t219 == 0) {
                 V t223 = l_e;
                 V t224 = VP(t223)[1];
-                V t225 = f_err(l_c, t224, vow_s[885]);
+                V t225 = f_err(l_c, t224, vow_s[892]);
                 (void)t225;
                 V t226 = vow_variant0(12);
                 vdrop(t218);
@@ -35063,7 +35171,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V t239 = VP(t238)[1];
         V t240 = l_first;
         V t241 = l_et;
-        V t242 = f_expect_ty(l_c, t239, t240, t241, vow_s[886]);
+        V t242 = f_expect_ty(l_c, t239, t240, t241, vow_s[893]);
         (void)t242;
         {
             V *p_items = vlist_items(l_items);
@@ -35085,7 +35193,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                 V t252 = VP(t251)[1];
                 V t253 = l_t;
                 V t254 = l_et;
-                V t255 = f_expect_ty(l_c, t252, t253, t254, vow_s[886]);
+                V t255 = f_expect_ty(l_c, t252, t253, t254, vow_s[893]);
                 (void)t255;
                 vdrop(l_t);
             }
@@ -35106,7 +35214,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
     }
     if (t3 == 10) {
         V t258 = l_e;
-        V t259 = f_spec_forbid(l_c, t258, vow_s[887]);
+        V t259 = f_spec_forbid(l_c, t258, vow_s[894]);
         if (t259) {
             V t260 = vow_variant0(12);
             return t260;
@@ -35145,7 +35253,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         done_t263: ;
         V t269 = l_e;
         V t270 = VP(t269)[1];
-        V t271 = f_err(l_c, t270, vow_s[888]);
+        V t271 = f_err(l_c, t270, vow_s[895]);
         (void)t271;
         V t272 = vow_variant0(12);
         return t272;
@@ -35155,7 +35263,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V l_obj = VP(t2)[1];
         V l_args = VP(t2)[2];
         V t273 = l_e;
-        V t274 = f_spec_forbid(l_c, t273, vow_s[889]);
+        V t274 = f_spec_forbid(l_c, t273, vow_s[896]);
         if (t274) {
             V t275 = vow_variant0(12);
             return t275;
@@ -35216,8 +35324,8 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                 V t306 = VP(t305)[1];
                 V t307 = l_ot;
                 V t308 = f_ty_show(t307);
-                vdup(vow_s[890]);
-                V t309 = vstr_append(vow_s[890], t308);
+                vdup(vow_s[897]);
+                V t309 = vstr_append(vow_s[897], t308);
                 V t310 = f_err(l_c, t306, t309);
                 (void)t310;
                 vdrop(t309);
@@ -35227,8 +35335,8 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                 V t312 = VP(t311)[1];
                 V t313 = l_ot;
                 V t314 = f_ty_show(t313);
-                vdup(vow_s[891]);
-                V t315 = vstr_append(vow_s[891], t314);
+                vdup(vow_s[898]);
+                V t315 = vstr_append(vow_s[898], t314);
                 V t316 = f_err(l_c, t312, t315);
                 (void)t316;
                 vdrop(t315);
@@ -35257,7 +35365,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                 if (t326) {
                     V t327 = l_a;
                     V t328 = VP(t327)[3];
-                    V t329 = f_err(l_c, t328, vow_s[892]);
+                    V t329 = f_err(l_c, t328, vow_s[899]);
                     (void)t329;
                 }
                 V t330 = l_seen;
@@ -35270,7 +35378,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                     V t336 = l_a;
                     V t337 = VP(t336)[0];
                     vdup(vow_s[366]);
-                    V t338 = vstr_append_n(vow_s[366], 2, (V[]){t337, vow_s[893]});
+                    V t338 = vstr_append_n(vow_s[366], 2, (V[]){t337, vow_s[900]});
                     V t339 = f_err(l_c, t335, t338);
                     (void)t339;
                     vdrop(t338);
@@ -35325,7 +35433,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
                     V t370 = l_a;
                     V t371 = VP(t370)[0];
                     vdup(t369);
-                    V t372 = vstr_append_n(t369, 3, (V[]){vow_s[879], t371, vow_s[120]});
+                    V t372 = vstr_append_n(t369, 3, (V[]){vow_s[886], t371, vow_s[120]});
                     V t373 = f_err(l_c, t368, t372);
                     (void)t373;
                     vdrop(t372);
@@ -35383,7 +35491,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
             V t392 = VP(t391)[1];
             V t393 = l_t;
             V t394 = l_want;
-            V t395 = f_expect_ty(l_c, t392, t393, t394, vow_s[894]);
+            V t395 = f_expect_ty(l_c, t392, t393, t394, vow_s[901]);
             (void)t395;
             V t396 = l_want;
             vdup(t396);
@@ -35406,8 +35514,8 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V t403 = l_t;
         V t404 = l_want;
         V t405 = l_op;
-        vdup(vow_s[895]);
-        V t406 = vstr_append_n(vow_s[895], 2, (V[]){t405, vow_s[120]});
+        vdup(vow_s[902]);
+        V t406 = vstr_append_n(vow_s[902], 2, (V[]){t405, vow_s[120]});
         V t407 = f_expect_ty(l_c, t402, t403, t404, t406);
         (void)t407;
         vdrop(t406);
@@ -35440,9 +35548,9 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V l_body = VP(t2)[5];
         V t414 = l_body;
         V t415 = l_q;
-        vdup(vow_s[896]);
-        V t416 = vstr_append_n(vow_s[896], 2, (V[]){t415, vow_s[897]});
-        V t417 = f_no_inout(l_c, t414, t416, vow_s[898]);
+        vdup(vow_s[903]);
+        V t416 = vstr_append_n(vow_s[903], 2, (V[]){t415, vow_s[904]});
+        V t417 = f_no_inout(l_c, t414, t416, vow_s[905]);
         (void)t417;
         vdrop(t416);
         V t418 = l_lo;
@@ -35457,7 +35565,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V t423 = VP(t422)[1];
         V t424 = l_a;
         V t425 = vow_variant0(0);
-        V t426 = f_expect_ty(l_c, t423, t424, t425, vow_s[899]);
+        V t426 = f_expect_ty(l_c, t423, t424, t425, vow_s[906]);
         (void)t426;
         vdrop(t425);
         V t427 = l_hi;
@@ -35472,7 +35580,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V t432 = VP(t431)[1];
         V t433 = l_b;
         V t434 = vow_variant0(0);
-        V t435 = f_expect_ty(l_c, t432, t433, t434, vow_s[899]);
+        V t435 = f_expect_ty(l_c, t432, t433, t434, vow_s[906]);
         (void)t435;
         vdrop(t434);
         V t436 = f_enter(l_c);
@@ -35497,8 +35605,8 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V t448 = l_t;
         V t449 = vow_variant0(2);
         V t450 = l_q;
-        vdup(vow_s[900]);
-        V t451 = vstr_append_n(vow_s[900], 2, (V[]){t450, vow_s[120]});
+        vdup(vow_s[907]);
+        V t451 = vstr_append_n(vow_s[907], 2, (V[]){t450, vow_s[120]});
         V t452 = f_expect_ty(l_c, t447, t448, t449, t451);
         (void)t452;
         vdrop(t451);
@@ -35531,7 +35639,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         V t460 = VP(t459)[1];
         V t461 = l_ct;
         V t462 = vow_variant0(2);
-        V t463 = f_expect_ty(l_c, t460, t461, t462, vow_s[901]);
+        V t463 = f_expect_ty(l_c, t460, t461, t462, vow_s[908]);
         (void)t463;
         vdrop(t462);
         V t464 = vlist_empty(1);
@@ -35562,7 +35670,7 @@ static V f_check_expr_inner(V * l_c, V l_e, V l_expected) {
         VP(t475)[2] = t474;
         t465 = vlist_push(t465, t475);
         V t476 = l_expected;
-        V t477 = f_check_arms(l_c, t465, t476, vow_s[902]);
+        V t477 = f_check_arms(l_c, t465, t476, vow_s[909]);
         vdrop(t465);
         vdrop(l_none);
         vdrop(l_ct);
@@ -35654,7 +35762,7 @@ static V f_check_arms(V * l_c, V l_arms, V l_expected, V l_what) {
         V t36 = VP(t35)[1];
         V t37 = l_t;
         V t38 = l_x;
-        V t39 = f_expect_ty(l_c, t36, t37, t38, vow_s[903]);
+        V t39 = f_expect_ty(l_c, t36, t37, t38, vow_s[910]);
         (void)t39;
         V t40 = l_x;
         vdup(t40);
@@ -35714,14 +35822,14 @@ static V f_check_arms(V * l_c, V l_arms, V l_expected, V l_what) {
                     V t69 = l_got;
                     V t70 = f_ty_show(t69);
                     vdup(t66);
-                    V t71 = vstr_append_n(t66, 4, (V[]){vow_s[750], t68, vow_s[904], t70});
+                    V t71 = vstr_append_n(t66, 4, (V[]){vow_s[757], t68, vow_s[911], t70});
                     V t72 = f_diag(t65, t71);
                     V l_d = t72;
                     vdrop(t71);
                     vdrop(t70);
                     vdrop(t68);
                     V t73 = l_d;
-                    V t74 = f_with_note(t73, vow_s[905]);
+                    V t74 = f_with_note(t73, vow_s[912]);
                     V t75 = f_err_d(l_c, t74);
                     (void)t75;
                     vdrop(t74);
@@ -35744,7 +35852,7 @@ static V f_check_arms(V * l_c, V l_arms, V l_expected, V l_what) {
 static V f_check_arm(V * l_c, V l_arm, V l_expected) {
     V t1 = l_arm;
     V t2 = VP(t1)[0];
-    V t3 = f_no_inout(l_c, t2, vow_s[906], vow_s[907]);
+    V t3 = f_no_inout(l_c, t2, vow_s[913], vow_s[914]);
     (void)t3;
     V t4 = f_enter(l_c);
     (void)t4;
@@ -35829,8 +35937,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
             V t28 = l_scrut;
             V t29 = VP(t28)[1];
             V t30 = l_sts;
-            vdup(vow_s[832]);
-            V t31 = vstr_append(vow_s[832], t30);
+            vdup(vow_s[839]);
+            V t31 = vstr_append(vow_s[839], t30);
             V t32 = f_err(l_c, t29, t31);
             (void)t32;
             vdrop(t31);
@@ -35869,8 +35977,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                         V t47 = l_cs;
                         V t48 = VP(t47)[2];
                         V t49 = l_sts;
-                        vdup(vow_s[828]);
-                        V t50 = vstr_append(vow_s[828], t49);
+                        vdup(vow_s[835]);
+                        V t50 = vstr_append(vow_s[835], t49);
                         V t51 = f_err(l_c, t48, t50);
                         (void)t51;
                         vdrop(t50);
@@ -35884,7 +35992,7 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                     if (t55) {
                         V t56 = l_cs;
                         V t57 = VP(t56)[2];
-                        V t58 = f_err(l_c, t57, vow_s[829]);
+                        V t58 = f_err(l_c, t57, vow_s[836]);
                         (void)t58;
                         goto done_t42;
                     }
@@ -35910,8 +36018,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                         V t67 = l_cs;
                         V t68 = VP(t67)[2];
                         V t69 = l_sts;
-                        vdup(vow_s[828]);
-                        V t70 = vstr_append(vow_s[828], t69);
+                        vdup(vow_s[835]);
+                        V t70 = vstr_append(vow_s[835], t69);
                         V t71 = f_err(l_c, t68, t70);
                         (void)t71;
                         vdrop(t70);
@@ -35925,7 +36033,7 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                     if (t75) {
                         V t76 = l_cs;
                         V t77 = VP(t76)[2];
-                        V t78 = f_err(l_c, t77, vow_s[829]);
+                        V t78 = f_err(l_c, t77, vow_s[836]);
                         (void)t78;
                         goto done_t62;
                     }
@@ -35951,8 +36059,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                         V t86 = l_cs;
                         V t87 = VP(t86)[2];
                         V t88 = l_sts;
-                        vdup(vow_s[828]);
-                        V t89 = vstr_append(vow_s[828], t88);
+                        vdup(vow_s[835]);
+                        V t89 = vstr_append(vow_s[835], t88);
                         V t90 = f_err(l_c, t87, t89);
                         (void)t90;
                         vdrop(t89);
@@ -35972,7 +36080,7 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                             V t99 = l_sts;
                             V t100 = l_name;
                             vdup(t99);
-                            V t101 = vstr_append_n(t99, 3, (V[]){vow_s[835], t100, vow_s[120]});
+                            V t101 = vstr_append_n(t99, 3, (V[]){vow_s[842], t100, vow_s[120]});
                             V t102 = f_err(l_c, t98, t101);
                             (void)t102;
                             vdrop(t101);
@@ -35984,8 +36092,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                                 V t106 = l_cs;
                                 V t107 = VP(t106)[2];
                                 V t108 = l_name;
-                                vdup(vow_s[836]);
-                                V t109 = vstr_append_n(vow_s[836], 2, (V[]){t108, vow_s[120]});
+                                vdup(vow_s[843]);
+                                V t109 = vstr_append_n(vow_s[843], 2, (V[]){t108, vow_s[120]});
                                 V t110 = f_err(l_c, t107, t109);
                                 (void)t110;
                                 vdrop(t109);
@@ -36015,7 +36123,7 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                                         V t125 = l_b;
                                         V t126 = VP(t125)[0];
                                         vdup(vow_s[366]);
-                                        V t127 = vstr_append_n(vow_s[366], 2, (V[]){t126, vow_s[837]});
+                                        V t127 = vstr_append_n(vow_s[366], 2, (V[]){t126, vow_s[844]});
                                         V t128 = f_err(l_c, t124, t127);
                                         (void)t128;
                                         vdrop(t127);
@@ -36052,8 +36160,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                                         V t148 = l_name;
                                         V t149 = l_b;
                                         V t150 = VP(t149)[0];
-                                        vdup(vow_s[838]);
-                                        V t151 = vstr_append_n(vow_s[838], 4, (V[]){t148, vow_s[839], t150, vow_s[120]});
+                                        vdup(vow_s[845]);
+                                        V t151 = vstr_append_n(vow_s[845], 4, (V[]){t148, vow_s[846], t150, vow_s[120]});
                                         V t152 = f_err(l_c, t147, t151);
                                         (void)t152;
                                         vdrop(t151);
@@ -36139,7 +36247,7 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
         if (t183) {
             V t187 = l_x;
             V t188 = VP(t187)[1];
-            V t189 = f_err(l_c, t188, vow_s[841]);
+            V t189 = f_err(l_c, t188, vow_s[848]);
             (void)t189;
         }
         V t190 = l_x;
@@ -36169,8 +36277,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                 V t200 = l_e;
                 V t201 = VP(t200)[1];
                 V t202 = l_sts;
-                vdup(vow_s[830]);
-                V t203 = vstr_append_n(vow_s[830], 2, (V[]){t202, vow_s[831]});
+                vdup(vow_s[837]);
+                V t203 = vstr_append_n(vow_s[837], 2, (V[]){t202, vow_s[838]});
                 V t204 = f_err(l_c, t201, t203);
                 (void)t204;
                 vdrop(t203);
@@ -36189,8 +36297,8 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
                 V t211 = VP(t210)[1];
                 V t212 = l_missing;
                 V t213 = vjoin(t212, vow_s[147]);
-                vdup(vow_s[842]);
-                V t214 = vstr_append(vow_s[842], t213);
+                vdup(vow_s[849]);
+                V t214 = vstr_append(vow_s[849], t213);
                 V t215 = f_err(l_c, t211, t214);
                 (void)t215;
                 vdrop(t214);
@@ -36220,7 +36328,7 @@ static V f_check_match_expr(V * l_c, V l_e, V l_scrut, V l_cases, V l_els, V l_e
     }
     V t220 = l_arms;
     V t221 = l_expected;
-    V t222 = f_check_arms(l_c, t220, t221, vow_s[908]);
+    V t222 = f_check_arms(l_c, t220, t221, vow_s[915]);
     vdrop(l_missing);
     vdrop(l_covered);
     vdrop(l_seen);
@@ -36264,8 +36372,8 @@ static V f_numeric_expected(V l_e) {
 
 static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
     V t1 = l_op;
-    vdup(vow_s[909]);
-    V t2 = vstr_append_n(vow_s[909], 2, (V[]){t1, vow_s[120]});
+    vdup(vow_s[916]);
+    V t2 = vstr_append_n(vow_s[916], 2, (V[]){t1, vow_s[120]});
     V l_what = t2;
     V t3 = vlist_empty(1);
     vdup(vow_s[333]);
@@ -36322,7 +36430,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
             if (t24) {
                 V t25 = l_e;
                 V t26 = VP(t25)[1];
-                V t27 = f_err(l_c, t26, vow_s[910]);
+                V t27 = f_err(l_c, t26, vow_s[917]);
                 (void)t27;
             }
             V t28 = vlist_empty(1);
@@ -36429,7 +36537,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
                 V t75 = VP(t74)[0];
                 V t76 = f_bound_site(t75);
                 vdup(vow_s[120]);
-                V t77 = vstr_append_n(vow_s[120], 7, (V[]){t71, vow_s[911], t72, vow_s[731], t73, vow_s[732], t76});
+                V t77 = vstr_append_n(vow_s[120], 7, (V[]){t71, vow_s[918], t72, vow_s[738], t73, vow_s[739], t76});
                 V t78 = f_err(l_c, t70, t77);
                 (void)t78;
                 vdrop(t77);
@@ -36490,7 +36598,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
             V t98 = l_a;
             V t99 = f_ty_show(t98);
             vdup(vow_s[120]);
-            V t100 = vstr_append_n(vow_s[120], 3, (V[]){t97, vow_s[912], t99});
+            V t100 = vstr_append_n(vow_s[120], 3, (V[]){t97, vow_s[919], t99});
             V t101 = f_err(l_c, t96, t100);
             (void)t101;
             vdrop(t100);
@@ -36670,8 +36778,8 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
                     V t189 = VP(t188)[1];
                     V t190 = l_sa;
                     V t191 = l_sb;
-                    vdup(vow_s[913]);
-                    V t192 = vstr_append_n(vow_s[913], 3, (V[]){t190, vow_s[914], t191});
+                    vdup(vow_s[920]);
+                    V t192 = vstr_append_n(vow_s[920], 3, (V[]){t190, vow_s[921], t191});
                     V t193 = f_err(l_c, t189, t192);
                     (void)t193;
                     vdrop(t192);
@@ -36686,7 +36794,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
                     V t199 = l_op;
                     V t200 = l_sa;
                     vdup(vow_s[120]);
-                    V t201 = vstr_append_n(vow_s[120], 4, (V[]){t199, vow_s[915], t200, vow_s[916]});
+                    V t201 = vstr_append_n(vow_s[120], 4, (V[]){t199, vow_s[922], t200, vow_s[923]});
                     V t202 = f_err(l_c, t198, t201);
                     (void)t202;
                     vdrop(t201);
@@ -36702,7 +36810,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
                     V t209 = l_sa;
                     V t210 = l_blocker;
                     vdup(vow_s[120]);
-                    V t211 = vstr_append_n(vow_s[120], 5, (V[]){t208, vow_s[917], t209, vow_s[918], t210});
+                    V t211 = vstr_append_n(vow_s[120], 5, (V[]){t208, vow_s[924], t209, vow_s[925], t210});
                     V t212 = f_err(l_c, t207, t211);
                     (void)t212;
                     vdrop(t211);
@@ -36727,7 +36835,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
                     V t226 = VP(t225)[0];
                     V t227 = f_bound_site(t226);
                     vdup(vow_s[120]);
-                    V t228 = vstr_append_n(vow_s[120], 7, (V[]){t222, vow_s[911], t223, vow_s[919], t224, vow_s[920], t227});
+                    V t228 = vstr_append_n(vow_s[120], 7, (V[]){t222, vow_s[918], t223, vow_s[926], t224, vow_s[927], t227});
                     V t229 = f_err(l_c, t221, t228);
                     (void)t229;
                     vdrop(t228);
@@ -36754,7 +36862,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
         vdrop(l_a);
     }
     V t231 = l_e;
-    V t232 = f_spec_forbid(l_c, t231, vow_s[921]);
+    V t232 = f_spec_forbid(l_c, t231, vow_s[928]);
     if (t232) {
         V t233 = vow_variant0(12);
         vdrop(l_what);
@@ -36781,7 +36889,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
         V t245 = VP(t244)[1];
         V t246 = l_b;
         V t247 = l_a;
-        V t248 = f_expect_ty(l_c, t245, t246, t247, vow_s[922]);
+        V t248 = f_expect_ty(l_c, t245, t246, t247, vow_s[929]);
         (void)t248;
         V t249 = l_a;
         vdup(t249);
@@ -36797,7 +36905,7 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
         V t251 = VP(t250)[1];
         V t252 = l_b;
         V t253 = l_a;
-        V t254 = f_expect_ty(l_c, t251, t252, t253, vow_s[922]);
+        V t254 = f_expect_ty(l_c, t251, t252, t253, vow_s[929]);
         (void)t254;
         V t255 = l_a;
         vdup(t255);
@@ -36821,8 +36929,8 @@ static V f_check_binary(V * l_c, V l_e, V l_op, V l_l, V l_r) {
         V t258 = VP(t257)[1];
         V t259 = l_a;
         V t260 = f_ty_show(t259);
-        vdup(vow_s[923]);
-        V t261 = vstr_append(vow_s[923], t260);
+        vdup(vow_s[930]);
+        V t261 = vstr_append(vow_s[930], t260);
         V t262 = f_err(l_c, t258, t261);
         (void)t262;
         vdrop(t261);
@@ -36875,7 +36983,7 @@ static V f_variant_ctor(V * l_c, V l_e, V l_tn, V l_vn, V l_args, V l_expected, 
     V l_ty = t17;
     V l_inferred = 0;
     V t18 = l_tn;
-    V t19 = (V)vstr_eq(t18, vow_s[724]);
+    V t19 = (V)vstr_eq(t18, vow_s[731]);
     if (t19) {
         V l_ok = 0;
         V t20 = l_expected;
@@ -36907,7 +37015,7 @@ static V f_variant_ctor(V * l_c, V l_e, V l_tn, V l_vn, V l_args, V l_expected, 
         V t28 = (V)!t27;
         if (t28) {
             V t29 = l_vn;
-            V t30 = (V)vstr_eq(t29, vow_s[705]);
+            V t30 = (V)vstr_eq(t29, vow_s[712]);
             V t31 = t30;
             if (t30) {
                 V t32 = l_args;
@@ -36935,7 +37043,7 @@ static V f_variant_ctor(V * l_c, V l_e, V l_tn, V l_vn, V l_args, V l_expected, 
             } else {
                 V t42 = l_e;
                 V t43 = VP(t42)[1];
-                V t44 = f_err(l_c, t43, vow_s[924]);
+                V t44 = f_err(l_c, t43, vow_s[931]);
                 (void)t44;
                 V t45 = vow_variant0(12);
                 vdrop(l_ty);
@@ -36977,7 +37085,7 @@ static V f_variant_ctor(V * l_c, V l_e, V l_tn, V l_vn, V l_args, V l_expected, 
         V t62 = l_tn;
         V t63 = l_vn;
         vdup(t62);
-        V t64 = vstr_append_n(t62, 3, (V[]){vow_s[835], t63, vow_s[120]});
+        V t64 = vstr_append_n(t62, 3, (V[]){vow_s[842], t63, vow_s[120]});
         V t65 = f_err(l_c, t61, t64);
         (void)t65;
         vdrop(t64);
@@ -37014,8 +37122,8 @@ static V f_variant_ctor(V * l_c, V l_e, V l_tn, V l_vn, V l_args, V l_expected, 
         V t83 = l_vn;
         V t84 = l_tn;
         V t85 = l_vn;
-        vdup(vow_s[838]);
-        V t86 = vstr_append_n(vow_s[838], 6, (V[]){t83, vow_s[925], t84, vow_s[105], t85, vow_s[926]});
+        vdup(vow_s[845]);
+        V t86 = vstr_append_n(vow_s[845], 6, (V[]){t83, vow_s[932], t84, vow_s[105], t85, vow_s[933]});
         V t87 = f_err(l_c, t82, t86);
         (void)t87;
         vdrop(t86);
@@ -37039,8 +37147,8 @@ static V f_variant_ctor(V * l_c, V l_e, V l_tn, V l_vn, V l_args, V l_expected, 
         V t96 = l_vn;
         V t97 = l_tn;
         V t98 = l_vn;
-        vdup(vow_s[838]);
-        V t99 = vstr_append_n(vow_s[838], 6, (V[]){t96, vow_s[927], t97, vow_s[105], t98, vow_s[928]});
+        vdup(vow_s[845]);
+        V t99 = vstr_append_n(vow_s[845], 6, (V[]){t96, vow_s[934], t97, vow_s[105], t98, vow_s[935]});
         V t100 = f_err(l_c, t95, t99);
         (void)t100;
         vdrop(t99);
@@ -37088,8 +37196,8 @@ static V f_variant_ctor(V * l_c, V l_e, V l_tn, V l_vn, V l_args, V l_expected, 
     V t117 = l_e;
     V t118 = VP(t117)[1];
     V t119 = l_vn;
-    vdup(vow_s[838]);
-    V t120 = vstr_append_n(vow_s[838], 2, (V[]){t119, vow_s[120]});
+    vdup(vow_s[845]);
+    V t120 = vstr_append_n(vow_s[845], 2, (V[]){t119, vow_s[120]});
     V t121 = l_names;
     V t122 = l_args;
     V t123 = f_match_args(l_c, t118, t120, t121, t122);
@@ -37269,8 +37377,8 @@ static V f_typed_args(V * l_c, V l_args, V l_order, V l_params) {
                 V t35 = VP(t34)[0];
                 V t36 = l_p;
                 V t37 = VP(t36)[0];
-                vdup(vow_s[867]);
-                V t38 = vstr_append_n(vow_s[867], 2, (V[]){t37, vow_s[120]});
+                vdup(vow_s[874]);
+                V t38 = vstr_append_n(vow_s[874], 2, (V[]){t37, vow_s[120]});
                 V t39 = f_expect_ty(l_c, t31, t32, t35, t38);
                 (void)t39;
                 vdrop(t38);
@@ -37310,7 +37418,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
             V t12 = f_is_enum_name(t10, t11);
             if (t12) {
                 V t13 = l_e;
-                V t14 = f_spec_forbid(l_c, t13, vow_s[929]);
+                V t14 = f_spec_forbid(l_c, t13, vow_s[936]);
                 if (t14) {
                     V t15 = vow_variant0(12);
                     vdrop(l_name);
@@ -37332,7 +37440,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
         done_t9: ;
         V t22 = l_e;
         V t23 = VP(t22)[1];
-        V t24 = f_err(l_c, t23, vow_s[930]);
+        V t24 = f_err(l_c, t23, vow_s[937]);
         (void)t24;
         V t25 = vow_variant0(12);
         vdrop(l_name);
@@ -37342,7 +37450,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
     {
         V t26 = l_e;
         V t27 = VP(t26)[1];
-        V t28 = f_err(l_c, t27, vow_s[930]);
+        V t28 = f_err(l_c, t27, vow_s[937]);
         (void)t28;
         V t29 = vow_variant0(12);
         vdrop(l_name);
@@ -37359,7 +37467,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
         return t34;
     }
     V t35 = l_name;
-    V t36 = (V)vstr_eq(t35, vow_s[931]);
+    V t36 = (V)vstr_eq(t35, vow_s[938]);
     if (t36) {
         V t37 = l_e;
         V t38 = l_args;
@@ -37459,7 +37567,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
             V t86 = VP(t85)[1];
             V t87 = l_name;
             vdup(vow_s[120]);
-            V t88 = vstr_append_n(vow_s[120], 2, (V[]){t87, vow_s[932]});
+            V t88 = vstr_append_n(vow_s[120], 2, (V[]){t87, vow_s[939]});
             V t89 = f_err(l_c, t86, t88);
             (void)t89;
             vdrop(t88);
@@ -37491,7 +37599,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
         if (t103) {
             V t105 = (*l_c);
             V t106 = VP(t105)[5];
-            V t107 = f_contains_str(t106, vow_s[699]);
+            V t107 = f_contains_str(t106, vow_s[706]);
             V t108 = (V)!t107;
             t104 = t108;
         }
@@ -37499,17 +37607,17 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
         if (t104) {
             V t110 = (*l_c);
             V t111 = VP(t110)[5];
-            V t112 = f_contains_str(t111, vow_s[702]);
+            V t112 = f_contains_str(t111, vow_s[709]);
             V t113 = (V)!t112;
             t109 = t113;
         }
         if (t109) {
             V t114 = l_e;
             V t115 = VP(t114)[1];
-            V t116 = f_diag(t115, vow_s[933]);
+            V t116 = f_diag(t115, vow_s[940]);
             V l_d = t116;
             V t117 = l_d;
-            V t118 = f_with_note(t117, vow_s[934]);
+            V t118 = f_with_note(t117, vow_s[941]);
             V t119 = f_err_d(l_c, t118);
             (void)t119;
             vdrop(t118);
@@ -37598,7 +37706,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
             if (t158) {
                 {
                     V t160 = l_name;
-                    V t161 = (V)vstr_eq(t160, vow_s[566]);
+                    V t161 = (V)vstr_eq(t160, vow_s[572]);
                     if (t161) {
                         V t162 = vow_variant0(3);
                         V t163 = vow_fields(2, UINT64_C(2));
@@ -37613,11 +37721,11 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
                         goto done_t159;
                     }
                     V t164 = l_name;
-                    V t165 = (V)vstr_eq(t164, vow_s[647]);
+                    V t165 = (V)vstr_eq(t164, vow_s[653]);
                     V t166 = t165;
                     if (!t166) {
                         V t167 = l_name;
-                        V t168 = (V)vstr_eq(t167, vow_s[649]);
+                        V t168 = (V)vstr_eq(t167, vow_s[655]);
                         t166 = t168;
                     }
                     if (t166) {
@@ -37716,7 +37824,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
     if (t199 == 1) {
         V l_s = VP(t198)[1];
         V t201 = l_e;
-        V t202 = f_spec_forbid(l_c, t201, vow_s[929]);
+        V t202 = f_spec_forbid(l_c, t201, vow_s[936]);
         if (t202) {
             V t203 = vow_variant0(12);
             vdrop(t198);
@@ -37862,7 +37970,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
     V t273 = vmap_has(t271, t272, 7);
     if (t273) {
         V t274 = l_e;
-        V t275 = f_spec_forbid(l_c, t274, vow_s[929]);
+        V t275 = f_spec_forbid(l_c, t274, vow_s[936]);
         if (t275) {
             V t276 = vow_variant0(12);
             vdrop(l_name);
@@ -37887,8 +37995,8 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
         V t287 = l_e;
         V t288 = VP(t287)[1];
         V t289 = l_name;
-        vdup(vow_s[935]);
-        V t290 = vstr_append_n(vow_s[935], 2, (V[]){t289, vow_s[120]});
+        vdup(vow_s[942]);
+        V t290 = vstr_append_n(vow_s[942], 2, (V[]){t289, vow_s[120]});
         V t291 = l_names;
         V t292 = l_args;
         V t293 = f_match_args(l_c, t288, t290, t291, t292);
@@ -37947,7 +38055,7 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
         V t315 = l_name;
         V t316 = l_name;
         vdup(vow_s[120]);
-        V t317 = vstr_append_n(vow_s[120], 4, (V[]){t315, vow_s[936], t316, vow_s[937]});
+        V t317 = vstr_append_n(vow_s[120], 4, (V[]){t315, vow_s[943], t316, vow_s[944]});
         V t318 = f_err(l_c, t314, t317);
         (void)t318;
         vdrop(t317);
@@ -37955,8 +38063,8 @@ static V f_check_call(V * l_c, V l_e, V l_callee, V l_args, V l_expected) {
         V t319 = l_e;
         V t320 = VP(t319)[1];
         V t321 = l_name;
-        vdup(vow_s[938]);
-        V t322 = vstr_append_n(vow_s[938], 2, (V[]){t321, vow_s[120]});
+        vdup(vow_s[945]);
+        V t322 = vstr_append_n(vow_s[945], 2, (V[]){t321, vow_s[120]});
         V t323 = f_err(l_c, t320, t322);
         (void)t323;
         vdrop(t322);
@@ -38256,13 +38364,13 @@ static V f_type_args(V * l_c, V l_pos, V l_tps, V l_subst, V l_what) {
                 V t12 = l_pos;
                 V t13 = l_t;
                 V t14 = l_what;
-                vdup(vow_s[939]);
-                V t15 = vstr_append_n(vow_s[939], 3, (V[]){t13, vow_s[44], t14});
+                vdup(vow_s[946]);
+                V t15 = vstr_append_n(vow_s[946], 3, (V[]){t13, vow_s[44], t14});
                 V t16 = f_diag(t12, t15);
                 V l_d = t16;
                 vdrop(t15);
                 V t17 = l_what;
-                V t18 = f_starts_with(t17, vow_s[940]);
+                V t18 = f_starts_with(t17, vow_s[947]);
                 V t19 = t18;
                 if (t18) {
                     V t20 = l_what;
@@ -38300,8 +38408,8 @@ static V f_type_args(V * l_c, V l_pos, V l_tps, V l_subst, V l_what) {
                                 V t40 = l_pos;
                                 V t41 = l_k;
                                 V t42 = p_fields[VI(t41)];
-                                vdup(vow_s[941]);
-                                V t43 = vstr_append_n(vow_s[941], 2, (V[]){t42, vow_s[942]});
+                                vdup(vow_s[948]);
+                                V t43 = vstr_append_n(vow_s[948], 2, (V[]){t42, vow_s[949]});
                                 V t44 = f_diag(t40, t43);
                                 vdrop(l_d);
                                 l_d = t44;
@@ -38312,7 +38420,7 @@ static V f_type_args(V * l_c, V l_pos, V l_tps, V l_subst, V l_what) {
                     vdrop(l_fields);
                 }
                 V t45 = l_d;
-                V t46 = f_with_note(t45, vow_s[943]);
+                V t46 = f_with_note(t45, vow_s[950]);
                 V t47 = f_err_d(l_c, t46);
                 (void)t47;
                 vdrop(t46);
@@ -38388,7 +38496,7 @@ static V f_expect_args(V * l_c, V l_args, V l_order, V l_got, V l_params, V l_wh
                 V t26 = p_params[VI(t25)];
                 V t27 = VP(t26)[0];
                 vdup(t24);
-                V t28 = vstr_append_n(t24, 3, (V[]){vow_s[944], t27, vow_s[120]});
+                V t28 = vstr_append_n(t24, 3, (V[]){vow_s[951], t27, vow_s[120]});
                 V l_msg = t28;
                 V t29 = l_a;
                 V t30 = VP(t29)[2];
@@ -38407,9 +38515,9 @@ static V f_expect_args(V * l_c, V l_args, V l_order, V l_got, V l_params, V l_wh
                         t37 = t40;
                     }
                     if (t37) {
-                        vdup(vow_s[945]);
+                        vdup(vow_s[952]);
                         vdrop(l_msg);
-                        l_msg = vow_s[945];
+                        l_msg = vow_s[952];
                     }
                     goto done_t33;
                 }
@@ -38481,7 +38589,7 @@ static V f_spec_fn_ok(V * l_c, V l_e, V l_name) {
         V t25 = l_name;
         V t26 = l_why;
         vdup(vow_s[120]);
-        V t27 = vstr_append_n(vow_s[120], 3, (V[]){t25, vow_s[946], t26});
+        V t27 = vstr_append_n(vow_s[120], 3, (V[]){t25, vow_s[953], t26});
         V t28 = f_err(l_c, t24, t27);
         (void)t28;
         vdrop(t27);
@@ -38492,7 +38600,7 @@ static V f_spec_fn_ok(V * l_c, V l_e, V l_name) {
         V t30 = VP(t29)[1];
         V t31 = l_name;
         vdup(vow_s[120]);
-        V t32 = vstr_append_n(vow_s[120], 2, (V[]){t31, vow_s[947]});
+        V t32 = vstr_append_n(vow_s[120], 2, (V[]){t31, vow_s[954]});
         V t33 = f_err(l_c, t30, t32);
         (void)t33;
         vdrop(t32);
@@ -38715,7 +38823,7 @@ static V f_generic_call(V * l_c, V l_e, V l_g, V l_args, V l_expected) {
                 V t107 = l_got;
                 V t108 = l_fi;
                 V t109 = VP(t108)[1];
-                V t110 = f_expect_args(l_c, t105, t106, t107, t109, vow_s[948]);
+                V t110 = f_expect_args(l_c, t105, t106, t107, t109, vow_s[955]);
                 (void)t110;
                 V t111 = l_g;
                 V t112 = VP(t111)[0];
@@ -38805,8 +38913,8 @@ static V f_generic_struct(V * l_c, V l_e, V l_s, V l_args, V l_expected) {
     V t9 = VP(t8)[1];
     V t10 = l_s;
     V t11 = VP(t10)[0];
-    vdup(vow_s[935]);
-    V t12 = vstr_append_n(vow_s[935], 2, (V[]){t11, vow_s[120]});
+    vdup(vow_s[942]);
+    V t12 = vstr_append_n(vow_s[942], 2, (V[]){t11, vow_s[120]});
     V t13 = l_names;
     V t14 = l_args;
     V t15 = f_match_args(l_c, t9, t12, t13, t14);
@@ -38865,8 +38973,8 @@ static V f_generic_struct(V * l_c, V l_e, V l_s, V l_args, V l_expected) {
         V t47 = l_subst;
         V t48 = l_s;
         V t49 = VP(t48)[0];
-        vdup(vow_s[935]);
-        V t50 = vstr_append_n(vow_s[935], 2, (V[]){t49, vow_s[120]});
+        vdup(vow_s[942]);
+        V t50 = vstr_append_n(vow_s[942], 2, (V[]){t49, vow_s[120]});
         V t51 = f_type_args(l_c, t44, t46, t47, t50);
         V t52 = t51;
         vdrop(t50);
@@ -39065,7 +39173,7 @@ static V f_generic_variant(V * l_c, V l_e, V l_ge, V l_vn, V l_args, V l_expecte
         V t24 = VP(t23)[0];
         V t25 = l_vn;
         vdup(t24);
-        V t26 = vstr_append_n(t24, 3, (V[]){vow_s[835], t25, vow_s[120]});
+        V t26 = vstr_append_n(t24, 3, (V[]){vow_s[842], t25, vow_s[120]});
         V t27 = f_err(l_c, t22, t26);
         (void)t27;
         vdrop(t26);
@@ -39082,8 +39190,8 @@ static V f_generic_variant(V * l_c, V l_e, V l_ge, V l_vn, V l_args, V l_expecte
     V t34 = l_ge;
     V t35 = VP(t34)[0];
     V t36 = l_vn;
-    vdup(vow_s[838]);
-    V t37 = vstr_append_n(vow_s[838], 6, (V[]){t33, vow_s[925], t35, vow_s[105], t36, vow_s[926]});
+    vdup(vow_s[845]);
+    V t37 = vstr_append_n(vow_s[845], 6, (V[]){t33, vow_s[932], t35, vow_s[105], t36, vow_s[933]});
     V l_fields_msg = t37;
     V t38 = l_called;
     V t39 = (V)!t38;
@@ -39199,8 +39307,8 @@ static V f_generic_variant(V * l_c, V l_e, V l_ge, V l_vn, V l_args, V l_expecte
         V t96 = l_ge;
         V t97 = VP(t96)[0];
         V t98 = l_vn;
-        vdup(vow_s[838]);
-        V t99 = vstr_append_n(vow_s[838], 6, (V[]){t95, vow_s[927], t97, vow_s[105], t98, vow_s[928]});
+        vdup(vow_s[845]);
+        V t99 = vstr_append_n(vow_s[845], 6, (V[]){t95, vow_s[934], t97, vow_s[105], t98, vow_s[935]});
         V t100 = f_err(l_c, t94, t99);
         (void)t100;
         vdrop(t99);
@@ -39224,8 +39332,8 @@ static V f_generic_variant(V * l_c, V l_e, V l_ge, V l_vn, V l_args, V l_expecte
     V t109 = l_e;
     V t110 = VP(t109)[1];
     V t111 = l_vn;
-    vdup(vow_s[838]);
-    V t112 = vstr_append_n(vow_s[838], 2, (V[]){t111, vow_s[120]});
+    vdup(vow_s[845]);
+    V t112 = vstr_append_n(vow_s[845], 2, (V[]){t111, vow_s[120]});
     V t113 = l_names;
     V t114 = l_args;
     V t115 = f_match_args(l_c, t110, t112, t113, t114);
@@ -39450,8 +39558,8 @@ static V f_check_put(V * l_c, V l_e, V l_args, V l_expected) {
         V t22 = VP(t21)[1];
         V t23 = l_t;
         V t24 = f_ty_show(t23);
-        vdup(vow_s[949]);
-        V t25 = vstr_append(vow_s[949], t24);
+        vdup(vow_s[956]);
+        V t25 = vstr_append(vow_s[956], t24);
         V t26 = f_diag(t22, t25);
         V l_d = t26;
         vdrop(t25);
@@ -39462,7 +39570,7 @@ static V f_check_put(V * l_c, V l_e, V l_args, V l_expected) {
         vdrop(t28);
         if (t29) {
             V t30 = l_d;
-            V t31 = f_with_note(t30, vow_s[950]);
+            V t31 = f_with_note(t30, vow_s[957]);
             V t32 = f_err_d(l_c, t31);
             (void)t32;
             vdrop(t31);
@@ -39609,8 +39717,8 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t14 = VP(t13)[1];
             V t15 = l_t;
             V t16 = f_ty_show(t15);
-            vdup(vow_s[951]);
-            V t17 = vstr_append(vow_s[951], t16);
+            vdup(vow_s[958]);
+            V t17 = vstr_append(vow_s[958], t16);
             V t18 = f_err(l_c, t14, t17);
             (void)t18;
             vdrop(t17);
@@ -39646,7 +39754,7 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t31 = l_a;
             V t32 = vlist_get(t31, (V)INT64_C(1));
             V t33 = l_t;
-            V t34 = f_want(l_c, t32, t33, vow_s[952]);
+            V t34 = f_want(l_c, t32, t33, vow_s[959]);
             (void)t34;
             V t35 = l_lt;
             vdup(t35);
@@ -39676,8 +39784,8 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t43 = VP(t42)[1];
             V t44 = l_lt;
             V t45 = f_ty_show(t44);
-            vdup(vow_s[953]);
-            V t46 = vstr_append(vow_s[953], t45);
+            vdup(vow_s[960]);
+            V t46 = vstr_append(vow_s[960], t45);
             V t47 = f_err(l_c, t43, t46);
             (void)t47;
             vdrop(t46);
@@ -39709,7 +39817,7 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         V t57 = l_a;
         V t58 = vlist_get(t57, (V)INT64_C(1));
         V t59 = vow_variant0(0);
-        V t60 = f_want(l_c, t58, t59, vow_s[954]);
+        V t60 = f_want(l_c, t58, t59, vow_s[961]);
         (void)t60;
         vdrop(t59);
         V t61 = l_lt;
@@ -39719,7 +39827,7 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t64 = l_a;
             V t65 = vlist_get(t64, (V)INT64_C(2));
             V t66 = l_t;
-            V t67 = f_want(l_c, t65, t66, vow_s[955]);
+            V t67 = f_want(l_c, t65, t66, vow_s[962]);
             (void)t67;
             V t68 = l_lt;
             vdup(t68);
@@ -39748,8 +39856,8 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t76 = VP(t75)[1];
             V t77 = l_lt;
             V t78 = f_ty_show(t77);
-            vdup(vow_s[956]);
-            V t79 = vstr_append(vow_s[956], t78);
+            vdup(vow_s[963]);
+            V t79 = vstr_append(vow_s[963], t78);
             V t80 = f_err(l_c, t76, t79);
             (void)t80;
             vdrop(t79);
@@ -39781,13 +39889,13 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         V t90 = l_a;
         V t91 = vlist_get(t90, (V)INT64_C(1));
         V t92 = vow_variant0(0);
-        V t93 = f_want(l_c, t91, t92, vow_s[957]);
+        V t93 = f_want(l_c, t91, t92, vow_s[964]);
         (void)t93;
         vdrop(t92);
         V t94 = l_a;
         V t95 = vlist_get(t94, (V)INT64_C(2));
         V t96 = vow_variant0(0);
-        V t97 = f_want(l_c, t95, t96, vow_s[958]);
+        V t97 = f_want(l_c, t95, t96, vow_s[965]);
         (void)t97;
         vdrop(t96);
         V t98 = l_t;
@@ -39823,8 +39931,8 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t106 = VP(t105)[1];
             V t107 = l_t;
             V t108 = f_ty_show(t107);
-            vdup(vow_s[959]);
-            V t109 = vstr_append(vow_s[959], t108);
+            vdup(vow_s[966]);
+            V t109 = vstr_append(vow_s[966], t108);
             V t110 = f_err(l_c, t106, t109);
             (void)t110;
             vdrop(t109);
@@ -39850,12 +39958,12 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         V t116 = l_a;
         V t117 = vlist_get(t116, (V)INT64_C(0));
         V t118 = l_strs;
-        V t119 = f_want(l_c, t117, t118, vow_s[960]);
+        V t119 = f_want(l_c, t117, t118, vow_s[967]);
         (void)t119;
         V t120 = l_a;
         V t121 = vlist_get(t120, (V)INT64_C(1));
         V t122 = vow_variant0(3);
-        V t123 = f_want(l_c, t121, t122, vow_s[961]);
+        V t123 = f_want(l_c, t121, t122, vow_s[968]);
         (void)t123;
         vdrop(t122);
         V t124 = vow_variant0(3);
@@ -39867,7 +39975,7 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         V t125 = l_a;
         V t126 = vlist_get(t125, (V)INT64_C(0));
         V t127 = vow_variant0(0);
-        V t128 = f_want(l_c, t126, t127, vow_s[962]);
+        V t128 = f_want(l_c, t126, t127, vow_s[969]);
         (void)t128;
         vdrop(t127);
         V t129 = vow_variant0(3);
@@ -39890,8 +39998,8 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         t136 = vlist_push(t136, vow_s[337]);
         vdup(vow_s[435]);
         t136 = vlist_push(t136, vow_s[435]);
-        vdup(vow_s[664]);
-        t136 = vlist_push(t136, vow_s[664]);
+        vdup(vow_s[670]);
+        t136 = vlist_push(t136, vow_s[670]);
         vdup(vow_s[217]);
         t136 = vlist_push(t136, vow_s[217]);
         vdup(vow_s[28]);
@@ -39905,8 +40013,8 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t141 = vlist_get(t140, (V)INT64_C(0));
             V t142 = VP(t141)[1];
             V t143 = l_shown;
-            vdup(vow_s[963]);
-            V t144 = vstr_append(vow_s[963], t143);
+            vdup(vow_s[970]);
+            V t144 = vstr_append(vow_s[970], t143);
             V t145 = f_err(l_c, t142, t144);
             (void)t145;
             vdrop(t144);
@@ -39924,7 +40032,7 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         V t147 = l_a;
         V t148 = vlist_get(t147, (V)INT64_C(0));
         V t149 = vow_variant0(3);
-        V t150 = f_want(l_c, t148, t149, vow_s[962]);
+        V t150 = f_want(l_c, t148, t149, vow_s[969]);
         (void)t150;
         vdrop(t149);
         V t151 = vow_variant0(0);
@@ -39935,547 +40043,525 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         return t152;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[568])) {
+    if (vstr_eq(t3, vow_s[538])) {
         V t153 = l_a;
         V t154 = vlist_get(t153, (V)INT64_C(0));
         V t155 = vow_variant0(0);
-        V t156 = f_want(l_c, t154, t155, vow_s[962]);
+        V t156 = f_want(l_c, t154, t155, vow_s[971]);
         (void)t156;
         vdrop(t155);
-        V t157 = vow_variant0(1);
-        vdrop(l_strs);
-        return t157;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[575])) {
-        V t158 = l_a;
-        V t159 = vlist_get(t158, (V)INT64_C(0));
-        V t160 = vow_variant0(3);
-        V t161 = f_want(l_c, t159, t160, vow_s[962]);
-        (void)t161;
-        vdrop(t160);
-        V t162 = vow_variant0(1);
-        V t163 = vow_fields(2, UINT64_C(2));
-        VP(t163)[0] = 8;
-        VP(t163)[1] = t162;
-        vdrop(l_strs);
-        return t163;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[570])) {
-        V t164 = l_a;
-        V t165 = vlist_get(t164, (V)INT64_C(0));
-        V t166 = vow_variant0(1);
-        V t167 = f_want(l_c, t165, t166, vow_s[962]);
-        (void)t167;
-        vdrop(t166);
-        V t168 = vow_variant0(0);
-        V t169 = vow_fields(2, UINT64_C(2));
-        VP(t169)[0] = 8;
-        VP(t169)[1] = t168;
-        vdrop(l_strs);
-        return t169;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[572])) {
-        V t170 = l_a;
-        V t171 = vlist_get(t170, (V)INT64_C(0));
-        V t172 = vow_variant0(1);
-        V t173 = f_want(l_c, t171, t172, vow_s[962]);
-        (void)t173;
-        vdrop(t172);
-        V t174 = vow_variant0(3);
-        vdrop(l_strs);
-        return t174;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[573])) {
-        V t175 = l_a;
-        V t176 = vlist_len(t175);
-        V t177 = (V)(VI(t176) < VI((V)INT64_C(2)));
-        if (t177) {
-            V t178 = vow_variant0(12);
-            vdrop(l_strs);
-            return t178;
+        V t157 = l_a;
+        V t158 = vlist_len(t157);
+        V t159 = (V)(VI(t158) >= VI((V)INT64_C(2)));
+        if (t159) {
+            V t160 = l_a;
+            V t161 = vlist_get(t160, (V)INT64_C(1));
+            V t162 = vow_variant0(0);
+            V t163 = f_want(l_c, t161, t162, vow_s[972]);
+            (void)t163;
+            vdrop(t162);
         }
+        V t164 = vow_variant0(0);
+        V t165 = vow_fields(2, UINT64_C(2));
+        VP(t165)[0] = 8;
+        VP(t165)[1] = t164;
+        vdrop(l_strs);
+        return t165;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[540])) {
+        V t166 = l_a;
+        V t167 = vlist_get(t166, (V)INT64_C(0));
+        V t168 = vow_variant0(0);
+        V t169 = f_want(l_c, t167, t168, vow_s[971]);
+        (void)t169;
+        vdrop(t168);
+        V t170 = l_a;
+        V t171 = vlist_len(t170);
+        V t172 = (V)(VI(t171) >= VI((V)INT64_C(2)));
+        if (t172) {
+            V t173 = l_a;
+            V t174 = vlist_get(t173, (V)INT64_C(1));
+            V t175 = vow_variant0(0);
+            V t176 = f_want(l_c, t174, t175, vow_s[972]);
+            (void)t176;
+            vdrop(t175);
+        }
+        V t177 = vow_variant0(0);
+        V t178 = vow_fields(2, UINT64_C(2));
+        VP(t178)[0] = 8;
+        VP(t178)[1] = t177;
+        vdrop(l_strs);
+        return t178;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[542])) {
         V t179 = l_a;
         V t180 = vlist_get(t179, (V)INT64_C(0));
-        V t181 = vow_variant0(1);
-        V t182 = f_want(l_c, t180, t181, vow_s[964]);
+        V t181 = vow_variant0(0);
+        V t182 = f_want(l_c, t180, t181, vow_s[971]);
         (void)t182;
         vdrop(t181);
         V t183 = l_a;
-        V t184 = vlist_get(t183, (V)INT64_C(1));
-        V t185 = vow_variant0(0);
-        V t186 = f_want(l_c, t184, t185, vow_s[965]);
-        (void)t186;
-        vdrop(t185);
-        V t187 = vow_variant0(3);
+        V t184 = vlist_len(t183);
+        V t185 = (V)(VI(t184) >= VI((V)INT64_C(2)));
+        if (t185) {
+            V t186 = l_a;
+            V t187 = vlist_get(t186, (V)INT64_C(1));
+            V t188 = vow_variant0(0);
+            V t189 = f_want(l_c, t187, t188, vow_s[972]);
+            (void)t189;
+            vdrop(t188);
+        }
+        V t190 = vow_variant0(0);
+        V t191 = vow_fields(2, UINT64_C(2));
+        VP(t191)[0] = 8;
+        VP(t191)[1] = t190;
         vdrop(l_strs);
-        return t187;
+        return t191;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[587])) {
-        V t188 = l_a;
-        V t189 = vlist_get(t188, (V)INT64_C(0));
-        V t190 = vow_variant0(1);
-        V t191 = f_want(l_c, t189, t190, vow_s[962]);
-        (void)t191;
-        vdrop(t190);
-        V t192 = vow_variant0(2);
+    if (vstr_eq(t3, vow_s[574])) {
+        V t192 = l_a;
+        V t193 = vlist_get(t192, (V)INT64_C(0));
+        V t194 = vow_variant0(0);
+        V t195 = f_want(l_c, t193, t194, vow_s[969]);
+        (void)t195;
+        vdrop(t194);
+        V t196 = vow_variant0(1);
         vdrop(l_strs);
-        return t192;
+        return t196;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[218])) {
-        V t193 = l_a;
-        V t194 = vlist_get(t193, (V)INT64_C(0));
-        V t195 = vow_variant0(0);
-        V t196 = f_want(l_c, t194, t195, vow_s[966]);
-        (void)t196;
-        vdrop(t195);
-        V t197 = vow_variant0(3);
-        vdrop(l_strs);
-        return t197;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[6])) {
-        V t198 = l_a;
-        V t199 = vlist_get(t198, (V)INT64_C(0));
-        V t200 = vow_variant0(3);
-        V t201 = f_want(l_c, t199, t200, vow_s[962]);
-        (void)t201;
-        vdrop(t200);
-        V t202 = vow_variant0(3);
+    if (vstr_eq(t3, vow_s[581])) {
+        V t197 = l_a;
+        V t198 = vlist_get(t197, (V)INT64_C(0));
+        V t199 = vow_variant0(3);
+        V t200 = f_want(l_c, t198, t199, vow_s[969]);
+        (void)t200;
+        vdrop(t199);
+        V t201 = vow_variant0(1);
+        V t202 = vow_fields(2, UINT64_C(2));
+        VP(t202)[0] = 8;
+        VP(t202)[1] = t201;
         vdrop(l_strs);
         return t202;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[545])) {
+    if (vstr_eq(t3, vow_s[576])) {
         V t203 = l_a;
         V t204 = vlist_get(t203, (V)INT64_C(0));
-        V t205 = vow_variant0(3);
-        V t206 = f_want(l_c, t204, t205, vow_s[967]);
+        V t205 = vow_variant0(1);
+        V t206 = f_want(l_c, t204, t205, vow_s[969]);
         (void)t206;
         vdrop(t205);
-        V t207 = vow_variant0(4);
+        V t207 = vow_variant0(0);
+        V t208 = vow_fields(2, UINT64_C(2));
+        VP(t208)[0] = 8;
+        VP(t208)[1] = t207;
         vdrop(l_strs);
-        return t207;
+        return t208;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[548])) {
-        V t208 = l_a;
-        V t209 = vlist_get(t208, (V)INT64_C(0));
-        V t210 = vow_variant0(3);
-        V t211 = f_want(l_c, t209, t210, vow_s[967]);
-        (void)t211;
-        vdrop(t210);
-        V t212 = vow_variant0(4);
+    if (vstr_eq(t3, vow_s[578])) {
+        V t209 = l_a;
+        V t210 = vlist_get(t209, (V)INT64_C(0));
+        V t211 = vow_variant0(1);
+        V t212 = f_want(l_c, t210, t211, vow_s[969]);
+        (void)t212;
+        vdrop(t211);
+        V t213 = vow_variant0(3);
         vdrop(l_strs);
-        return t212;
+        return t213;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[550])) {
-        V t213 = l_a;
-        V t214 = vlist_get(t213, (V)INT64_C(0));
-        V t215 = vow_variant0(3);
-        V t216 = f_want(l_c, t214, t215, vow_s[967]);
-        (void)t216;
-        vdrop(t215);
-        V t217 = vow_variant0(4);
-        vdrop(l_strs);
-        return t217;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[552])) {
+    if (vstr_eq(t3, vow_s[579])) {
+        V t214 = l_a;
+        V t215 = vlist_len(t214);
+        V t216 = (V)(VI(t215) < VI((V)INT64_C(2)));
+        if (t216) {
+            V t217 = vow_variant0(12);
+            vdrop(l_strs);
+            return t217;
+        }
         V t218 = l_a;
         V t219 = vlist_get(t218, (V)INT64_C(0));
-        V t220 = vow_variant0(3);
-        V t221 = f_want(l_c, t219, t220, vow_s[968]);
+        V t220 = vow_variant0(1);
+        V t221 = f_want(l_c, t219, t220, vow_s[973]);
         (void)t221;
         vdrop(t220);
-        V t222 = vow_variant0(3);
-        V t223 = vow_fields(2, UINT64_C(2));
-        VP(t223)[0] = 8;
-        VP(t223)[1] = t222;
+        V t222 = l_a;
+        V t223 = vlist_get(t222, (V)INT64_C(1));
+        V t224 = vow_variant0(0);
+        V t225 = f_want(l_c, t223, t224, vow_s[974]);
+        (void)t225;
+        vdrop(t224);
+        V t226 = vow_variant0(3);
         vdrop(l_strs);
-        return t223;
+        return t226;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[554])) {
-        V t224 = l_a;
-        V t225 = vlist_len(t224);
-        V t226 = (V)(VI(t225) < VI((V)INT64_C(2)));
-        if (t226) {
-            V t227 = vow_variant0(12);
-            vdrop(l_strs);
-            return t227;
-        }
-        V t228 = l_a;
-        V t229 = vlist_get(t228, (V)INT64_C(0));
-        V t230 = vow_variant0(3);
-        V t231 = f_want(l_c, t229, t230, vow_s[968]);
-        (void)t231;
-        vdrop(t230);
+    if (vstr_eq(t3, vow_s[593])) {
+        V t227 = l_a;
+        V t228 = vlist_get(t227, (V)INT64_C(0));
+        V t229 = vow_variant0(1);
+        V t230 = f_want(l_c, t228, t229, vow_s[969]);
+        (void)t230;
+        vdrop(t229);
+        V t231 = vow_variant0(2);
+        vdrop(l_strs);
+        return t231;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[218])) {
         V t232 = l_a;
-        V t233 = vlist_get(t232, (V)INT64_C(1));
-        V t234 = vow_variant0(3);
-        V t235 = f_want(l_c, t233, t234, vow_s[969]);
+        V t233 = vlist_get(t232, (V)INT64_C(0));
+        V t234 = vow_variant0(0);
+        V t235 = f_want(l_c, t233, t234, vow_s[975]);
         (void)t235;
         vdrop(t234);
-        V t236 = vow_variant0(2);
+        V t236 = vow_variant0(3);
         vdrop(l_strs);
         return t236;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[564])) {
+    if (vstr_eq(t3, vow_s[6])) {
         V t237 = l_a;
         V t238 = vlist_get(t237, (V)INT64_C(0));
         V t239 = vow_variant0(3);
-        V t240 = f_want(l_c, t238, t239, vow_s[970]);
+        V t240 = f_want(l_c, t238, t239, vow_s[969]);
         (void)t240;
         vdrop(t239);
         V t241 = vow_variant0(3);
-        V t242 = vow_fields(2, UINT64_C(2));
-        VP(t242)[0] = 8;
-        VP(t242)[1] = t241;
         vdrop(l_strs);
-        return t242;
+        return t241;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[589])) {
-        V t243 = l_a;
-        V t244 = vlist_get(t243, (V)INT64_C(0));
-        V t245 = vow_variant0(0);
-        V t246 = f_want(l_c, t244, t245, vow_s[971]);
-        (void)t246;
-        vdrop(t245);
-        V t247 = vow_variant0(3);
+    if (vstr_eq(t3, vow_s[551])) {
+        V t242 = l_a;
+        V t243 = vlist_get(t242, (V)INT64_C(0));
+        V t244 = vow_variant0(3);
+        V t245 = f_want(l_c, t243, t244, vow_s[976]);
+        (void)t245;
+        vdrop(t244);
+        V t246 = vow_variant0(4);
         vdrop(l_strs);
-        return t247;
+        return t246;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[591])) {
-        V t248 = l_a;
-        V t249 = vlist_get(t248, (V)INT64_C(0));
-        V t250 = vow_variant0(0);
-        V t251 = f_want(l_c, t249, t250, vow_s[972]);
-        (void)t251;
-        vdrop(t250);
-        V t252 = vow_variant0(2);
+    if (vstr_eq(t3, vow_s[554])) {
+        V t247 = l_a;
+        V t248 = vlist_get(t247, (V)INT64_C(0));
+        V t249 = vow_variant0(3);
+        V t250 = f_want(l_c, t248, t249, vow_s[976]);
+        (void)t250;
+        vdrop(t249);
+        V t251 = vow_variant0(4);
         vdrop(l_strs);
-        return t252;
+        return t251;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[623])) {
-        V t253 = l_a;
-        V t254 = vlist_len(t253);
-        V t255 = (V)(VI(t254) < VI((V)INT64_C(2)));
-        if (t255) {
-            V t256 = vow_variant0(12);
-            vdrop(l_strs);
-            return t256;
-        }
+    if (vstr_eq(t3, vow_s[556])) {
+        V t252 = l_a;
+        V t253 = vlist_get(t252, (V)INT64_C(0));
+        V t254 = vow_variant0(3);
+        V t255 = f_want(l_c, t253, t254, vow_s[976]);
+        (void)t255;
+        vdrop(t254);
+        V t256 = vow_variant0(4);
+        vdrop(l_strs);
+        return t256;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[558])) {
         V t257 = l_a;
         V t258 = vlist_get(t257, (V)INT64_C(0));
         V t259 = vow_variant0(3);
-        V t260 = f_want(l_c, t258, t259, vow_s[968]);
+        V t260 = f_want(l_c, t258, t259, vow_s[977]);
         (void)t260;
         vdrop(t259);
-        V t261 = l_a;
-        V t262 = vlist_get(t261, (V)INT64_C(1));
-        V t263 = vow_variant0(3);
-        V t264 = f_want(l_c, t262, t263, vow_s[969]);
-        (void)t264;
-        vdrop(t263);
-        V t265 = vow_variant0(2);
+        V t261 = vow_variant0(3);
+        V t262 = vow_fields(2, UINT64_C(2));
+        VP(t262)[0] = 8;
+        VP(t262)[1] = t261;
         vdrop(l_strs);
-        return t265;
+        return t262;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[625])) {
-        V t266 = l_a;
-        V t267 = vlist_len(t266);
-        V t268 = (V)(VI(t267) < VI((V)INT64_C(2)));
-        if (t268) {
-            V t269 = vow_variant0(12);
+    if (vstr_eq(t3, vow_s[560])) {
+        V t263 = l_a;
+        V t264 = vlist_len(t263);
+        V t265 = (V)(VI(t264) < VI((V)INT64_C(2)));
+        if (t265) {
+            V t266 = vow_variant0(12);
             vdrop(l_strs);
-            return t269;
+            return t266;
         }
-        V t270 = l_a;
-        V t271 = vlist_get(t270, (V)INT64_C(0));
-        V t272 = vow_variant0(3);
-        V t273 = f_want(l_c, t271, t272, vow_s[957]);
-        (void)t273;
-        vdrop(t272);
-        V t274 = l_a;
-        V t275 = vlist_get(t274, (V)INT64_C(1));
-        V t276 = vow_variant0(3);
-        V t277 = f_want(l_c, t275, t276, vow_s[958]);
-        (void)t277;
-        vdrop(t276);
-        V t278 = vow_variant0(2);
+        V t267 = l_a;
+        V t268 = vlist_get(t267, (V)INT64_C(0));
+        V t269 = vow_variant0(3);
+        V t270 = f_want(l_c, t268, t269, vow_s[977]);
+        (void)t270;
+        vdrop(t269);
+        V t271 = l_a;
+        V t272 = vlist_get(t271, (V)INT64_C(1));
+        V t273 = vow_variant0(3);
+        V t274 = f_want(l_c, t272, t273, vow_s[978]);
+        (void)t274;
+        vdrop(t273);
+        V t275 = vow_variant0(2);
         vdrop(l_strs);
-        return t278;
+        return t275;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[593])) {
-        V t279 = l_a;
-        V t280 = vlist_get(t279, (V)INT64_C(0));
-        V t281 = vow_variant0(3);
-        V t282 = f_want(l_c, t280, t281, vow_s[968]);
-        (void)t282;
-        vdrop(t281);
-        V t283 = vow_variant0(2);
+    if (vstr_eq(t3, vow_s[570])) {
+        V t276 = l_a;
+        V t277 = vlist_get(t276, (V)INT64_C(0));
+        V t278 = vow_variant0(3);
+        V t279 = f_want(l_c, t277, t278, vow_s[979]);
+        (void)t279;
+        vdrop(t278);
+        V t280 = vow_variant0(3);
+        V t281 = vow_fields(2, UINT64_C(2));
+        VP(t281)[0] = 8;
+        VP(t281)[1] = t280;
         vdrop(l_strs);
-        return t283;
+        return t281;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[595])) {
-        V t284 = l_a;
-        V t285 = vlist_get(t284, (V)INT64_C(0));
+        V t282 = l_a;
+        V t283 = vlist_get(t282, (V)INT64_C(0));
+        V t284 = vow_variant0(0);
+        V t285 = f_want(l_c, t283, t284, vow_s[980]);
+        (void)t285;
+        vdrop(t284);
         V t286 = vow_variant0(3);
-        V t287 = f_want(l_c, t285, t286, vow_s[968]);
-        (void)t287;
-        vdrop(t286);
-        V t288 = vow_variant0(2);
         vdrop(l_strs);
-        return t288;
+        return t286;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[597])) {
-        V t289 = l_a;
-        V t290 = vlist_get(t289, (V)INT64_C(0));
-        V t291 = vow_variant0(3);
-        V t292 = f_want(l_c, t290, t291, vow_s[968]);
-        (void)t292;
-        vdrop(t291);
-        V t293 = vow_variant0(2);
+        V t287 = l_a;
+        V t288 = vlist_get(t287, (V)INT64_C(0));
+        V t289 = vow_variant0(0);
+        V t290 = f_want(l_c, t288, t289, vow_s[981]);
+        (void)t290;
+        vdrop(t289);
+        V t291 = vow_variant0(2);
         vdrop(l_strs);
-        return t293;
+        return t291;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[599])) {
-        V t294 = l_a;
-        V t295 = vlist_get(t294, (V)INT64_C(0));
-        V t296 = vow_variant0(3);
-        V t297 = f_want(l_c, t295, t296, vow_s[968]);
-        (void)t297;
-        vdrop(t296);
-        V t298 = vow_variant0(2);
-        vdrop(l_strs);
-        return t298;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[651])) {
-        V t299 = l_a;
-        V t300 = vlist_get(t299, (V)INT64_C(0));
-        V t301 = vow_variant0(3);
-        V t302 = f_want(l_c, t300, t301, vow_s[968]);
-        (void)t302;
-        vdrop(t301);
-        V t303 = vow_variant0(0);
-        V t304 = vow_fields(2, UINT64_C(2));
-        VP(t304)[0] = 8;
-        VP(t304)[1] = t303;
+    if (vstr_eq(t3, vow_s[629])) {
+        V t292 = l_a;
+        V t293 = vlist_len(t292);
+        V t294 = (V)(VI(t293) < VI((V)INT64_C(2)));
+        if (t294) {
+            V t295 = vow_variant0(12);
+            vdrop(l_strs);
+            return t295;
+        }
+        V t296 = l_a;
+        V t297 = vlist_get(t296, (V)INT64_C(0));
+        V t298 = vow_variant0(3);
+        V t299 = f_want(l_c, t297, t298, vow_s[977]);
+        (void)t299;
+        vdrop(t298);
+        V t300 = l_a;
+        V t301 = vlist_get(t300, (V)INT64_C(1));
+        V t302 = vow_variant0(3);
+        V t303 = f_want(l_c, t301, t302, vow_s[978]);
+        (void)t303;
+        vdrop(t302);
+        V t304 = vow_variant0(2);
         vdrop(l_strs);
         return t304;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[653])) {
+    if (vstr_eq(t3, vow_s[631])) {
         V t305 = l_a;
-        V t306 = vlist_get(t305, (V)INT64_C(0));
-        V t307 = vow_variant0(3);
-        V t308 = f_want(l_c, t306, t307, vow_s[968]);
-        (void)t308;
-        vdrop(t307);
-        V t309 = vow_variant0(0);
-        V t310 = vow_fields(2, UINT64_C(2));
-        VP(t310)[0] = 8;
-        VP(t310)[1] = t309;
+        V t306 = vlist_len(t305);
+        V t307 = (V)(VI(t306) < VI((V)INT64_C(2)));
+        if (t307) {
+            V t308 = vow_variant0(12);
+            vdrop(l_strs);
+            return t308;
+        }
+        V t309 = l_a;
+        V t310 = vlist_get(t309, (V)INT64_C(0));
+        V t311 = vow_variant0(3);
+        V t312 = f_want(l_c, t310, t311, vow_s[964]);
+        (void)t312;
+        vdrop(t311);
+        V t313 = l_a;
+        V t314 = vlist_get(t313, (V)INT64_C(1));
+        V t315 = vow_variant0(3);
+        V t316 = f_want(l_c, t314, t315, vow_s[965]);
+        (void)t316;
+        vdrop(t315);
+        V t317 = vow_variant0(2);
         vdrop(l_strs);
-        return t310;
+        return t317;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[599])) {
+        V t318 = l_a;
+        V t319 = vlist_get(t318, (V)INT64_C(0));
+        V t320 = vow_variant0(3);
+        V t321 = f_want(l_c, t319, t320, vow_s[977]);
+        (void)t321;
+        vdrop(t320);
+        V t322 = vow_variant0(2);
+        vdrop(l_strs);
+        return t322;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[601])) {
-        V t311 = l_a;
-        V t312 = vlist_get(t311, (V)INT64_C(0));
-        V t313 = vow_variant0(0);
-        V t314 = f_want(l_c, t312, t313, vow_s[972]);
-        (void)t314;
-        vdrop(t313);
-        V t315 = vow_variant0(4);
+        V t323 = l_a;
+        V t324 = vlist_get(t323, (V)INT64_C(0));
+        V t325 = vow_variant0(3);
+        V t326 = f_want(l_c, t324, t325, vow_s[977]);
+        (void)t326;
+        vdrop(t325);
+        V t327 = vow_variant0(2);
         vdrop(l_strs);
-        return t315;
+        return t327;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[603])) {
-        V t316 = l_a;
-        V t317 = vlist_get(t316, (V)INT64_C(0));
-        V t318 = vow_variant0(0);
-        V t319 = f_want(l_c, t317, t318, vow_s[973]);
-        (void)t319;
-        vdrop(t318);
-        V t320 = vow_variant0(0);
+        V t328 = l_a;
+        V t329 = vlist_get(t328, (V)INT64_C(0));
+        V t330 = vow_variant0(3);
+        V t331 = f_want(l_c, t329, t330, vow_s[977]);
+        (void)t331;
+        vdrop(t330);
+        V t332 = vow_variant0(2);
         vdrop(l_strs);
-        return t320;
+        return t332;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[605])) {
-        V t321 = l_a;
-        V t322 = vlist_get(t321, (V)INT64_C(0));
-        V t323 = vow_variant0(0);
-        V t324 = f_want(l_c, t322, t323, vow_s[974]);
-        (void)t324;
-        vdrop(t323);
-        V t325 = vow_variant0(0);
+        V t333 = l_a;
+        V t334 = vlist_get(t333, (V)INT64_C(0));
+        V t335 = vow_variant0(3);
+        V t336 = f_want(l_c, t334, t335, vow_s[977]);
+        (void)t336;
+        vdrop(t335);
+        V t337 = vow_variant0(2);
         vdrop(l_strs);
-        return t325;
+        return t337;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[655])) {
-        V t326 = l_a;
-        V t327 = vlist_get(t326, (V)INT64_C(0));
-        V t328 = vow_variant0(0);
-        V t329 = f_want(l_c, t327, t328, vow_s[971]);
-        (void)t329;
-        vdrop(t328);
-        V t330 = vow_variant0(3);
+    if (vstr_eq(t3, vow_s[657])) {
+        V t338 = l_a;
+        V t339 = vlist_get(t338, (V)INT64_C(0));
+        V t340 = vow_variant0(3);
+        V t341 = f_want(l_c, t339, t340, vow_s[977]);
+        (void)t341;
+        vdrop(t340);
+        V t342 = vow_variant0(0);
+        V t343 = vow_fields(2, UINT64_C(2));
+        VP(t343)[0] = 8;
+        VP(t343)[1] = t342;
         vdrop(l_strs);
-        return t330;
+        return t343;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[635])) {
-        V t331 = l_a;
-        V t332 = vlist_len(t331);
-        V t333 = (V)(VI(t332) < VI((V)INT64_C(3)));
-        if (t333) {
-            V t334 = vow_variant0(12);
-            vdrop(l_strs);
-            return t334;
-        }
-        V t335 = l_a;
-        V t336 = vlist_get(t335, (V)INT64_C(0));
-        V t337 = vow_variant0(3);
-        V t338 = f_want(l_c, t336, t337, vow_s[975]);
-        (void)t338;
-        vdrop(t337);
-        V t339 = l_a;
-        V t340 = vlist_get(t339, (V)INT64_C(1));
-        V t341 = vow_variant0(0);
-        V t342 = f_want(l_c, t340, t341, vow_s[976]);
-        (void)t342;
-        vdrop(t341);
-        V t343 = l_a;
-        V t344 = vlist_get(t343, (V)INT64_C(2));
-        V t345 = vow_variant0(0);
-        V t346 = f_want(l_c, t344, t345, vow_s[972]);
-        (void)t346;
-        vdrop(t345);
-        vdup(vow_s[720]);
-        V t347 = vow_fields(2, UINT64_C(2));
-        VP(t347)[0] = 9;
-        VP(t347)[1] = vow_s[720];
-        V t348 = vow_fields(2, UINT64_C(2));
-        VP(t348)[0] = 8;
-        VP(t348)[1] = t347;
+    if (vstr_eq(t3, vow_s[659])) {
+        V t344 = l_a;
+        V t345 = vlist_get(t344, (V)INT64_C(0));
+        V t346 = vow_variant0(3);
+        V t347 = f_want(l_c, t345, t346, vow_s[977]);
+        (void)t347;
+        vdrop(t346);
+        V t348 = vow_variant0(0);
+        V t349 = vow_fields(2, UINT64_C(2));
+        VP(t349)[0] = 8;
+        VP(t349)[1] = t348;
         vdrop(l_strs);
-        return t348;
+        return t349;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[637])) {
-        V t349 = l_a;
-        V t350 = vlist_len(t349);
-        V t351 = (V)(VI(t350) < VI((V)INT64_C(2)));
-        if (t351) {
-            V t352 = vow_variant0(12);
-            vdrop(l_strs);
-            return t352;
-        }
-        V t353 = l_a;
-        V t354 = vlist_get(t353, (V)INT64_C(0));
-        V t355 = vow_variant0(3);
-        V t356 = f_want(l_c, t354, t355, vow_s[975]);
-        (void)t356;
-        vdrop(t355);
-        V t357 = l_a;
-        V t358 = vlist_get(t357, (V)INT64_C(1));
+    if (vstr_eq(t3, vow_s[607])) {
+        V t350 = l_a;
+        V t351 = vlist_get(t350, (V)INT64_C(0));
+        V t352 = vow_variant0(0);
+        V t353 = f_want(l_c, t351, t352, vow_s[981]);
+        (void)t353;
+        vdrop(t352);
+        V t354 = vow_variant0(4);
+        vdrop(l_strs);
+        return t354;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[609])) {
+        V t355 = l_a;
+        V t356 = vlist_get(t355, (V)INT64_C(0));
+        V t357 = vow_variant0(0);
+        V t358 = f_want(l_c, t356, t357, vow_s[982]);
+        (void)t358;
+        vdrop(t357);
         V t359 = vow_variant0(0);
-        V t360 = f_want(l_c, t358, t359, vow_s[976]);
-        (void)t360;
-        vdrop(t359);
-        vdup(vow_s[721]);
-        V t361 = vow_fields(2, UINT64_C(2));
-        VP(t361)[0] = 9;
-        VP(t361)[1] = vow_s[721];
-        V t362 = vow_fields(2, UINT64_C(2));
-        VP(t362)[0] = 8;
-        VP(t362)[1] = t361;
         vdrop(l_strs);
-        return t362;
+        return t359;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[639])) {
-        V t363 = l_a;
-        V t364 = vlist_get(t363, (V)INT64_C(0));
-        vdup(vow_s[721]);
-        V t365 = vow_fields(2, UINT64_C(2));
-        VP(t365)[0] = 9;
-        VP(t365)[1] = vow_s[721];
-        V t366 = f_want(l_c, t364, t365, vow_s[977]);
-        (void)t366;
-        vdrop(t365);
-        vdup(vow_s[720]);
-        V t367 = vow_fields(2, UINT64_C(2));
-        VP(t367)[0] = 9;
-        VP(t367)[1] = vow_s[720];
-        V t368 = vow_fields(2, UINT64_C(2));
-        VP(t368)[0] = 8;
-        VP(t368)[1] = t367;
+    if (vstr_eq(t3, vow_s[611])) {
+        V t360 = l_a;
+        V t361 = vlist_get(t360, (V)INT64_C(0));
+        V t362 = vow_variant0(0);
+        V t363 = f_want(l_c, t361, t362, vow_s[983]);
+        (void)t363;
+        vdrop(t362);
+        V t364 = vow_variant0(0);
         vdrop(l_strs);
-        return t368;
+        return t364;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[627])) {
-        V t369 = l_a;
-        V t370 = vlist_get(t369, (V)INT64_C(0));
-        vdup(vow_s[721]);
-        V t371 = vow_fields(2, UINT64_C(2));
-        VP(t371)[0] = 9;
-        VP(t371)[1] = vow_s[721];
-        V t372 = f_want(l_c, t370, t371, vow_s[977]);
-        (void)t372;
-        vdrop(t371);
-        V t373 = vow_variant0(0);
+    if (vstr_eq(t3, vow_s[661])) {
+        V t365 = l_a;
+        V t366 = vlist_get(t365, (V)INT64_C(0));
+        V t367 = vow_variant0(0);
+        V t368 = f_want(l_c, t366, t367, vow_s[980]);
+        (void)t368;
+        vdrop(t367);
+        V t369 = vow_variant0(3);
         vdrop(l_strs);
-        return t373;
+        return t369;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[641])) {
-        V t374 = l_a;
-        V t375 = vlist_len(t374);
-        V t376 = (V)(VI(t375) < VI((V)INT64_C(2)));
-        if (t376) {
-            V t377 = vow_variant0(12);
+        V t370 = l_a;
+        V t371 = vlist_len(t370);
+        V t372 = (V)(VI(t371) < VI((V)INT64_C(3)));
+        if (t372) {
+            V t373 = vow_variant0(12);
             vdrop(l_strs);
-            return t377;
+            return t373;
         }
+        V t374 = l_a;
+        V t375 = vlist_get(t374, (V)INT64_C(0));
+        V t376 = vow_variant0(3);
+        V t377 = f_want(l_c, t375, t376, vow_s[984]);
+        (void)t377;
+        vdrop(t376);
         V t378 = l_a;
-        V t379 = vlist_get(t378, (V)INT64_C(0));
-        vdup(vow_s[720]);
-        V t380 = vow_fields(2, UINT64_C(2));
-        VP(t380)[0] = 9;
-        VP(t380)[1] = vow_s[720];
-        V t381 = f_want(l_c, t379, t380, vow_s[978]);
+        V t379 = vlist_get(t378, (V)INT64_C(1));
+        V t380 = vow_variant0(0);
+        V t381 = f_want(l_c, t379, t380, vow_s[985]);
         (void)t381;
         vdrop(t380);
         V t382 = l_a;
-        V t383 = vlist_get(t382, (V)INT64_C(1));
+        V t383 = vlist_get(t382, (V)INT64_C(2));
         V t384 = vow_variant0(0);
-        V t385 = f_want(l_c, t383, t384, vow_s[971]);
+        V t385 = f_want(l_c, t383, t384, vow_s[981]);
         (void)t385;
         vdrop(t384);
-        V t386 = vow_variant0(3);
+        vdup(vow_s[727]);
+        V t386 = vow_fields(2, UINT64_C(2));
+        VP(t386)[0] = 9;
+        VP(t386)[1] = vow_s[727];
         V t387 = vow_fields(2, UINT64_C(2));
         VP(t387)[0] = 8;
         VP(t387)[1] = t386;
@@ -40483,7 +40569,7 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         return t387;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[631])) {
+    if (vstr_eq(t3, vow_s[643])) {
         V t388 = l_a;
         V t389 = vlist_len(t388);
         V t390 = (V)(VI(t389) < VI((V)INT64_C(2)));
@@ -40494,329 +40580,429 @@ static V f_builtin_call(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         }
         V t392 = l_a;
         V t393 = vlist_get(t392, (V)INT64_C(0));
-        vdup(vow_s[720]);
-        V t394 = vow_fields(2, UINT64_C(2));
-        VP(t394)[0] = 9;
-        VP(t394)[1] = vow_s[720];
-        V t395 = f_want(l_c, t393, t394, vow_s[978]);
+        V t394 = vow_variant0(3);
+        V t395 = f_want(l_c, t393, t394, vow_s[984]);
         (void)t395;
         vdrop(t394);
         V t396 = l_a;
         V t397 = vlist_get(t396, (V)INT64_C(1));
-        V t398 = vow_variant0(3);
-        V t399 = f_want(l_c, t397, t398, vow_s[979]);
+        V t398 = vow_variant0(0);
+        V t399 = f_want(l_c, t397, t398, vow_s[985]);
         (void)t399;
         vdrop(t398);
-        V t400 = vow_variant0(2);
+        vdup(vow_s[728]);
+        V t400 = vow_fields(2, UINT64_C(2));
+        VP(t400)[0] = 9;
+        VP(t400)[1] = vow_s[728];
+        V t401 = vow_fields(2, UINT64_C(2));
+        VP(t401)[0] = 8;
+        VP(t401)[1] = t400;
         vdrop(l_strs);
-        return t400;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[633])) {
-        V t401 = l_a;
-        V t402 = vlist_len(t401);
-        V t403 = (V)(VI(t402) < VI((V)INT64_C(2)));
-        if (t403) {
-            V t404 = vow_variant0(12);
-            vdrop(l_strs);
-            return t404;
-        }
-        V t405 = l_a;
-        V t406 = vlist_get(t405, (V)INT64_C(0));
-        V t407 = l_name;
-        V t408 = f_socket_arg(l_c, t406, t407);
-        (void)t408;
-        V t409 = l_a;
-        V t410 = vlist_get(t409, (V)INT64_C(1));
-        V t411 = vow_variant0(0);
-        V t412 = f_want(l_c, t410, t411, vow_s[972]);
-        (void)t412;
-        vdrop(t411);
-        V t413 = vow_variant0(2);
-        vdrop(l_strs);
-        return t413;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[629])) {
-        V t414 = l_a;
-        V t415 = vlist_get(t414, (V)INT64_C(0));
-        V t416 = l_name;
-        V t417 = f_socket_arg(l_c, t415, t416);
-        (void)t417;
-        V t418 = vow_variant0(2);
-        vdrop(l_strs);
-        return t418;
-        goto done_t4;
-    }
-    if (vstr_eq(t3, vow_s[643])) {
-        V t419 = l_a;
-        V t420 = vlist_len(t419);
-        V t421 = (V)(VI(t420) < VI((V)INT64_C(2)));
-        if (t421) {
-            V t422 = vow_variant0(12);
-            vdrop(l_strs);
-            return t422;
-        }
-        V t423 = l_a;
-        V t424 = vlist_get(t423, (V)INT64_C(0));
-        V t425 = vow_variant0(1);
-        V t426 = f_want(l_c, t424, t425, vow_s[980]);
-        (void)t426;
-        vdrop(t425);
-        V t427 = l_a;
-        V t428 = vlist_get(t427, (V)INT64_C(1));
-        V t429 = vow_variant0(1);
-        V t430 = f_want(l_c, t428, t429, vow_s[981]);
-        (void)t430;
-        vdrop(t429);
-        V t431 = vow_variant0(1);
-        vdrop(l_strs);
-        return t431;
+        return t401;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[645])) {
-        V t432 = l_a;
-        V t433 = vlist_len(t432);
-        V t434 = (V)(VI(t433) < VI((V)INT64_C(2)));
-        if (t434) {
-            V t435 = vow_variant0(12);
+        V t402 = l_a;
+        V t403 = vlist_get(t402, (V)INT64_C(0));
+        vdup(vow_s[728]);
+        V t404 = vow_fields(2, UINT64_C(2));
+        VP(t404)[0] = 9;
+        VP(t404)[1] = vow_s[728];
+        V t405 = f_want(l_c, t403, t404, vow_s[986]);
+        (void)t405;
+        vdrop(t404);
+        vdup(vow_s[727]);
+        V t406 = vow_fields(2, UINT64_C(2));
+        VP(t406)[0] = 9;
+        VP(t406)[1] = vow_s[727];
+        V t407 = vow_fields(2, UINT64_C(2));
+        VP(t407)[0] = 8;
+        VP(t407)[1] = t406;
+        vdrop(l_strs);
+        return t407;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[633])) {
+        V t408 = l_a;
+        V t409 = vlist_get(t408, (V)INT64_C(0));
+        vdup(vow_s[728]);
+        V t410 = vow_fields(2, UINT64_C(2));
+        VP(t410)[0] = 9;
+        VP(t410)[1] = vow_s[728];
+        V t411 = f_want(l_c, t409, t410, vow_s[986]);
+        (void)t411;
+        vdrop(t410);
+        V t412 = vow_variant0(0);
+        vdrop(l_strs);
+        return t412;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[647])) {
+        V t413 = l_a;
+        V t414 = vlist_len(t413);
+        V t415 = (V)(VI(t414) < VI((V)INT64_C(2)));
+        if (t415) {
+            V t416 = vow_variant0(12);
             vdrop(l_strs);
-            return t435;
+            return t416;
         }
-        V t436 = l_a;
-        V t437 = vlist_get(t436, (V)INT64_C(0));
-        V t438 = vow_variant0(1);
-        V t439 = f_want(l_c, t437, t438, vow_s[982]);
-        (void)t439;
-        vdrop(t438);
+        V t417 = l_a;
+        V t418 = vlist_get(t417, (V)INT64_C(0));
+        vdup(vow_s[727]);
+        V t419 = vow_fields(2, UINT64_C(2));
+        VP(t419)[0] = 9;
+        VP(t419)[1] = vow_s[727];
+        V t420 = f_want(l_c, t418, t419, vow_s[987]);
+        (void)t420;
+        vdrop(t419);
+        V t421 = l_a;
+        V t422 = vlist_get(t421, (V)INT64_C(1));
+        V t423 = vow_variant0(0);
+        V t424 = f_want(l_c, t422, t423, vow_s[980]);
+        (void)t424;
+        vdrop(t423);
+        V t425 = vow_variant0(3);
+        V t426 = vow_fields(2, UINT64_C(2));
+        VP(t426)[0] = 8;
+        VP(t426)[1] = t425;
+        vdrop(l_strs);
+        return t426;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[637])) {
+        V t427 = l_a;
+        V t428 = vlist_len(t427);
+        V t429 = (V)(VI(t428) < VI((V)INT64_C(2)));
+        if (t429) {
+            V t430 = vow_variant0(12);
+            vdrop(l_strs);
+            return t430;
+        }
+        V t431 = l_a;
+        V t432 = vlist_get(t431, (V)INT64_C(0));
+        vdup(vow_s[727]);
+        V t433 = vow_fields(2, UINT64_C(2));
+        VP(t433)[0] = 9;
+        VP(t433)[1] = vow_s[727];
+        V t434 = f_want(l_c, t432, t433, vow_s[987]);
+        (void)t434;
+        vdrop(t433);
+        V t435 = l_a;
+        V t436 = vlist_get(t435, (V)INT64_C(1));
+        V t437 = vow_variant0(3);
+        V t438 = f_want(l_c, t436, t437, vow_s[988]);
+        (void)t438;
+        vdrop(t437);
+        V t439 = vow_variant0(2);
+        vdrop(l_strs);
+        return t439;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[639])) {
         V t440 = l_a;
-        V t441 = vlist_get(t440, (V)INT64_C(1));
-        V t442 = vow_variant0(1);
-        V t443 = f_want(l_c, t441, t442, vow_s[983]);
-        (void)t443;
-        vdrop(t442);
-        V t444 = vow_variant0(1);
+        V t441 = vlist_len(t440);
+        V t442 = (V)(VI(t441) < VI((V)INT64_C(2)));
+        if (t442) {
+            V t443 = vow_variant0(12);
+            vdrop(l_strs);
+            return t443;
+        }
+        V t444 = l_a;
+        V t445 = vlist_get(t444, (V)INT64_C(0));
+        V t446 = l_name;
+        V t447 = f_socket_arg(l_c, t445, t446);
+        (void)t447;
+        V t448 = l_a;
+        V t449 = vlist_get(t448, (V)INT64_C(1));
+        V t450 = vow_variant0(0);
+        V t451 = f_want(l_c, t449, t450, vow_s[981]);
+        (void)t451;
+        vdrop(t450);
+        V t452 = vow_variant0(2);
         vdrop(l_strs);
-        return t444;
+        return t452;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[558])) {
-        V t445 = l_a;
-        V t446 = vlist_get(t445, (V)INT64_C(0));
-        V t447 = vow_variant0(3);
-        V t448 = f_want(l_c, t446, t447, vow_s[968]);
-        (void)t448;
-        vdrop(t447);
-        V t449 = vow_variant0(2);
+    if (vstr_eq(t3, vow_s[635])) {
+        V t453 = l_a;
+        V t454 = vlist_get(t453, (V)INT64_C(0));
+        V t455 = l_name;
+        V t456 = f_socket_arg(l_c, t454, t455);
+        (void)t456;
+        V t457 = vow_variant0(2);
         vdrop(l_strs);
-        return t449;
+        return t457;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[560])) {
-        V t450 = l_a;
-        V t451 = vlist_get(t450, (V)INT64_C(0));
-        V t452 = vow_variant0(3);
-        V t453 = f_want(l_c, t451, t452, vow_s[968]);
-        (void)t453;
-        vdrop(t452);
-        V t454 = vow_variant0(3);
-        V t455 = vow_fields(2, UINT64_C(2));
-        VP(t455)[0] = 5;
-        VP(t455)[1] = t454;
-        V t456 = vow_fields(2, UINT64_C(2));
-        VP(t456)[0] = 8;
-        VP(t456)[1] = t455;
+    if (vstr_eq(t3, vow_s[649])) {
+        V t458 = l_a;
+        V t459 = vlist_len(t458);
+        V t460 = (V)(VI(t459) < VI((V)INT64_C(2)));
+        if (t460) {
+            V t461 = vow_variant0(12);
+            vdrop(l_strs);
+            return t461;
+        }
+        V t462 = l_a;
+        V t463 = vlist_get(t462, (V)INT64_C(0));
+        V t464 = vow_variant0(1);
+        V t465 = f_want(l_c, t463, t464, vow_s[989]);
+        (void)t465;
+        vdrop(t464);
+        V t466 = l_a;
+        V t467 = vlist_get(t466, (V)INT64_C(1));
+        V t468 = vow_variant0(1);
+        V t469 = f_want(l_c, t467, t468, vow_s[990]);
+        (void)t469;
+        vdrop(t468);
+        V t470 = vow_variant0(1);
         vdrop(l_strs);
-        return t456;
+        return t470;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[562])) {
-        V t457 = l_a;
-        V t458 = vlist_get(t457, (V)INT64_C(0));
-        V t459 = vow_variant0(3);
-        V t460 = f_want(l_c, t458, t459, vow_s[968]);
-        (void)t460;
-        vdrop(t459);
-        V t461 = vow_variant0(3);
-        V t462 = vow_fields(2, UINT64_C(2));
-        VP(t462)[0] = 8;
-        VP(t462)[1] = t461;
+    if (vstr_eq(t3, vow_s[651])) {
+        V t471 = l_a;
+        V t472 = vlist_len(t471);
+        V t473 = (V)(VI(t472) < VI((V)INT64_C(2)));
+        if (t473) {
+            V t474 = vow_variant0(12);
+            vdrop(l_strs);
+            return t474;
+        }
+        V t475 = l_a;
+        V t476 = vlist_get(t475, (V)INT64_C(0));
+        V t477 = vow_variant0(1);
+        V t478 = f_want(l_c, t476, t477, vow_s[991]);
+        (void)t478;
+        vdrop(t477);
+        V t479 = l_a;
+        V t480 = vlist_get(t479, (V)INT64_C(1));
+        V t481 = vow_variant0(1);
+        V t482 = f_want(l_c, t480, t481, vow_s[992]);
+        (void)t482;
+        vdrop(t481);
+        V t483 = vow_variant0(1);
         vdrop(l_strs);
-        return t462;
+        return t483;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[564])) {
+        V t484 = l_a;
+        V t485 = vlist_get(t484, (V)INT64_C(0));
+        V t486 = vow_variant0(3);
+        V t487 = f_want(l_c, t485, t486, vow_s[977]);
+        (void)t487;
+        vdrop(t486);
+        V t488 = vow_variant0(2);
+        vdrop(l_strs);
+        return t488;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[566])) {
+        V t489 = l_a;
+        V t490 = vlist_get(t489, (V)INT64_C(0));
+        V t491 = vow_variant0(3);
+        V t492 = f_want(l_c, t490, t491, vow_s[977]);
+        (void)t492;
+        vdrop(t491);
+        V t493 = vow_variant0(3);
+        V t494 = vow_fields(2, UINT64_C(2));
+        VP(t494)[0] = 5;
+        VP(t494)[1] = t493;
+        V t495 = vow_fields(2, UINT64_C(2));
+        VP(t495)[0] = 8;
+        VP(t495)[1] = t494;
+        vdrop(l_strs);
+        return t495;
+        goto done_t4;
+    }
+    if (vstr_eq(t3, vow_s[568])) {
+        V t496 = l_a;
+        V t497 = vlist_get(t496, (V)INT64_C(0));
+        V t498 = vow_variant0(3);
+        V t499 = f_want(l_c, t497, t498, vow_s[977]);
+        (void)t499;
+        vdrop(t498);
+        V t500 = vow_variant0(3);
+        V t501 = vow_fields(2, UINT64_C(2));
+        VP(t501)[0] = 8;
+        VP(t501)[1] = t500;
+        vdrop(l_strs);
+        return t501;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[4])) {
-        V t463 = l_a;
-        V t464 = vlist_len(t463);
-        V t465 = (V)(VI(t464) < VI((V)INT64_C(2)));
-        if (t465) {
-            V t466 = vow_variant0(12);
+        V t502 = l_a;
+        V t503 = vlist_len(t502);
+        V t504 = (V)(VI(t503) < VI((V)INT64_C(2)));
+        if (t504) {
+            V t505 = vow_variant0(12);
             vdrop(l_strs);
-            return t466;
+            return t505;
         }
-        V t467 = l_a;
-        V t468 = vlist_get(t467, (V)INT64_C(0));
-        V t469 = l_strs;
-        V t470 = f_want(l_c, t468, t469, vow_s[984]);
-        (void)t470;
-        V t471 = l_a;
-        V t472 = vlist_get(t471, (V)INT64_C(1));
-        V t473 = vow_variant0(3);
-        V t474 = f_want(l_c, t472, t473, vow_s[985]);
-        (void)t474;
-        vdrop(t473);
-        vdup(vow_s[719]);
-        V t475 = vow_fields(2, UINT64_C(2));
-        VP(t475)[0] = 9;
-        VP(t475)[1] = vow_s[719];
+        V t506 = l_a;
+        V t507 = vlist_get(t506, (V)INT64_C(0));
+        V t508 = l_strs;
+        V t509 = f_want(l_c, t507, t508, vow_s[993]);
+        (void)t509;
+        V t510 = l_a;
+        V t511 = vlist_get(t510, (V)INT64_C(1));
+        V t512 = vow_variant0(3);
+        V t513 = f_want(l_c, t511, t512, vow_s[994]);
+        (void)t513;
+        vdrop(t512);
+        vdup(vow_s[726]);
+        V t514 = vow_fields(2, UINT64_C(2));
+        VP(t514)[0] = 9;
+        VP(t514)[1] = vow_s[726];
         vdrop(l_strs);
-        return t475;
+        return t514;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[658])) {
-        V t476 = l_a;
-        V t477 = vlist_get(t476, (V)INT64_C(0));
-        V t478 = l_strs;
-        V t479 = f_want(l_c, t477, t478, vow_s[984]);
-        (void)t479;
-        V t480 = vow_variant0(0);
+    if (vstr_eq(t3, vow_s[664])) {
+        V t515 = l_a;
+        V t516 = vlist_get(t515, (V)INT64_C(0));
+        V t517 = l_strs;
+        V t518 = f_want(l_c, t516, t517, vow_s[993]);
+        (void)t518;
+        V t519 = vow_variant0(0);
         vdrop(l_strs);
-        return t480;
+        return t519;
         goto done_t4;
     }
-    if (vstr_eq(t3, vow_s[546])) {
-        V t481 = l_a;
-        V t482 = vlist_get(t481, (V)INT64_C(0));
-        V t483 = vow_variant0(0);
-        V t484 = f_want(l_c, t482, t483, vow_s[986]);
-        (void)t484;
-        vdrop(t483);
-        V t485 = vow_variant0(4);
+    if (vstr_eq(t3, vow_s[552])) {
+        V t520 = l_a;
+        V t521 = vlist_get(t520, (V)INT64_C(0));
+        V t522 = vow_variant0(0);
+        V t523 = f_want(l_c, t521, t522, vow_s[995]);
+        (void)t523;
+        vdrop(t522);
+        V t524 = vow_variant0(4);
         vdrop(l_strs);
-        return t485;
+        return t524;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[508])) {
-        V t486 = l_name;
-        V t487 = l_a;
-        V t488 = vlist_get(t487, (V)INT64_C(0));
-        V t489 = f_option_test(l_c, t486, t488);
+        V t525 = l_name;
+        V t526 = l_a;
+        V t527 = vlist_get(t526, (V)INT64_C(0));
+        V t528 = f_option_test(l_c, t525, t527);
         vdrop(l_strs);
-        return t489;
+        return t528;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[509])) {
-        V t490 = l_name;
-        V t491 = l_a;
-        V t492 = vlist_get(t491, (V)INT64_C(0));
-        V t493 = f_option_test(l_c, t490, t492);
+        V t529 = l_name;
+        V t530 = l_a;
+        V t531 = vlist_get(t530, (V)INT64_C(0));
+        V t532 = f_option_test(l_c, t529, t531);
         vdrop(l_strs);
-        return t493;
+        return t532;
         goto done_t4;
     }
     if (vstr_eq(t3, vow_s[507])) {
-        V t494 = l_a;
-        V t495 = vlist_get(t494, (V)INT64_C(0));
-        V t496 = vow_variant0(0);
-        V t497 = f_check_expr(l_c, t495, t496);
-        V l_t = t497;
-        vdrop(t496);
-        V t498 = l_a;
-        V t499 = vlist_len(t498);
-        V t500 = (V)(VI(t499) < VI((V)INT64_C(2)));
-        if (t500) {
-            V t501 = vow_variant0(12);
+        V t533 = l_a;
+        V t534 = vlist_get(t533, (V)INT64_C(0));
+        V t535 = vow_variant0(0);
+        V t536 = f_check_expr(l_c, t534, t535);
+        V l_t = t536;
+        vdrop(t535);
+        V t537 = l_a;
+        V t538 = vlist_len(t537);
+        V t539 = (V)(VI(t538) < VI((V)INT64_C(2)));
+        if (t539) {
+            V t540 = vow_variant0(12);
             vdrop(l_t);
             vdrop(l_strs);
-            return t501;
+            return t540;
         }
-        V t502 = l_t;
-        V t503 = VP(t502)[0];
-        if (t503 == 8) {
-            V l_inner = VP(t502)[1];
-            V t505 = l_a;
-            V t506 = vlist_get(t505, (V)INT64_C(1));
-            V t507 = l_inner;
-            V t508 = f_want(l_c, t506, t507, vow_s[987]);
-            (void)t508;
-            V t509 = l_inner;
-            vdup(t509);
+        V t541 = l_t;
+        V t542 = VP(t541)[0];
+        if (t542 == 8) {
+            V l_inner = VP(t541)[1];
+            V t544 = l_a;
+            V t545 = vlist_get(t544, (V)INT64_C(1));
+            V t546 = l_inner;
+            V t547 = f_want(l_c, t545, t546, vow_s[996]);
+            (void)t547;
+            V t548 = l_inner;
+            vdup(t548);
             vdrop(l_t);
             vdrop(l_strs);
-            return t509;
-            goto done_t504;
+            return t548;
+            goto done_t543;
         }
-        if (t503 == 12) {
-            V t510 = l_a;
-            V t511 = vlist_get(t510, (V)INT64_C(1));
-            V t512 = vow_variant0(0);
-            V t513 = f_check_expr(l_c, t511, t512);
-            (void)t513;
-            vdrop(t513);
-            vdrop(t512);
-            V t514 = vow_variant0(12);
+        if (t542 == 12) {
+            V t549 = l_a;
+            V t550 = vlist_get(t549, (V)INT64_C(1));
+            V t551 = vow_variant0(0);
+            V t552 = f_check_expr(l_c, t550, t551);
+            (void)t552;
+            vdrop(t552);
+            vdrop(t551);
+            V t553 = vow_variant0(12);
             vdrop(l_t);
             vdrop(l_strs);
-            return t514;
-            goto done_t504;
+            return t553;
+            goto done_t543;
         }
         {
-            V t515 = l_a;
-            V t516 = vlist_get(t515, (V)INT64_C(0));
-            V t517 = VP(t516)[1];
-            V t518 = l_t;
-            V t519 = f_ty_show(t518);
-            vdup(vow_s[988]);
-            V t520 = vstr_append(vow_s[988], t519);
-            V t521 = f_err(l_c, t517, t520);
-            (void)t521;
-            vdrop(t520);
-            vdrop(t519);
-            V t522 = vow_variant0(12);
+            V t554 = l_a;
+            V t555 = vlist_get(t554, (V)INT64_C(0));
+            V t556 = VP(t555)[1];
+            V t557 = l_t;
+            V t558 = f_ty_show(t557);
+            vdup(vow_s[997]);
+            V t559 = vstr_append(vow_s[997], t558);
+            V t560 = f_err(l_c, t556, t559);
+            (void)t560;
+            vdrop(t559);
+            vdrop(t558);
+            V t561 = vow_variant0(12);
             vdrop(l_t);
             vdrop(l_strs);
-            return t522;
+            return t561;
         }
-        done_t504: ;
+        done_t543: ;
         vdrop(l_t);
         goto done_t4;
     }
     {
-        V t523 = vlist_empty(1);
-        vdup(vow_s[577]);
-        t523 = vlist_push(t523, vow_s[577]);
-        vdup(vow_s[579]);
-        t523 = vlist_push(t523, vow_s[579]);
-        vdup(vow_s[581]);
-        t523 = vlist_push(t523, vow_s[581]);
+        V t562 = vlist_empty(1);
         vdup(vow_s[583]);
-        t523 = vlist_push(t523, vow_s[583]);
+        t562 = vlist_push(t562, vow_s[583]);
         vdup(vow_s[585]);
-        t523 = vlist_push(t523, vow_s[585]);
-        V t524 = f_float_math_builtins();
-        V t525 = vlist_cat(t523, t524);
-        V t526 = l_name;
-        V t527 = f_contains_str(t525, t526);
-        vdrop(t525);
-        vdrop(t524);
-        if (t527) {
-            V t528 = l_a;
-            V t529 = vlist_get(t528, (V)INT64_C(0));
-            V t530 = vow_variant0(1);
-            V t531 = f_want(l_c, t529, t530, vow_s[962]);
-            (void)t531;
-            vdrop(t530);
-            V t532 = vow_variant0(1);
+        t562 = vlist_push(t562, vow_s[585]);
+        vdup(vow_s[587]);
+        t562 = vlist_push(t562, vow_s[587]);
+        vdup(vow_s[589]);
+        t562 = vlist_push(t562, vow_s[589]);
+        vdup(vow_s[591]);
+        t562 = vlist_push(t562, vow_s[591]);
+        V t563 = f_float_math_builtins();
+        V t564 = vlist_cat(t562, t563);
+        V t565 = l_name;
+        V t566 = f_contains_str(t564, t565);
+        vdrop(t564);
+        vdrop(t563);
+        if (t566) {
+            V t567 = l_a;
+            V t568 = vlist_get(t567, (V)INT64_C(0));
+            V t569 = vow_variant0(1);
+            V t570 = f_want(l_c, t568, t569, vow_s[969]);
+            (void)t570;
+            vdrop(t569);
+            V t571 = vow_variant0(1);
             vdrop(l_strs);
-            return t532;
+            return t571;
         }
-        V t533 = l_e;
-        V t534 = l_name;
-        V t535 = l_a;
-        V t536 = l_expected;
-        V t537 = f_map_builtin(l_c, t533, t534, t535, t536);
+        V t572 = l_e;
+        V t573 = l_name;
+        V t574 = l_a;
+        V t575 = l_expected;
+        V t576 = f_map_builtin(l_c, t572, t573, t574, t575);
         vdrop(l_strs);
-        return t537;
+        return t576;
     }
     done_t4: ;
     vdrop(l_strs);
@@ -40833,11 +41019,11 @@ static V f_socket_arg(V * l_c, V l_x, V l_name) {
     V t5 = f_ty_show(t4);
     V l_shown = t5;
     V t6 = l_shown;
-    V t7 = (V)!vstr_eq(t6, vow_s[720]);
+    V t7 = (V)!vstr_eq(t6, vow_s[727]);
     V t8 = t7;
     if (t7) {
         V t9 = l_shown;
-        V t10 = (V)!vstr_eq(t9, vow_s[721]);
+        V t10 = (V)!vstr_eq(t9, vow_s[728]);
         t8 = t10;
     }
     V t11 = t8;
@@ -40852,7 +41038,7 @@ static V f_socket_arg(V * l_c, V l_x, V l_name) {
         V t16 = l_name;
         V t17 = l_shown;
         vdup(vow_s[120]);
-        V t18 = vstr_append_n(vow_s[120], 3, (V[]){t16, vow_s[989], t17});
+        V t18 = vstr_append_n(vow_s[120], 3, (V[]){t16, vow_s[998], t17});
         V t19 = f_err(l_c, t15, t18);
         (void)t19;
         vdrop(t18);
@@ -40884,7 +41070,7 @@ static V f_option_test(V * l_c, V l_name, V l_x) {
         V t10 = l_t;
         V t11 = f_ty_show(t10);
         vdup(vow_s[120]);
-        V t12 = vstr_append_n(vow_s[120], 3, (V[]){t9, vow_s[990], t11});
+        V t12 = vstr_append_n(vow_s[120], 3, (V[]){t9, vow_s[999], t11});
         V t13 = f_err(l_c, t8, t12);
         (void)t13;
         vdrop(t12);
@@ -40990,7 +41176,7 @@ static V f_map_builtin(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         V t36 = l_mt;
         V t37 = f_ty_show(t36);
         vdup(vow_s[120]);
-        V t38 = vstr_append_n(vow_s[120], 3, (V[]){t35, vow_s[991], t37});
+        V t38 = vstr_append_n(vow_s[120], 3, (V[]){t35, vow_s[1000], t37});
         V t39 = f_err(l_c, t34, t38);
         (void)t39;
         vdrop(t38);
@@ -41005,7 +41191,7 @@ static V f_map_builtin(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
     done_t20: ;
     vdrop(t18);
     V t41 = l_name;
-    V t42 = (V)!vstr_eq(t41, vow_s[543]);
+    V t42 = (V)!vstr_eq(t41, vow_s[549]);
     V t43 = t42;
     if (t42) {
         V t44 = l_a;
@@ -41017,7 +41203,7 @@ static V f_map_builtin(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         V t47 = l_a;
         V t48 = vlist_get(t47, (V)INT64_C(1));
         V t49 = l_k;
-        V t50 = f_want(l_c, t48, t49, vow_s[992]);
+        V t50 = f_want(l_c, t48, t49, vow_s[1001]);
         (void)t50;
     }
     V t51 = l_name;
@@ -41029,7 +41215,7 @@ static V f_map_builtin(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
             V t56 = l_a;
             V t57 = vlist_get(t56, (V)INT64_C(2));
             V t58 = l_v;
-            V t59 = f_want(l_c, t57, t58, vow_s[993]);
+            V t59 = f_want(l_c, t57, t58, vow_s[1002]);
             (void)t59;
         }
         V t60 = l_mt;
@@ -41061,7 +41247,7 @@ static V f_map_builtin(V * l_c, V l_e, V l_name, V l_a, V l_expected) {
         return t63;
         goto done_t52;
     }
-    if (vstr_eq(t51, vow_s[542])) {
+    if (vstr_eq(t51, vow_s[548])) {
         V t64 = vow_variant0(2);
         vdrop(l_v);
         vdrop(l_k);
@@ -42284,11 +42470,11 @@ static V f_diag(V l_pos, V l_msg) {
     V t2 = l_msg;
     V t3 = vlist_empty(1);
     vdup(t1);
-    vdup(vow_s[846]);
+    vdup(vow_s[853]);
     vdup(t2);
     V t4 = vow_fields(4, UINT64_C(15));
     VP(t4)[0] = t1;
-    VP(t4)[1] = vow_s[846];
+    VP(t4)[1] = vow_s[853];
     VP(t4)[2] = t2;
     VP(t4)[3] = t3;
     return t4;
@@ -42393,7 +42579,7 @@ static V f_hex_digit(V l_n) {
     V t1 = l_n;
     V t2 = l_n;
     V t3 = vadd(t2, (V)INT64_C(1));
-    V t4 = vstr_slice(vow_s[994], t1, t3);
+    V t4 = vstr_slice(vow_s[1003], t1, t3);
     return t4;
     return 0;
 }
@@ -42745,15 +42931,15 @@ static V f_float_literal_range(V l_text) {
         if (t18) {
             V t20 = l_d;
             V t21 = VP(t20)[0];
-            V t22 = f_digits_at_least(t21, vow_s[995]);
+            V t22 = f_digits_at_least(t21, vow_s[1004]);
             t19 = t22;
         }
         t16 = t19;
     }
     if (t16) {
-        vdup(vow_s[996]);
+        vdup(vow_s[1005]);
         vdrop(l_d);
-        return vow_s[996];
+        return vow_s[1005];
     }
     V t23 = l_mag;
     V t24 = vneg((V)INT64_C(324));
@@ -42767,16 +42953,16 @@ static V f_float_literal_range(V l_text) {
         if (t29) {
             V t31 = l_d;
             V t32 = VP(t31)[0];
-            V t33 = f_digits_at_least(t32, vow_s[997]);
+            V t33 = f_digits_at_least(t32, vow_s[1006]);
             V t34 = (V)!t33;
             t30 = t34;
         }
         t26 = t30;
     }
     if (t26) {
-        vdup(vow_s[998]);
+        vdup(vow_s[1007]);
         vdrop(l_d);
-        return vow_s[998];
+        return vow_s[1007];
     }
     vdup(vow_s[27]);
     vdrop(l_d);
@@ -43273,10 +43459,10 @@ static V f_on_cycles(V l_names, V l_edges) {
 
 static V f_make_temp_dir(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[999]);
-    t1 = vlist_push(t1, vow_s[999]);
-    vdup(vow_s[1000]);
-    t1 = vlist_push(t1, vow_s[1000]);
+    vdup(vow_s[1008]);
+    t1 = vlist_push(t1, vow_s[1008]);
+    vdup(vow_s[1009]);
+    t1 = vlist_push(t1, vow_s[1009]);
     V t2 = vrun(t1, vow_s[27]);
     V l_o = t2;
     vdrop(t1);
@@ -43318,7 +43504,7 @@ static V f_list_and(V l_xs) {
     V t14 = vlist_len(t13);
     V t15 = vsub(t14, (V)INT64_C(1));
     V t16 = vlist_get(t12, t15);
-    V t17 = vstr_append_n(t11, 2, (V[]){vow_s[1001], t16});
+    V t17 = vstr_append_n(t11, 2, (V[]){vow_s[1010], t16});
     vdrop(t10);
     return t17;
     return 0;
@@ -44760,16 +44946,16 @@ static V f_quote(V l_s) {
             V t14 = l_c;
             V t15 = (V)(t14 == (V)INT64_C(13));
             if (t15) {
-                vdup(vow_s[1002]);
-                V t16 = vlist_push(l_parts, vow_s[1002]);
+                vdup(vow_s[1011]);
+                V t16 = vlist_push(l_parts, vow_s[1011]);
                 l_parts = t16;
                 goto done_t7;
             }
             V t17 = l_c;
             V t18 = (V)(t17 == (V)INT64_C(0));
             if (t18) {
-                vdup(vow_s[1003]);
-                V t19 = vlist_push(l_parts, vow_s[1003]);
+                vdup(vow_s[1012]);
+                V t19 = vlist_push(l_parts, vow_s[1012]);
                 l_parts = t19;
                 goto done_t7;
             }
@@ -44821,8 +45007,8 @@ static V f_pretty_args(V l_args) {
         V t8 = VP(t7)[1];
         if (t8) {
             V t9 = l_v;
-            vdup(vow_s[1004]);
-            V t10 = vstr_append(vow_s[1004], t9);
+            vdup(vow_s[1013]);
+            V t10 = vstr_append(vow_s[1013], t9);
             vdrop(l_v);
             l_v = t10;
         }
@@ -44948,13 +45134,13 @@ static V f_pretty_expr(V l_e) {
         goto done_t4;
     }
     if (t3 == 5) {
-        vdup(vow_s[1005]);
-        return vow_s[1005];
+        vdup(vow_s[1014]);
+        return vow_s[1014];
         goto done_t4;
     }
     if (t3 == 6) {
-        vdup(vow_s[1006]);
-        return vow_s[1006];
+        vdup(vow_s[1015]);
+        return vow_s[1015];
         goto done_t4;
     }
     if (t3 == 7) {
@@ -44974,12 +45160,12 @@ static V f_pretty_expr(V l_e) {
         if (t16 == 4) {
             V l_n = VP(t15)[1];
             V t18 = l_n;
-            V t19 = (V)vstr_eq(t18, vow_s[931]);
+            V t19 = (V)vstr_eq(t18, vow_s[938]);
             if (t19) {
                 V t20 = l_a;
                 V t21 = f_pretty_args(t20);
-                vdup(vow_s[1007]);
-                V t22 = vstr_append_n(vow_s[1007], 2, (V[]){t21, vow_s[143]});
+                vdup(vow_s[1016]);
+                V t22 = vstr_append_n(vow_s[1016], 2, (V[]){t21, vow_s[143]});
                 vdrop(t21);
                 return t22;
             }
@@ -45021,8 +45207,8 @@ static V f_pretty_expr(V l_e) {
         }
         V t39 = l_parts;
         V t40 = vjoin(t39, vow_s[147]);
-        vdup(vow_s[1008]);
-        V t41 = vstr_append_n(vow_s[1008], 2, (V[]){t40, vow_s[199]});
+        vdup(vow_s[1017]);
+        V t41 = vstr_append_n(vow_s[1017], 2, (V[]){t40, vow_s[199]});
         vdrop(t40);
         vdrop(l_parts);
         return t41;
@@ -45030,8 +45216,8 @@ static V f_pretty_expr(V l_e) {
         goto done_t4;
     }
     if (t3 == 10) {
-        vdup(vow_s[1009]);
-        return vow_s[1009];
+        vdup(vow_s[1018]);
+        return vow_s[1018];
         goto done_t4;
     }
     if (t3 == 11) {
@@ -45041,7 +45227,7 @@ static V f_pretty_expr(V l_e) {
         V t43 = f_pretty_operand(t42);
         V t44 = l_i;
         V t45 = f_pretty_expr(t44);
-        V t46 = vstr_append_n(t43, 3, (V[]){vow_s[1008], t45, vow_s[199]});
+        V t46 = vstr_append_n(t43, 3, (V[]){vow_s[1017], t45, vow_s[199]});
         vdrop(t45);
         return t46;
         goto done_t4;
@@ -45063,7 +45249,7 @@ static V f_pretty_expr(V l_e) {
         V t52 = f_pretty_operand(t51);
         V t53 = l_a;
         V t54 = f_pretty_args(t53);
-        V t55 = vstr_append_n(t52, 3, (V[]){vow_s[1010], t54, vow_s[143]});
+        V t55 = vstr_append_n(t52, 3, (V[]){vow_s[1019], t54, vow_s[143]});
         vdrop(t54);
         return t55;
         goto done_t4;
@@ -45072,12 +45258,12 @@ static V f_pretty_expr(V l_e) {
         V l_op = VP(t2)[1];
         V l_x = VP(t2)[2];
         V t56 = l_op;
-        V t57 = (V)vstr_eq(t56, vow_s[1011]);
+        V t57 = (V)vstr_eq(t56, vow_s[1020]);
         if (t57) {
             V t58 = l_x;
             V t59 = f_pretty_operand(t58);
-            vdup(vow_s[1012]);
-            V t60 = vstr_append(vow_s[1012], t59);
+            vdup(vow_s[1021]);
+            V t60 = vstr_append(vow_s[1021], t59);
             vdrop(t59);
             return t60;
         }
@@ -45118,7 +45304,7 @@ static V f_pretty_expr(V l_e) {
         V t76 = l_b;
         V t77 = f_pretty_expr(t76);
         vdup(t70);
-        V t78 = vstr_append_n(t70, 8, (V[]){vow_s[47], t71, vow_s[1013], t73, vow_s[1014], t75, vow_s[332], t77});
+        V t78 = vstr_append_n(t70, 8, (V[]){vow_s[47], t71, vow_s[1022], t73, vow_s[1023], t75, vow_s[332], t77});
         vdrop(t77);
         vdrop(t75);
         vdrop(t73);
@@ -45131,8 +45317,8 @@ static V f_pretty_expr(V l_e) {
         V l_b = VP(t2)[3];
         V t79 = l_b;
         V t80 = f_pretty_expr(t79);
-        vdup(vow_s[1015]);
-        V t81 = vstr_append(vow_s[1015], t80);
+        vdup(vow_s[1024]);
+        V t81 = vstr_append(vow_s[1024], t80);
         V l_rest = t81;
         vdrop(t80);
         V t82 = l_b;
@@ -45150,8 +45336,8 @@ static V f_pretty_expr(V l_e) {
             V t90 = (V)(VI(t89) >= VI((V)INT64_C(2)));
             if (t90) {
                 V t91 = l_inner;
-                vdup(vow_s[1016]);
-                V t92 = vstr_append(vow_s[1016], t91);
+                vdup(vow_s[1025]);
+                V t92 = vstr_append(vow_s[1025], t91);
                 vdrop(l_rest);
                 l_rest = t92;
             }
@@ -45166,8 +45352,8 @@ static V f_pretty_expr(V l_e) {
         V t95 = l_a;
         V t96 = f_pretty_expr(t95);
         V t97 = l_rest;
-        vdup(vow_s[1017]);
-        V t98 = vstr_append_n(vow_s[1017], 4, (V[]){t94, vow_s[1018], t96, t97});
+        vdup(vow_s[1026]);
+        V t98 = vstr_append_n(vow_s[1026], 4, (V[]){t94, vow_s[1027], t96, t97});
         vdrop(t96);
         vdrop(t94);
         vdrop(l_rest);
@@ -45181,8 +45367,8 @@ static V f_pretty_expr(V l_e) {
         V l_els = VP(t2)[3];
         V t99 = l_sc;
         V t100 = f_pretty_expr(t99);
-        vdup(vow_s[1019]);
-        V t101 = vstr_append(vow_s[1019], t100);
+        vdup(vow_s[1028]);
+        V t101 = vstr_append(vow_s[1028], t100);
         V l_out = t101;
         vdrop(t100);
         V t102 = l_cases;
@@ -45194,7 +45380,7 @@ static V f_pretty_expr(V l_e) {
             V t107 = l_cs;
             V t108 = VP(t107)[1];
             V t109 = f_pretty_expr(t108);
-            V t110 = vstr_append_n(l_out, 4, (V[]){vow_s[1020], t106, vow_s[1018], t109});
+            V t110 = vstr_append_n(l_out, 4, (V[]){vow_s[1029], t106, vow_s[1027], t109});
             l_out = t110;
             vdrop(t109);
             vdrop(t106);
@@ -45205,7 +45391,7 @@ static V f_pretty_expr(V l_e) {
             V l_x = VP(t111)[1];
             V t114 = l_x;
             V t115 = f_pretty_expr(t114);
-            V t116 = vstr_append_n(l_out, 2, (V[]){vow_s[1015], t115});
+            V t116 = vstr_append_n(l_out, 2, (V[]){vow_s[1024], t115});
             l_out = t116;
             vdrop(t115);
             goto done_t113;
@@ -45217,7 +45403,7 @@ static V f_pretty_expr(V l_e) {
         done_t113: ;
         V t117 = l_out;
         vdup(t117);
-        V t118 = vstr_append(t117, vow_s[1021]);
+        V t118 = vstr_append(t117, vow_s[1030]);
         vdrop(l_out);
         return t118;
         vdrop(l_out);
@@ -45316,7 +45502,7 @@ static V f_pretty_type(V l_t) {
         V l_r = VP(t47)[1];
         V t50 = l_r;
         V t51 = f_pretty_expr(t50);
-        V t52 = vstr_append_n(l_s, 2, (V[]){vow_s[1022], t51});
+        V t52 = vstr_append_n(l_s, 2, (V[]){vow_s[1031], t51});
         l_s = t52;
         vdrop(t51);
         goto done_t49;
@@ -45347,9 +45533,9 @@ static V f_pretty_fields(V l_fs) {
         V t4 = l_f;
         V t5 = VP(t4)[1];
         if (t5) {
-            vdup(vow_s[1004]);
+            vdup(vow_s[1013]);
             vdrop(l_io);
-            l_io = vow_s[1004];
+            l_io = vow_s[1013];
         }
         V t6 = l_f;
         V t7 = VP(t6)[0];
@@ -45390,8 +45576,8 @@ static V f_pretty_invs(V l_invs) {
         V l_i = VB(VL(t2)->buf)->items[t3];
         V t4 = l_i;
         V t5 = f_pretty_expr(t4);
-        vdup(vow_s[1023]);
-        V t6 = vstr_append(vow_s[1023], t5);
+        vdup(vow_s[1032]);
+        V t6 = vstr_append(vow_s[1032], t5);
         V t7 = vlist_push(l_parts, t6);
         l_parts = t7;
         vdrop(t5);
@@ -45483,8 +45669,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V l_ty = VP(t2)[2];
         V l_value = VP(t2)[3];
         V l_m = VP(t2)[4];
-        vdup(vow_s[1024]);
-        V l_kw = vow_s[1024];
+        vdup(vow_s[1033]);
+        V l_kw = vow_s[1033];
         V t5 = l_m;
         if (t5) {
             vdup(vow_s[226]);
@@ -45537,8 +45723,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t26 = l_name;
         V t27 = l_value;
         V t28 = f_pretty_expr(t27);
-        vdup(vow_s[1025]);
-        V t29 = vstr_append_n(vow_s[1025], 3, (V[]){t26, vow_s[197], t28});
+        vdup(vow_s[1034]);
+        V t29 = vstr_append_n(vow_s[1034], 3, (V[]){t26, vow_s[197], t28});
         V t30 = f_pline(l_out, t25, t29);
         (void)t30;
         vdrop(t29);
@@ -45564,7 +45750,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         }
         if (t32 == 0) {
             V t39 = l_ind;
-            V t40 = f_pline(l_out, t39, vow_s[1026]);
+            V t40 = f_pline(l_out, t39, vow_s[1035]);
             (void)t40;
             goto done_t33;
         }
@@ -45579,8 +45765,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t41 = l_arms;
         for (int64_t t42 = 0; t42 < VL(t41)->len; t42++) {
             V l_a = VB(VL(t41)->buf)->items[t42];
-            vdup(vow_s[1027]);
-            V l_kw = vow_s[1027];
+            vdup(vow_s[1036]);
+            V l_kw = vow_s[1036];
             V t43 = l_first;
             if (t43) {
                 vdup(vow_s[176]);
@@ -45594,7 +45780,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
             V t47 = VP(t46)[0];
             V t48 = f_pretty_expr(t47);
             vdup(t45);
-            V t49 = vstr_append_n(t45, 3, (V[]){vow_s[47], t48, vow_s[1028]});
+            V t49 = vstr_append_n(t45, 3, (V[]){vow_s[47], t48, vow_s[1037]});
             V t50 = f_pline(l_out, t44, t49);
             (void)t50;
             vdrop(t49);
@@ -45612,7 +45798,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         if (t57 == 1) {
             V l_b = VP(t56)[1];
             V t59 = l_ind;
-            V t60 = f_pline(l_out, t59, vow_s[1029]);
+            V t60 = f_pline(l_out, t59, vow_s[1038]);
             (void)t60;
             V t61 = l_b;
             V t62 = l_ind;
@@ -45627,7 +45813,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         vow_panic("unreachable: corrupt enum tag");
         done_t58: ;
         V t65 = l_ind;
-        V t66 = f_pline(l_out, t65, vow_s[1030]);
+        V t66 = f_pline(l_out, t65, vow_s[1039]);
         (void)t66;
         goto done_t4;
     }
@@ -45644,8 +45830,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         if (t69) {
             V t70 = l_dec;
             V t71 = f_pretty_measure(t70);
-            vdup(vow_s[1031]);
-            V t72 = vstr_append(vow_s[1031], t71);
+            vdup(vow_s[1040]);
+            V t72 = vstr_append(vow_s[1040], t71);
             vdrop(l_d);
             l_d = t72;
             vdrop(t71);
@@ -45656,8 +45842,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t76 = l_invs;
         V t77 = f_pretty_invs(t76);
         V t78 = l_d;
-        vdup(vow_s[1032]);
-        V t79 = vstr_append_n(vow_s[1032], 4, (V[]){t75, t77, t78, vow_s[1033]});
+        vdup(vow_s[1041]);
+        V t79 = vstr_append_n(vow_s[1041], 4, (V[]){t75, t77, t78, vow_s[1042]});
         V t80 = f_pline(l_out, t73, t79);
         (void)t80;
         vdrop(t79);
@@ -45669,7 +45855,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t84 = f_pretty_block(l_out, t81, t83);
         (void)t84;
         V t85 = l_ind;
-        V t86 = f_pline(l_out, t85, vow_s[1034]);
+        V t86 = f_pline(l_out, t85, vow_s[1043]);
         (void)t86;
         vdrop(l_d);
         goto done_t4;
@@ -45687,8 +45873,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t91 = f_pretty_expr(t90);
         V t92 = l_invs;
         V t93 = f_pretty_invs(t92);
-        vdup(vow_s[1035]);
-        V t94 = vstr_append_n(vow_s[1035], 7, (V[]){t87, vow_s[1013], t89, vow_s[1014], t91, t93, vow_s[1033]});
+        vdup(vow_s[1044]);
+        V t94 = vstr_append_n(vow_s[1044], 7, (V[]){t87, vow_s[1022], t89, vow_s[1023], t91, t93, vow_s[1042]});
         V l_head = t94;
         vdrop(t93);
         vdrop(t91);
@@ -45703,7 +45889,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t101 = f_pretty_block(l_out, t98, t100);
         (void)t101;
         V t102 = l_ind;
-        V t103 = f_pline(l_out, t102, vow_s[1036]);
+        V t103 = f_pline(l_out, t102, vow_s[1045]);
         (void)t103;
         vdrop(l_head);
         goto done_t4;
@@ -45719,8 +45905,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t107 = f_pretty_expr(t106);
         V t108 = l_invs;
         V t109 = f_pretty_invs(t108);
-        vdup(vow_s[1035]);
-        V t110 = vstr_append_n(vow_s[1035], 5, (V[]){t105, vow_s[1013], t107, t109, vow_s[1033]});
+        vdup(vow_s[1044]);
+        V t110 = vstr_append_n(vow_s[1044], 5, (V[]){t105, vow_s[1022], t107, t109, vow_s[1042]});
         V t111 = f_pline(l_out, t104, t110);
         (void)t111;
         vdrop(t110);
@@ -45732,7 +45918,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t115 = f_pretty_block(l_out, t112, t114);
         (void)t115;
         V t116 = l_ind;
-        V t117 = f_pline(l_out, t116, vow_s[1036]);
+        V t117 = f_pline(l_out, t116, vow_s[1045]);
         (void)t117;
         goto done_t4;
     }
@@ -45743,8 +45929,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t118 = l_ind;
         V t119 = l_sc;
         V t120 = f_pretty_expr(t119);
-        vdup(vow_s[1019]);
-        V t121 = vstr_append(vow_s[1019], t120);
+        vdup(vow_s[1028]);
+        V t121 = vstr_append(vow_s[1028], t120);
         V t122 = f_pline(l_out, t118, t121);
         (void)t122;
         vdrop(t121);
@@ -45756,8 +45942,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
             V t126 = l_c;
             V t127 = VP(t126)[0];
             V t128 = f_pretty_pat(t127);
-            vdup(vow_s[1037]);
-            V t129 = vstr_append_n(vow_s[1037], 2, (V[]){t128, vow_s[1028]});
+            vdup(vow_s[1046]);
+            V t129 = vstr_append_n(vow_s[1046], 2, (V[]){t128, vow_s[1037]});
             V t130 = f_pline(l_out, t125, t129);
             (void)t130;
             vdrop(t129);
@@ -45774,7 +45960,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         if (t137 == 1) {
             V l_b = VP(t136)[1];
             V t139 = l_ind;
-            V t140 = f_pline(l_out, t139, vow_s[1029]);
+            V t140 = f_pline(l_out, t139, vow_s[1038]);
             (void)t140;
             V t141 = l_b;
             V t142 = l_ind;
@@ -45789,7 +45975,7 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         vow_panic("unreachable: corrupt enum tag");
         done_t138: ;
         V t145 = l_ind;
-        V t146 = f_pline(l_out, t145, vow_s[1038]);
+        V t146 = f_pline(l_out, t145, vow_s[1047]);
         (void)t146;
         goto done_t4;
     }
@@ -45798,8 +45984,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t147 = l_ind;
         V t148 = l_e;
         V t149 = f_pretty_expr(t148);
-        vdup(vow_s[1039]);
-        V t150 = vstr_append(vow_s[1039], t149);
+        vdup(vow_s[1048]);
+        V t150 = vstr_append(vow_s[1048], t149);
         V t151 = f_pline(l_out, t147, t150);
         (void)t151;
         vdrop(t150);
@@ -45811,8 +45997,8 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
         V t152 = l_ind;
         V t153 = l_e;
         V t154 = f_pretty_expr(t153);
-        vdup(vow_s[1040]);
-        V t155 = vstr_append(vow_s[1040], t154);
+        vdup(vow_s[1049]);
+        V t155 = vstr_append(vow_s[1049], t154);
         V t156 = f_pline(l_out, t152, t155);
         (void)t156;
         vdrop(t155);
@@ -45821,13 +46007,13 @@ static V f_pretty_stmt(V * l_out, V l_s, V l_ind) {
     }
     if (t3 == 10) {
         V t157 = l_ind;
-        V t158 = f_pline(l_out, t157, vow_s[1041]);
+        V t158 = f_pline(l_out, t157, vow_s[1050]);
         (void)t158;
         goto done_t4;
     }
     if (t3 == 11) {
         V t159 = l_ind;
-        V t160 = f_pline(l_out, t159, vow_s[1042]);
+        V t160 = f_pline(l_out, t159, vow_s[1051]);
         (void)t160;
         goto done_t4;
     }
@@ -45866,7 +46052,7 @@ static V f_pretty_tparams(V l_ts, V l_eq, V l_ord) {
             if (t10) {
                 V t11 = l_t;
                 vdup(t11);
-                V t12 = vstr_append(t11, vow_s[1043]);
+                V t12 = vstr_append(t11, vow_s[1052]);
                 V t13 = vlist_push(l_parts, t12);
                 l_parts = t13;
                 goto done_t7;
@@ -45877,7 +46063,7 @@ static V f_pretty_tparams(V l_ts, V l_eq, V l_ord) {
             if (t16) {
                 V t17 = l_t;
                 vdup(t17);
-                V t18 = vstr_append(t17, vow_s[1044]);
+                V t18 = vstr_append(t17, vow_s[1053]);
                 V t19 = vlist_push(l_parts, t18);
                 l_parts = t19;
                 goto done_t7;
@@ -45913,8 +46099,8 @@ static V f_fn_contract(V l_f) {
     V t10 = l_f;
     V t11 = VP(t10)[4];
     V t12 = f_pretty_fields(t11);
-    vdup(vow_s[1045]);
-    V t13 = vstr_append_n(vow_s[1045], 5, (V[]){t2, t9, vow_s[155], t12, vow_s[143]});
+    vdup(vow_s[1054]);
+    V t13 = vstr_append_n(vow_s[1054], 5, (V[]){t2, t9, vow_s[155], t12, vow_s[143]});
     V l_s = t13;
     vdrop(t12);
     vdrop(t9);
@@ -45923,8 +46109,8 @@ static V f_fn_contract(V l_f) {
     V t16 = VP(t15)[0];
     if (t16) {
         V t17 = l_s;
-        vdup(vow_s[1046]);
-        V t18 = vstr_append(vow_s[1046], t17);
+        vdup(vow_s[1055]);
+        V t18 = vstr_append(vow_s[1055], t17);
         vdrop(l_s);
         l_s = t18;
     }
@@ -45935,7 +46121,7 @@ static V f_fn_contract(V l_f) {
         V l_r = VP(t20)[1];
         V t23 = l_r;
         V t24 = f_pretty_type(t23);
-        V t25 = vstr_append_n(l_s, 2, (V[]){vow_s[1047], t24});
+        V t25 = vstr_append_n(l_s, 2, (V[]){vow_s[1056], t24});
         l_s = t25;
         vdrop(t24);
         goto done_t22;
@@ -45964,7 +46150,7 @@ static V f_fn_contract(V l_f) {
         }
         V t37 = l_u;
         V t38 = vjoin(t37, vow_s[147]);
-        V t39 = vstr_append_n(l_s, 2, (V[]){vow_s[1048], t38});
+        V t39 = vstr_append_n(l_s, 2, (V[]){vow_s[1057], t38});
         l_s = t39;
         vdrop(t38);
         vdrop(l_u);
@@ -45975,7 +46161,7 @@ static V f_fn_contract(V l_f) {
         V l_r = VB(VL(t41)->buf)->items[t42];
         V t43 = l_r;
         V t44 = f_pretty_expr(t43);
-        V t45 = vstr_append_n(l_s, 2, (V[]){vow_s[1049], t44});
+        V t45 = vstr_append_n(l_s, 2, (V[]){vow_s[1058], t44});
         l_s = t45;
         vdrop(t44);
     }
@@ -45985,7 +46171,7 @@ static V f_fn_contract(V l_f) {
         V l_e = VB(VL(t47)->buf)->items[t48];
         V t49 = l_e;
         V t50 = f_pretty_expr(t49);
-        V t51 = vstr_append_n(l_s, 2, (V[]){vow_s[1050], t50});
+        V t51 = vstr_append_n(l_s, 2, (V[]){vow_s[1059], t50});
         l_s = t51;
         vdrop(t50);
     }
@@ -45997,7 +46183,7 @@ static V f_fn_contract(V l_f) {
         V t56 = l_f;
         V t57 = VP(t56)[9];
         V t58 = f_pretty_measure(t57);
-        V t59 = vstr_append_n(l_s, 2, (V[]){vow_s[1031], t58});
+        V t59 = vstr_append_n(l_s, 2, (V[]){vow_s[1040], t58});
         l_s = t59;
         vdrop(t58);
     }
@@ -46097,8 +46283,8 @@ static V f_pretty_item(V l_item) {
             V t12 = VP(t11)[11];
             V t13 = VP(t12)[1];
             V t14 = f_quote(t13);
-            vdup(vow_s[1051]);
-            V t15 = vstr_append(vow_s[1051], t14);
+            vdup(vow_s[1060]);
+            V t15 = vstr_append(vow_s[1060], t14);
             V t16 = vlist_push(l_out, t15);
             l_out = t16;
             vdrop(t14);
@@ -46112,8 +46298,8 @@ static V f_pretty_item(V l_item) {
                 V t23 = VP(t22)[11];
                 V t24 = VP(t23)[2];
                 V t25 = f_quote(t24);
-                vdup(vow_s[1052]);
-                V t26 = vstr_append(vow_s[1052], t25);
+                vdup(vow_s[1061]);
+                V t26 = vstr_append(vow_s[1061], t25);
                 V t27 = vlist_push(l_out, t26);
                 l_out = t27;
                 vdrop(t25);
@@ -46125,8 +46311,8 @@ static V f_pretty_item(V l_item) {
                 V l_l = VB(VL(t30)->buf)->items[t31];
                 V t32 = l_l;
                 V t33 = f_quote(t32);
-                vdup(vow_s[1053]);
-                V t34 = vstr_append(vow_s[1053], t33);
+                vdup(vow_s[1062]);
+                V t34 = vstr_append(vow_s[1062], t33);
                 V t35 = vlist_push(l_out, t34);
                 l_out = t35;
                 vdrop(t33);
@@ -46138,8 +46324,8 @@ static V f_pretty_item(V l_item) {
                 V l_x = VB(VL(t38)->buf)->items[t39];
                 V t40 = l_x;
                 V t41 = f_quote(t40);
-                vdup(vow_s[1054]);
-                V t42 = vstr_append(vow_s[1054], t41);
+                vdup(vow_s[1063]);
+                V t42 = vstr_append(vow_s[1063], t41);
                 V t43 = vlist_push(l_out, t42);
                 l_out = t43;
                 vdrop(t41);
@@ -46147,7 +46333,7 @@ static V f_pretty_item(V l_item) {
         } else {
             V t44 = l_f;
             V t45 = f_fn_contract(t44);
-            V t46 = vstr_append(t45, vow_s[1033]);
+            V t46 = vstr_append(t45, vow_s[1042]);
             V t47 = vlist_push(l_out, t46);
             l_out = t47;
             V t48 = l_f;
@@ -46157,8 +46343,8 @@ static V f_pretty_item(V l_item) {
         }
         V t51 = l_f;
         V t52 = VP(t51)[0];
-        vdup(vow_s[1055]);
-        V t53 = vstr_append(vow_s[1055], t52);
+        vdup(vow_s[1064]);
+        V t53 = vstr_append(vow_s[1064], t52);
         V t54 = vlist_push(l_out, t53);
         l_out = t54;
         goto done_t4;
@@ -46174,8 +46360,8 @@ static V f_pretty_item(V l_item) {
         V t61 = l_s;
         V t62 = VP(t61)[3];
         V t63 = f_pretty_tparams(t58, t60, t62);
-        vdup(vow_s[1056]);
-        V t64 = vstr_append_n(vow_s[1056], 2, (V[]){t56, t63});
+        vdup(vow_s[1065]);
+        V t64 = vstr_append_n(vow_s[1065], 2, (V[]){t56, t63});
         V t65 = vlist_push(l_out, t64);
         l_out = t65;
         vdrop(t63);
@@ -46196,8 +46382,8 @@ static V f_pretty_item(V l_item) {
         }
         V t76 = l_s;
         V t77 = VP(t76)[0];
-        vdup(vow_s[1057]);
-        V t78 = vstr_append(vow_s[1057], t77);
+        vdup(vow_s[1066]);
+        V t78 = vstr_append(vow_s[1066], t77);
         V t79 = vlist_push(l_out, t78);
         l_out = t79;
         goto done_t4;
@@ -46213,8 +46399,8 @@ static V f_pretty_item(V l_item) {
         V t86 = l_e;
         V t87 = VP(t86)[3];
         V t88 = f_pretty_tparams(t83, t85, t87);
-        vdup(vow_s[1058]);
-        V t89 = vstr_append_n(vow_s[1058], 2, (V[]){t81, t88});
+        vdup(vow_s[1067]);
+        V t89 = vstr_append_n(vow_s[1067], 2, (V[]){t81, t88});
         V t90 = vlist_push(l_out, t89);
         l_out = t90;
         vdrop(t88);
@@ -46240,7 +46426,7 @@ static V f_pretty_item(V l_item) {
                 V t105 = VP(t104)[1];
                 V t106 = f_pretty_fields(t105);
                 vdup(vow_s[46]);
-                V t107 = vstr_append_n(vow_s[46], 4, (V[]){t103, vow_s[155], t106, vow_s[1059]});
+                V t107 = vstr_append_n(vow_s[46], 4, (V[]){t103, vow_s[155], t106, vow_s[1068]});
                 V t108 = vlist_push(l_out, t107);
                 l_out = t108;
                 vdrop(t106);
@@ -46248,8 +46434,8 @@ static V f_pretty_item(V l_item) {
         }
         V t109 = l_e;
         V t110 = VP(t109)[0];
-        vdup(vow_s[1060]);
-        V t111 = vstr_append(vow_s[1060], t110);
+        vdup(vow_s[1069]);
+        V t111 = vstr_append(vow_s[1069], t110);
         V t112 = vlist_push(l_out, t111);
         l_out = t112;
         goto done_t4;
@@ -46261,8 +46447,8 @@ static V f_pretty_item(V l_item) {
         V t115 = l_a;
         V t116 = VP(t115)[1];
         V t117 = f_pretty_type(t116);
-        vdup(vow_s[1061]);
-        V t118 = vstr_append_n(vow_s[1061], 3, (V[]){t114, vow_s[197], t117});
+        vdup(vow_s[1070]);
+        V t118 = vstr_append_n(vow_s[1070], 3, (V[]){t114, vow_s[197], t117});
         V t119 = vlist_push(l_out, t118);
         l_out = t119;
         vdrop(t117);
@@ -46279,8 +46465,8 @@ static V f_pretty_item(V l_item) {
 }
 
 static V f_verifier_version(void) {
-    vdup(vow_s[1062]);
-    return vow_s[1062];
+    vdup(vow_s[1071]);
+    return vow_s[1071];
     return 0;
 }
 
@@ -46293,7 +46479,7 @@ static V f_collect_expr(V l_e, V l_info, V l_what, V * l_out) {
     if (t5 == 1) {
         V l_ci = VP(t4)[1];
         V t7 = l_what;
-        V t8 = (V)vstr_eq(t7, vow_s[1063]);
+        V t8 = (V)vstr_eq(t7, vow_s[1072]);
         V t9 = t8;
         if (t8) {
             V t10 = l_ci;
@@ -46308,7 +46494,7 @@ static V f_collect_expr(V l_e, V l_info, V l_what, V * l_out) {
             (void)t15;
         }
         V t16 = l_what;
-        V t17 = (V)vstr_eq(t16, vow_s[1064]);
+        V t17 = (V)vstr_eq(t16, vow_s[1073]);
         V t18 = t17;
         if (t17) {
             V t19 = l_ci;
@@ -46780,7 +46966,7 @@ static V f_collect_block(V l_stmts, V l_info, V l_what, V * l_out) {
 static V f_calls_in_expr(V l_e, V l_info, V * l_out) {
     V t1 = l_e;
     V t2 = l_info;
-    V t3 = f_collect_expr(t1, t2, vow_s[1064], l_out);
+    V t3 = f_collect_expr(t1, t2, vow_s[1073], l_out);
     (void)t3;
     return 0;
 }
@@ -46788,7 +46974,7 @@ static V f_calls_in_expr(V l_e, V l_info, V * l_out) {
 static V f_calls_in_all(V l_es, V l_info, V * l_out) {
     V t1 = l_es;
     V t2 = l_info;
-    V t3 = f_collect_all(t1, t2, vow_s[1064], l_out);
+    V t3 = f_collect_all(t1, t2, vow_s[1073], l_out);
     (void)t3;
     return 0;
 }
@@ -46796,7 +46982,7 @@ static V f_calls_in_all(V l_es, V l_info, V * l_out) {
 static V f_calls_in_opt_expr(V l_e, V l_info, V * l_out) {
     V t1 = l_e;
     V t2 = l_info;
-    V t3 = f_collect_opt_expr(t1, t2, vow_s[1064], l_out);
+    V t3 = f_collect_opt_expr(t1, t2, vow_s[1073], l_out);
     (void)t3;
     return 0;
 }
@@ -46804,7 +46990,7 @@ static V f_calls_in_opt_expr(V l_e, V l_info, V * l_out) {
 static V f_calls_in_block(V l_stmts, V l_info, V * l_out) {
     V t1 = l_stmts;
     V t2 = l_info;
-    V t3 = f_collect_block(t1, t2, vow_s[1064], l_out);
+    V t3 = f_collect_block(t1, t2, vow_s[1073], l_out);
     (void)t3;
     return 0;
 }
@@ -46815,12 +47001,12 @@ static V f_olds_named(V l_f, V l_info) {
     V t2 = l_f;
     V t3 = VP(t2)[8];
     V t4 = l_info;
-    V t5 = f_collect_all(t3, t4, vow_s[1063], &l_out);
+    V t5 = f_collect_all(t3, t4, vow_s[1072], &l_out);
     (void)t5;
     V t6 = l_f;
     V t7 = VP(t6)[10];
     V t8 = l_info;
-    V t9 = f_collect_block(t7, t8, vow_s[1063], &l_out);
+    V t9 = f_collect_block(t7, t8, vow_s[1072], &l_out);
     (void)t9;
     V t10 = l_out;
     vdup(t10);
@@ -46936,7 +47122,7 @@ static V f_order_preamble(V l_pre) {
         V l_k = VB(VL(t6)->buf)->items[t7];
         {
             V t9 = l_k;
-            V t10 = f_starts_with(t9, vow_s[1065]);
+            V t10 = f_starts_with(t9, vow_s[1074]);
             if (t10) {
                 V t11 = l_k;
                 vdup(t11);
@@ -46945,7 +47131,7 @@ static V f_order_preamble(V l_pre) {
                 goto done_t8;
             }
             V t13 = l_k;
-            V t14 = f_starts_with(t13, vow_s[1066]);
+            V t14 = f_starts_with(t13, vow_s[1075]);
             if (t14) {
                 V t15 = l_k;
                 vdup(t15);
@@ -47039,7 +47225,7 @@ static V f_check_source(V l_src, V l_need_main, V l_tests) {
         if (!t28) {
             V t29 = l_d;
             V t30 = VP(t29)[2];
-            V t31 = (V)!vstr_eq(t30, vow_s[770]);
+            V t31 = (V)!vstr_eq(t30, vow_s[777]);
             t28 = t31;
         }
         if (t28) {
@@ -47142,12 +47328,12 @@ static V f_query_key(V l_vc) {
     V t12 = vstr_append_n(t9, 4, (V[]){vow_s[48], t10, vow_s[126], t11});
     V l_text = t12;
     V t13 = l_text;
-    vdup(vow_s[1067]);
-    V t14 = vstr_append(vow_s[1067], t13);
+    vdup(vow_s[1076]);
+    V t14 = vstr_append(vow_s[1076], t13);
     V t15 = vhash(t14);
     V t16 = l_text;
-    vdup(vow_s[1068]);
-    V t17 = vstr_append(vow_s[1068], t16);
+    vdup(vow_s[1077]);
+    V t17 = vstr_append(vow_s[1077], t16);
     V t18 = vhash(t17);
     V t19 = vstr_append(t15, t18);
     vdrop(t18);
@@ -47191,15 +47377,15 @@ static V f_env_or_empty(V l_name) {
 }
 
 static V f_proof_store(void) {
-    V t1 = f_env_or_empty(vow_s[1069]);
+    V t1 = f_env_or_empty(vow_s[1078]);
     V l_base = t1;
     V t2 = l_base;
     V t3 = vstr_len(t2);
     V t4 = (V)(t3 == (V)INT64_C(0));
     if (t4) {
-        V t5 = f_env_or_empty(vow_s[1070]);
+        V t5 = f_env_or_empty(vow_s[1079]);
         V l_xdg = t5;
-        V t6 = f_env_or_empty(vow_s[1071]);
+        V t6 = f_env_or_empty(vow_s[1080]);
         V l_home = t6;
         {
             V t8 = l_xdg;
@@ -47208,7 +47394,7 @@ static V f_proof_store(void) {
             if (t10) {
                 V t11 = l_xdg;
                 vdup(t11);
-                V t12 = vstr_append(t11, vow_s[1072]);
+                V t12 = vstr_append(t11, vow_s[1081]);
                 vdrop(l_base);
                 l_base = t12;
                 goto done_t7;
@@ -47219,7 +47405,7 @@ static V f_proof_store(void) {
             if (t15) {
                 V t16 = l_home;
                 vdup(t16);
-                V t17 = vstr_append(t16, vow_s[1073]);
+                V t17 = vstr_append(t16, vow_s[1082]);
                 vdrop(l_base);
                 l_base = t17;
                 goto done_t7;
@@ -47237,7 +47423,7 @@ static V f_proof_store(void) {
     V t18 = l_base;
     V t19 = f_verifier_version();
     vdup(t18);
-    V t20 = vstr_append_n(t18, 2, (V[]){vow_s[1074], t19});
+    V t20 = vstr_append_n(t18, 2, (V[]){vow_s[1083], t19});
     vdrop(t19);
     vdrop(l_base);
     return t20;
@@ -47252,7 +47438,7 @@ static V f_proof_dir(V l_store, V l_key) {
     if (t3) {
         V t4 = l_store;
         vdup(t4);
-        V t5 = vstr_append(t4, vow_s[1075]);
+        V t5 = vstr_append(t4, vow_s[1084]);
         return t5;
     }
     V t6 = l_store;
@@ -47770,7 +47956,7 @@ static V f_proof_result(V l_src, V l_p) {
         l_diags = t54;
         V t55 = l_f;
         V t56 = VP(t55)[2];
-        V t57 = (V)vstr_eq(t56, vow_s[1076]);
+        V t57 = (V)vstr_eq(t56, vow_s[1085]);
         if (t57) {
             l_undecided = 1;
         }
@@ -47830,15 +48016,15 @@ static V f_hole_diags(V l_c, V l_v) {
         V t11 = VP(t10)[3];
         V t12 = f_ty_show(t11);
         vdup(vow_s[28]);
-        V t13 = vstr_append_n(vow_s[28], 3, (V[]){t9, vow_s[1077], t12});
+        V t13 = vstr_append_n(vow_s[28], 3, (V[]){t9, vow_s[1086], t12});
         V t14 = f_diag(t7, t13);
         V l_d = t14;
         vdrop(t13);
         vdrop(t12);
-        vdup(vow_s[1078]);
+        vdup(vow_s[1087]);
         V t15 = vow_with(l_d);
         vdrop(VP(t15)[1]);
-        VP(t15)[1] = vow_s[1078];
+        VP(t15)[1] = vow_s[1087];
         l_d = t15;
         V t16 = vlist_empty(1);
         V l_locals = t16;
@@ -47862,15 +48048,15 @@ static V f_hole_diags(V l_c, V l_v) {
         V t29 = (V)(t28 == (V)INT64_C(0));
         if (t29) {
             V t30 = l_d;
-            V t31 = f_with_note(t30, vow_s[1079]);
+            V t31 = f_with_note(t30, vow_s[1088]);
             vdrop(l_d);
             l_d = t31;
         } else {
             V t32 = l_d;
             V t33 = l_locals;
             V t34 = vjoin(t33, vow_s[147]);
-            vdup(vow_s[1080]);
-            V t35 = vstr_append(vow_s[1080], t34);
+            vdup(vow_s[1089]);
+            V t35 = vstr_append(vow_s[1089], t34);
             V t36 = f_with_note(t32, t35);
             vdrop(l_d);
             l_d = t36;
@@ -47892,9 +48078,9 @@ static V f_hole_diags(V l_c, V l_v) {
             if (t47) {
                 V t48 = l_d;
                 V t49 = l_facts;
-                V t50 = vjoin(t49, vow_s[1082]);
-                vdup(vow_s[1081]);
-                V t51 = vstr_append(vow_s[1081], t50);
+                V t50 = vjoin(t49, vow_s[1091]);
+                vdup(vow_s[1090]);
+                V t51 = vstr_append(vow_s[1090], t50);
                 V t52 = f_with_note(t48, t51);
                 vdrop(l_d);
                 l_d = t52;
@@ -48029,8 +48215,8 @@ static V f_test_shape_errors(V l_items) {
                 if (t23) {
                     V t28 = l_f;
                     V t29 = VP(t28)[0];
-                    vdup(vow_s[1083]);
-                    V t30 = vstr_append_n(vow_s[1083], 2, (V[]){t29, vow_s[1084]});
+                    vdup(vow_s[1092]);
+                    V t30 = vstr_append_n(vow_s[1092], 2, (V[]){t29, vow_s[1093]});
                     V l_msg = t30;
                     V t31 = l_f;
                     V t32 = VP(t31)[12];
@@ -48058,7 +48244,7 @@ static V f_test_shape_errors(V l_items) {
 static V f_std_source(V l_name) {
     {
         V t2 = l_name;
-        V t3 = (V)vstr_eq(t2, vow_s[1085]);
+        V t3 = (V)vstr_eq(t2, vow_s[1094]);
         if (t3) {
             V t4 = f_std_text();
             V t5 = vow_fields(2, UINT64_C(2));
@@ -48068,7 +48254,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t6 = l_name;
-        V t7 = (V)vstr_eq(t6, vow_s[1086]);
+        V t7 = (V)vstr_eq(t6, vow_s[1095]);
         if (t7) {
             V t8 = f_std_json();
             V t9 = vow_fields(2, UINT64_C(2));
@@ -48078,7 +48264,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t10 = l_name;
-        V t11 = (V)vstr_eq(t10, vow_s[1087]);
+        V t11 = (V)vstr_eq(t10, vow_s[1096]);
         if (t11) {
             V t12 = f_std_list();
             V t13 = vow_fields(2, UINT64_C(2));
@@ -48088,7 +48274,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t14 = l_name;
-        V t15 = (V)vstr_eq(t14, vow_s[1088]);
+        V t15 = (V)vstr_eq(t14, vow_s[1097]);
         if (t15) {
             V t16 = f_std_math();
             V t17 = vow_fields(2, UINT64_C(2));
@@ -48098,7 +48284,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t18 = l_name;
-        V t19 = (V)vstr_eq(t18, vow_s[1089]);
+        V t19 = (V)vstr_eq(t18, vow_s[1098]);
         if (t19) {
             V t20 = f_std_path();
             V t21 = vow_fields(2, UINT64_C(2));
@@ -48108,7 +48294,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t22 = l_name;
-        V t23 = (V)vstr_eq(t22, vow_s[1090]);
+        V t23 = (V)vstr_eq(t22, vow_s[1099]);
         if (t23) {
             V t24 = f_std_flags();
             V t25 = vow_fields(2, UINT64_C(2));
@@ -48118,7 +48304,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t26 = l_name;
-        V t27 = (V)vstr_eq(t26, vow_s[1091]);
+        V t27 = (V)vstr_eq(t26, vow_s[1100]);
         if (t27) {
             V t28 = f_std_time();
             V t29 = vow_fields(2, UINT64_C(2));
@@ -48128,7 +48314,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t30 = l_name;
-        V t31 = (V)vstr_eq(t30, vow_s[1092]);
+        V t31 = (V)vstr_eq(t30, vow_s[1101]);
         if (t31) {
             V t32 = f_std_random();
             V t33 = vow_fields(2, UINT64_C(2));
@@ -48138,7 +48324,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t34 = l_name;
-        V t35 = (V)vstr_eq(t34, vow_s[1093]);
+        V t35 = (V)vstr_eq(t34, vow_s[1102]);
         if (t35) {
             V t36 = f_std_csv();
             V t37 = vow_fields(2, UINT64_C(2));
@@ -48148,7 +48334,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t38 = l_name;
-        V t39 = (V)vstr_eq(t38, vow_s[1094]);
+        V t39 = (V)vstr_eq(t38, vow_s[1103]);
         if (t39) {
             V t40 = f_std_sets();
             V t41 = vow_fields(2, UINT64_C(2));
@@ -48158,7 +48344,7 @@ static V f_std_source(V l_name) {
             goto done_t1;
         }
         V t42 = l_name;
-        V t43 = (V)vstr_eq(t42, vow_s[1095]);
+        V t43 = (V)vstr_eq(t42, vow_s[1104]);
         if (t43) {
             V t44 = f_std_fs();
             V t45 = vow_fields(2, UINT64_C(2));
@@ -48167,10 +48353,20 @@ static V f_std_source(V l_name) {
             return t45;
             goto done_t1;
         }
+        V t46 = l_name;
+        V t47 = (V)vstr_eq(t46, vow_s[1105]);
+        if (t47) {
+            V t48 = f_std_lines();
+            V t49 = vow_fields(2, UINT64_C(2));
+            VP(t49)[0] = 1;
+            VP(t49)[1] = t48;
+            return t49;
+            goto done_t1;
+        }
     }
     done_t1: ;
-    V t46 = vow_variant0(0);
-    return t46;
+    V t50 = vow_variant0(0);
+    return t50;
     return 0;
 }
 
@@ -48201,7 +48397,7 @@ static V f_normalize(V l_path) {
         V t15 = vlist_len(t14);
         V l_n = t15;
         V t16 = l_p;
-        V t17 = (V)vstr_eq(t16, vow_s[1014]);
+        V t17 = (V)vstr_eq(t16, vow_s[1023]);
         V t18 = t17;
         if (t17) {
             V t19 = l_n;
@@ -48214,7 +48410,7 @@ static V f_normalize(V l_path) {
             V t23 = l_n;
             V t24 = vsub(t23, (V)INT64_C(1));
             V t25 = vlist_get(t22, t24);
-            V t26 = (V)!vstr_eq(t25, vow_s[1014]);
+            V t26 = (V)!vstr_eq(t25, vow_s[1023]);
             t21 = t26;
         }
         if (t21) {
@@ -48225,7 +48421,7 @@ static V f_normalize(V l_path) {
             continue;
         }
         V t30 = l_p;
-        V t31 = (V)vstr_eq(t30, vow_s[1014]);
+        V t31 = (V)vstr_eq(t30, vow_s[1023]);
         V t32 = t31;
         if (t31) {
             V t33 = l_absolute;
@@ -48296,14 +48492,14 @@ static V f_dirname(V l_path) {
 
 static V f_join_path(V l_dir, V l_rel) {
     V t1 = l_rel;
-    V t2 = f_starts_with(t1, vow_s[1096]);
+    V t2 = f_starts_with(t1, vow_s[1106]);
     if (t2) {
         V t3 = l_rel;
         V t4 = l_rel;
         V t5 = vstr_len(t4);
         V t6 = vstr_slice(t3, (V)INT64_C(4), t5);
-        vdup(vow_s[1097]);
-        V t7 = vstr_append(vow_s[1097], t6);
+        vdup(vow_s[1107]);
+        V t7 = vstr_append(vow_s[1107], t6);
         vdrop(t6);
         return t7;
     }
@@ -48336,8 +48532,8 @@ static V f_prelude_source(V l_t, V l_e) {
     V t2 = l_e;
     V t3 = l_t;
     V t4 = l_e;
-    vdup(vow_s[1098]);
-    V t5 = vstr_append_n(vow_s[1098], 8, (V[]){t1, vow_s[147], t2, vow_s[1099], t3, vow_s[1100], t4, vow_s[1101]});
+    vdup(vow_s[1108]);
+    V t5 = vstr_append_n(vow_s[1108], 8, (V[]){t1, vow_s[147], t2, vow_s[1109], t3, vow_s[1110], t4, vow_s[1111]});
     return t5;
     return 0;
 }
@@ -48566,7 +48762,7 @@ static V f_load_with(V l_root, V l_overrides) {
         }
         V t32 = l_top;
         V t33 = VP(t32)[0];
-        V t34 = f_starts_with(t33, vow_s[1097]);
+        V t34 = f_starts_with(t33, vow_s[1107]);
         V t35 = (V)!t34;
         V l_on_disk = t35;
         V t36 = l_top;
@@ -48607,13 +48803,13 @@ static V f_load_with(V l_root, V l_overrides) {
                     V t59 = l_top;
                     V t60 = VP(t59)[0];
                     V t61 = l_named;
-                    vdup(vow_s[1102]);
-                    V t62 = vstr_append_n(vow_s[1102], 4, (V[]){t60, vow_s[1103], t61, vow_s[120]});
+                    vdup(vow_s[1112]);
+                    V t62 = vstr_append_n(vow_s[1112], 4, (V[]){t60, vow_s[1113], t61, vow_s[120]});
                     V t63 = f_diag(t58, t62);
                     V l_d = t63;
                     vdrop(t62);
                     V t64 = l_d;
-                    V t65 = f_with_note(t64, vow_s[1104]);
+                    V t65 = f_with_note(t64, vow_s[1114]);
                     V t66 = vlist_push(l_errs, t65);
                     l_errs = t66;
                     vdrop(l_d);
@@ -48679,13 +48875,13 @@ static V f_load_with(V l_root, V l_overrides) {
         V l_source = t92;
         V t93 = l_top;
         V t94 = VP(t93)[0];
-        vdup(vow_s[1102]);
-        V t95 = vstr_append_n(vow_s[1102], 2, (V[]){t94, vow_s[120]});
+        vdup(vow_s[1112]);
+        V t95 = vstr_append_n(vow_s[1112], 2, (V[]){t94, vow_s[120]});
         V l_missing = t95;
         {
             V t97 = l_top;
             V t98 = VP(t97)[0];
-            V t99 = f_starts_with(t98, vow_s[1097]);
+            V t99 = f_starts_with(t98, vow_s[1107]);
             if (t99) {
                 V t100 = l_top;
                 V t101 = VP(t100)[0];
@@ -48699,8 +48895,8 @@ static V f_load_with(V l_root, V l_overrides) {
                 vdrop(l_source);
                 l_source = t107;
                 V t108 = l_m;
-                vdup(vow_s[1105]);
-                V t109 = vstr_append_n(vow_s[1105], 2, (V[]){t108, vow_s[120]});
+                vdup(vow_s[1115]);
+                V t109 = vstr_append_n(vow_s[1115], 2, (V[]){t108, vow_s[120]});
                 vdrop(l_missing);
                 l_missing = t109;
                 vdrop(l_m);
@@ -48742,7 +48938,7 @@ static V f_load_with(V l_root, V l_overrides) {
                 vdrop(t129);
             }
             if (t126) {
-                V t131 = vstr_append(l_missing, vow_s[1106]);
+                V t131 = vstr_append(l_missing, vow_s[1116]);
                 l_missing = t131;
             }
             V t132 = l_top;
@@ -48824,15 +49020,15 @@ static V f_load_with(V l_root, V l_overrides) {
                                     V t180 = VP(t179)[11];
                                     V t181 = VP(t180)[0];
                                     if (t181) {
-                                        vdup(vow_s[1107]);
-                                        V l_why = vow_s[1107];
+                                        vdup(vow_s[1117]);
+                                        V l_why = vow_s[1117];
                                         V t182 = l_f;
                                         V t183 = VP(t182)[12];
                                         V t184 = l_f;
                                         V t185 = VP(t184)[0];
                                         V t186 = l_why;
-                                        vdup(vow_s[1108]);
-                                        V t187 = vstr_append_n(vow_s[1108], 3, (V[]){t185, vow_s[1109], t186});
+                                        vdup(vow_s[1118]);
+                                        V t187 = vstr_append_n(vow_s[1118], 3, (V[]){t185, vow_s[1119], t186});
                                         V t188 = f_diag(t183, t187);
                                         V t189 = vlist_push(l_errs, t188);
                                         l_errs = t189;
@@ -48852,7 +49048,7 @@ static V f_load_with(V l_root, V l_overrides) {
                             V l_imp = VB(VL(t191)->buf)->items[t192];
                             V t193 = l_imp;
                             V t194 = VP(t193)[0];
-                            V t195 = f_starts_with(t194, vow_s[1110]);
+                            V t195 = f_starts_with(t194, vow_s[1120]);
                             if (t195) {
                                 V t196 = l_top;
                                 V t197 = VP(t196)[0];
@@ -48911,7 +49107,7 @@ static V f_load_with(V l_root, V l_overrides) {
                                 if (!t226) {
                                     V t227 = l_imp;
                                     V t228 = VP(t227)[0];
-                                    V t229 = f_starts_with(t228, vow_s[1096]);
+                                    V t229 = f_starts_with(t228, vow_s[1106]);
                                     t226 = t229;
                                 }
                                 V l_inside = t226;
@@ -48929,13 +49125,13 @@ static V f_load_with(V l_root, V l_overrides) {
                                     V t236 = l_imp;
                                     V t237 = VP(t236)[0];
                                     vdup(vow_s[120]);
-                                    V t238 = vstr_append_n(vow_s[120], 2, (V[]){t237, vow_s[1111]});
+                                    V t238 = vstr_append_n(vow_s[120], 2, (V[]){t237, vow_s[1121]});
                                     V l_why = t238;
                                     V t239 = l_imp;
                                     V t240 = VP(t239)[3];
                                     V t241 = l_why;
-                                    vdup(vow_s[1112]);
-                                    V t242 = vstr_append(vow_s[1112], t241);
+                                    vdup(vow_s[1122]);
+                                    V t242 = vstr_append(vow_s[1122], t241);
                                     V t243 = f_diag(t240, t242);
                                     V t244 = vlist_push(l_errs, t243);
                                     l_errs = t244;
@@ -49135,7 +49331,7 @@ static V f_load_with(V l_root, V l_overrides) {
                     V l_item = VB(VL(t329)->buf)->items[t330];
                     V t331 = l_item;
                     V t332 = f_item_name(t331);
-                    V t333 = (V)vstr_eq(t332, vow_s[844]);
+                    V t333 = (V)vstr_eq(t332, vow_s[851]);
                     V t334 = t333;
                     if (t333) {
                         V t335 = l_item;
@@ -49186,9 +49382,9 @@ static V f_load_with(V l_root, V l_overrides) {
         }
         vdrop(t344);
         V t356 = l_types;
-        V t357 = f_tparam_name(vow_s[715], t356);
+        V t357 = f_tparam_name(vow_s[722], t356);
         V t358 = l_types;
-        V t359 = f_tparam_name(vow_s[1113], t358);
+        V t359 = f_tparam_name(vow_s[1123], t358);
         V t360 = f_prelude_source(t357, t359);
         V t361 = l_files;
         V t362 = vlist_len(t361);
@@ -49215,17 +49411,17 @@ static V f_load_with(V l_root, V l_overrides) {
             t373 = vlist_push(t373, t375);
             vdrop(l_shared);
             l_shared = t373;
-            vdup(vow_s[1114]);
-            V t376 = vlist_push(l_files, vow_s[1114]);
+            vdup(vow_s[1124]);
+            V t376 = vlist_push(l_files, vow_s[1124]);
             l_files = t376;
             V t377 = l_parsed;
             V t378 = VP(t377)[0];
             V t379 = vlist_empty(1);
             V t380 = vlist_empty(1);
-            vdup(vow_s[1114]);
+            vdup(vow_s[1124]);
             vdup(t378);
             V t381 = vow_fields(5, UINT64_C(15));
-            VP(t381)[0] = vow_s[1114];
+            VP(t381)[0] = vow_s[1124];
             VP(t381)[1] = t378;
             VP(t381)[2] = t379;
             VP(t381)[3] = t380;
@@ -49492,14 +49688,14 @@ static V f_file_path(V l_files, V l_f) {
         vdup(t11);
         V l_path = t11;
         V t12 = l_path;
-        V t13 = f_starts_with(t12, vow_s[1097]);
+        V t13 = f_starts_with(t12, vow_s[1107]);
         if (t13) {
             V t14 = l_path;
             V t15 = l_path;
             V t16 = vstr_len(t15);
             V t17 = vstr_slice(t14, (V)INT64_C(6), t16);
-            vdup(vow_s[1096]);
-            V t18 = vstr_append(vow_s[1096], t17);
+            vdup(vow_s[1106]);
+            V t18 = vstr_append(vow_s[1106], t17);
             vdrop(t17);
             vdrop(l_path);
             return t18;
@@ -49630,7 +49826,7 @@ static V f_module_tags(V l_files) {
             l_base = t15;
         }
         V t16 = l_base;
-        V t17 = f_ends_with(t16, vow_s[1115]);
+        V t17 = f_ends_with(t16, vow_s[1125]);
         if (t17) {
             V t18 = l_base;
             V t19 = l_base;
@@ -49675,9 +49871,9 @@ static V f_module_tags(V l_files) {
         V t41 = vstr_len(t40);
         V t42 = (V)(t41 == (V)INT64_C(0));
         if (t42) {
-            vdup(vow_s[1116]);
+            vdup(vow_s[1126]);
             vdrop(l_tag);
-            l_tag = vow_s[1116];
+            l_tag = vow_s[1126];
         }
         V t43 = l_tag;
         vdup(t43);
@@ -50431,8 +50627,8 @@ static V f_file_scope(V * l_r, V l_f, V l_root, V l_shared, V l_canons) {
                 V t124 = VP(t123)[3];
                 V t125 = l_imp;
                 V t126 = VP(t125)[1];
-                vdup(vow_s[1117]);
-                V t127 = vstr_append_n(vow_s[1117], 2, (V[]){t126, vow_s[1118]});
+                vdup(vow_s[1127]);
+                V t127 = vstr_append_n(vow_s[1127], 2, (V[]){t126, vow_s[1128]});
                 V t128 = f_res_err(l_r, t124, t127);
                 (void)t128;
                 vdrop(t127);
@@ -50566,7 +50762,7 @@ static V f_file_scope(V * l_r, V l_f, V l_root, V l_shared, V l_canons) {
                     V t209 = l_n;
                     V t210 = l_path;
                     vdup(vow_s[120]);
-                    V t211 = vstr_append_n(vow_s[120], 4, (V[]){t209, vow_s[1119], t210, vow_s[1120]});
+                    V t211 = vstr_append_n(vow_s[120], 4, (V[]){t209, vow_s[1129], t210, vow_s[1130]});
                     V t212 = f_res_err(l_r, t208, t211);
                     (void)t212;
                     vdrop(t211);
@@ -51450,7 +51646,7 @@ static V f_show_decl_names(V l_text, V l_names, V l_others) {
                 V t168 = vstr_slice(t164, t166, t167);
                 V t169 = l_targs;
                 V t170 = l_path;
-                V t171 = vstr_append_n(t168, 4, (V[]){t169, vow_s[1121], t170, vow_s[143]});
+                V t171 = vstr_append_n(t168, 4, (V[]){t169, vow_s[1131], t170, vow_s[143]});
                 V t172 = vlist_push(l_parts, t171);
                 l_parts = t172;
                 V t173 = l_close;
@@ -51512,7 +51708,7 @@ static V f_not_public(V l_r, V l_f, V l_name) {
             V t21 = l_name;
             V t22 = l_path;
             vdup(vow_s[120]);
-            V t23 = vstr_append_n(vow_s[120], 3, (V[]){t21, vow_s[1122], t22});
+            V t23 = vstr_append_n(vow_s[120], 3, (V[]){t21, vow_s[1132], t22});
             vdrop(l_mf);
             vdrop(l_path);
             return t23;
@@ -51522,7 +51718,7 @@ static V f_not_public(V l_r, V l_f, V l_name) {
     V t24 = l_path;
     V t25 = l_name;
     vdup(t24);
-    V t26 = vstr_append_n(t24, 3, (V[]){vow_s[1123], t25, vow_s[120]});
+    V t26 = vstr_append_n(t24, 3, (V[]){vow_s[1133], t25, vow_s[120]});
     vdrop(l_path);
     return t26;
     vdrop(l_path);
@@ -51539,7 +51735,7 @@ static V f_res_fn(V * l_r, V l_name, V l_pos) {
         V t6 = l_pos;
         V t7 = l_name;
         vdup(vow_s[120]);
-        V t8 = vstr_append_n(vow_s[120], 2, (V[]){t7, vow_s[1124]});
+        V t8 = vstr_append_n(vow_s[120], 2, (V[]){t7, vow_s[1134]});
         V t9 = f_res_err(l_r, t6, t8);
         (void)t9;
         vdrop(t8);
@@ -51637,7 +51833,7 @@ static V f_res_miss(V * l_r, V l_name, V l_pos) {
             V t29 = l_name;
             V t30 = l_path;
             vdup(vow_s[120]);
-            V t31 = vstr_append_n(vow_s[120], 3, (V[]){t29, vow_s[1122], t30});
+            V t31 = vstr_append_n(vow_s[120], 3, (V[]){t29, vow_s[1132], t30});
             V t32 = f_res_err(l_r, t28, t31);
             (void)t32;
             vdrop(t31);
@@ -51669,7 +51865,7 @@ static V f_res_miss(V * l_r, V l_name, V l_pos) {
                 V t51 = l_a;
                 V t52 = l_name;
                 vdup(vow_s[120]);
-                V t53 = vstr_append_n(vow_s[120], 7, (V[]){t49, vow_s[1125], t50, vow_s[1126], t51, vow_s[105], t52});
+                V t53 = vstr_append_n(vow_s[120], 7, (V[]){t49, vow_s[1135], t50, vow_s[1136], t51, vow_s[105], t52});
                 V t54 = f_res_err(l_r, t48, t53);
                 (void)t54;
                 vdrop(t53);
@@ -51686,7 +51882,7 @@ static V f_res_miss(V * l_r, V l_name, V l_pos) {
         V t57 = l_name;
         V t58 = l_path;
         vdup(vow_s[120]);
-        V t59 = vstr_append_n(vow_s[120], 4, (V[]){t57, vow_s[1127], t58, vow_s[1128]});
+        V t59 = vstr_append_n(vow_s[120], 4, (V[]){t57, vow_s[1137], t58, vow_s[1138]});
         V t60 = f_diag(t56, t59);
         V l_d = t60;
         vdrop(t59);
@@ -51703,8 +51899,8 @@ static V f_res_miss(V * l_r, V l_name, V l_pos) {
         V t69 = l_name;
         V t70 = l_rel;
         V t71 = l_name;
-        vdup(vow_s[1129]);
-        V t72 = vstr_append_n(vow_s[1129], 7, (V[]){t68, vow_s[1130], t69, vow_s[1131], t70, vow_s[1132], t71});
+        vdup(vow_s[1139]);
+        V t72 = vstr_append_n(vow_s[1139], 7, (V[]){t68, vow_s[1140], t69, vow_s[1141], t70, vow_s[1142], t71});
         V l_note = t72;
         V t73 = l_d;
         V t74 = l_note;
@@ -51735,7 +51931,7 @@ static V f_res_miss(V * l_r, V l_name, V l_pos) {
 
 static V f_relative_import(V l_from, V l_to) {
     V t1 = l_to;
-    V t2 = f_starts_with(t1, vow_s[1096]);
+    V t2 = f_starts_with(t1, vow_s[1106]);
     V t3 = t2;
     if (!t3) {
         V t4 = l_from;
@@ -51800,7 +51996,7 @@ static V f_relative_import(V l_from, V l_to) {
         for (V l_i = t33; VI(l_i) < VI(t35); l_i = (V)(VI(l_i) + 1)) {
             V t36 = l_i;
             V t37 = p_a[VI(t36)];
-            V t38 = (V)vstr_eq(t37, vow_s[1014]);
+            V t38 = (V)vstr_eq(t37, vow_s[1023]);
             V t39 = t38;
             if (!t39) {
                 V t40 = l_i;
@@ -51819,7 +52015,7 @@ static V f_relative_import(V l_from, V l_to) {
             if (t43) {
                 V t48 = l_i;
                 V t49 = p_a[VI(t48)];
-                V t50 = (V)vstr_eq(t49, vow_s[1014]);
+                V t50 = (V)vstr_eq(t49, vow_s[1023]);
                 if (t50) {
                     V t51 = l_to;
                     vdup(t51);
@@ -51829,8 +52025,8 @@ static V f_relative_import(V l_from, V l_to) {
                     return t51;
                 }
             } else {
-                vdup(vow_s[1014]);
-                V t52 = vlist_push(l_parts, vow_s[1014]);
+                vdup(vow_s[1023]);
+                V t52 = vlist_push(l_parts, vow_s[1023]);
                 l_parts = t52;
             }
         }
@@ -51945,7 +52141,7 @@ static V f_res_type_name(V * l_r, V l_name, V l_pos) {
             V t49 = l_pos;
             V t50 = l_alias;
             vdup(vow_s[120]);
-            V t51 = vstr_append_n(vow_s[120], 2, (V[]){t50, vow_s[1133]});
+            V t51 = vstr_append_n(vow_s[120], 2, (V[]){t50, vow_s[1143]});
             V t52 = f_res_err(l_r, t49, t51);
             (void)t52;
             vdrop(t51);
@@ -51980,7 +52176,7 @@ static V f_res_type_name(V * l_r, V l_name, V l_pos) {
         V t64 = l_pos;
         V t65 = l_name;
         vdup(vow_s[120]);
-        V t66 = vstr_append_n(vow_s[120], 2, (V[]){t65, vow_s[1124]});
+        V t66 = vstr_append_n(vow_s[120], 2, (V[]){t65, vow_s[1134]});
         V t67 = f_res_err(l_r, t64, t66);
         (void)t67;
         vdrop(t66);
@@ -52132,7 +52328,7 @@ static V f_res_expr(V * l_r, V l_e) {
             V t18 = l_n;
             V t19 = l_n;
             vdup(vow_s[120]);
-            V t20 = vstr_append_n(vow_s[120], 4, (V[]){t18, vow_s[1134], t19, vow_s[1135]});
+            V t20 = vstr_append_n(vow_s[120], 4, (V[]){t18, vow_s[1144], t19, vow_s[1145]});
             V t21 = f_res_err(l_r, t17, t20);
             (void)t21;
             vdrop(t20);
@@ -53580,7 +53776,7 @@ static V f_enter_decl(V * l_r, V l_locals, V l_tparams) {
             V t14 = VP(t13)[1];
             V t15 = l_n;
             vdup(vow_s[120]);
-            V t16 = vstr_append_n(vow_s[120], 2, (V[]){t15, vow_s[1136]});
+            V t16 = vstr_append_n(vow_s[120], 2, (V[]){t15, vow_s[1146]});
             V t17 = f_res_err(l_r, t14, t16);
             (void)t17;
             vdrop(t16);
@@ -53660,8 +53856,8 @@ static V f_check_public(V * l_r, V l_privs, V l_item) {
             V t14 = VP(t13)[2];
             V t15 = l_d;
             V t16 = VP(t15)[0];
-            vdup(vow_s[758]);
-            V t17 = vstr_append_n(vow_s[758], 2, (V[]){t16, vow_s[120]});
+            vdup(vow_s[765]);
+            V t17 = vstr_append_n(vow_s[765], 2, (V[]){t16, vow_s[120]});
             V t18 = f_check_exposed(l_r, t10, t12, t14, t17);
             (void)t18;
             vdrop(t17);
@@ -53677,8 +53873,8 @@ static V f_check_public(V * l_r, V l_privs, V l_item) {
             V t26 = l_t;
             V t27 = l_d;
             V t28 = VP(t27)[0];
-            vdup(vow_s[758]);
-            V t29 = vstr_append_n(vow_s[758], 2, (V[]){t28, vow_s[120]});
+            vdup(vow_s[765]);
+            V t29 = vstr_append_n(vow_s[765], 2, (V[]){t28, vow_s[120]});
             V t30 = f_check_exposed(l_r, t23, t25, t26, t29);
             (void)t30;
             vdrop(t29);
@@ -53704,8 +53900,8 @@ static V f_check_public(V * l_r, V l_privs, V l_item) {
             V t38 = VP(t37)[2];
             V t39 = l_d;
             V t40 = VP(t39)[0];
-            vdup(vow_s[935]);
-            V t41 = vstr_append_n(vow_s[935], 2, (V[]){t40, vow_s[120]});
+            vdup(vow_s[942]);
+            V t41 = vstr_append_n(vow_s[942], 2, (V[]){t40, vow_s[120]});
             V t42 = f_check_exposed(l_r, t34, t36, t38, t41);
             (void)t42;
             vdrop(t41);
@@ -53729,8 +53925,8 @@ static V f_check_public(V * l_r, V l_privs, V l_item) {
                 V t53 = VP(t52)[2];
                 V t54 = l_d;
                 V t55 = VP(t54)[0];
-                vdup(vow_s[759]);
-                V t56 = vstr_append_n(vow_s[759], 2, (V[]){t55, vow_s[120]});
+                vdup(vow_s[766]);
+                V t56 = vstr_append_n(vow_s[766], 2, (V[]){t55, vow_s[120]});
                 V t57 = f_check_exposed(l_r, t49, t51, t53, t56);
                 (void)t57;
                 vdrop(t56);
@@ -53746,8 +53942,8 @@ static V f_check_public(V * l_r, V l_privs, V l_item) {
         V t61 = VP(t60)[1];
         V t62 = l_d;
         V t63 = VP(t62)[0];
-        vdup(vow_s[755]);
-        V t64 = vstr_append_n(vow_s[755], 2, (V[]){t63, vow_s[120]});
+        vdup(vow_s[762]);
+        V t64 = vstr_append_n(vow_s[762], 2, (V[]){t63, vow_s[120]});
         V t65 = f_check_exposed(l_r, t58, t59, t61, t64);
         (void)t65;
         vdrop(t64);
@@ -53779,15 +53975,15 @@ static V f_check_exposed(V * l_r, V l_privs, V l_tparams, V l_t, V l_what) {
         V t13 = l_what;
         V t14 = l_t;
         V t15 = VP(t14)[0];
-        vdup(vow_s[1137]);
-        V t16 = vstr_append_n(vow_s[1137], 4, (V[]){t13, vow_s[1138], t15, vow_s[120]});
+        vdup(vow_s[1147]);
+        V t16 = vstr_append_n(vow_s[1147], 4, (V[]){t13, vow_s[1148], t15, vow_s[120]});
         V t17 = f_diag(t12, t16);
         V l_d = t17;
         vdrop(t16);
         V t18 = l_t;
         V t19 = VP(t18)[0];
-        vdup(vow_s[1139]);
-        V t20 = vstr_append_n(vow_s[1139], 2, (V[]){t19, vow_s[1140]});
+        vdup(vow_s[1149]);
+        V t20 = vstr_append_n(vow_s[1149], 2, (V[]){t19, vow_s[1150]});
         V l_note = t20;
         V t21 = l_d;
         V t22 = l_note;
@@ -54085,7 +54281,7 @@ static V f_too_deep(V * l_p, V l_pos, V l_what, V l_note) {
     V t3 = f_max_depth();
     V t4 = vint_to_str(t3);
     vdup(t2);
-    V t5 = vstr_append_n(t2, 3, (V[]){vow_s[1141], t4, vow_s[1142]});
+    V t5 = vstr_append_n(t2, 3, (V[]){vow_s[1151], t4, vow_s[1152]});
     V t6 = f_diag(t1, t5);
     V l_d = t6;
     vdrop(t5);
@@ -54106,7 +54302,7 @@ static V f_rise(V * l_p, V l_pos, V l_h) {
     V t3 = (V)(VI(t1) > VI(t2));
     if (t3) {
         V t4 = l_pos;
-        V t5 = f_too_deep(l_p, t4, vow_s[1143], vow_s[1144]);
+        V t5 = f_too_deep(l_p, t4, vow_s[1153], vow_s[1154]);
         (void)t5;
     }
     V t6 = l_h;
@@ -54245,31 +54441,31 @@ static V f_describe(V l_t) {
     {
         V t2 = l_t;
         V t3 = VP(t2)[0];
-        V t4 = (V)vstr_eq(t3, vow_s[1145]);
+        V t4 = (V)vstr_eq(t3, vow_s[1155]);
         if (t4) {
-            vdup(vow_s[1146]);
-            return vow_s[1146];
+            vdup(vow_s[1156]);
+            return vow_s[1156];
             goto done_t1;
         }
         V t5 = l_t;
         V t6 = VP(t5)[0];
-        V t7 = (V)vstr_eq(t6, vow_s[1147]);
+        V t7 = (V)vstr_eq(t6, vow_s[1157]);
         if (t7) {
             V t8 = l_t;
             V t9 = VP(t8)[1];
-            vdup(vow_s[1148]);
-            V t10 = vstr_append_n(vow_s[1148], 2, (V[]){t9, vow_s[20]});
+            vdup(vow_s[1158]);
+            V t10 = vstr_append_n(vow_s[1158], 2, (V[]){t9, vow_s[20]});
             return t10;
             goto done_t1;
         }
         V t11 = l_t;
         V t12 = VP(t11)[0];
-        V t13 = (V)vstr_eq(t12, vow_s[1078]);
+        V t13 = (V)vstr_eq(t12, vow_s[1087]);
         if (t13) {
             V t14 = l_t;
             V t15 = VP(t14)[1];
-            vdup(vow_s[1149]);
-            V t16 = vstr_append(vow_s[1149], t15);
+            vdup(vow_s[1159]);
+            V t16 = vstr_append(vow_s[1159], t15);
             return t16;
             goto done_t1;
         }
@@ -54289,12 +54485,12 @@ static V f_is_tok(V l_p, V l_text) {
     V l_t = t2;
     V t3 = l_t;
     V t4 = VP(t3)[0];
-    V t5 = (V)vstr_eq(t4, vow_s[1150]);
+    V t5 = (V)vstr_eq(t4, vow_s[1160]);
     V t6 = t5;
     if (!t6) {
         V t7 = l_t;
         V t8 = VP(t7)[0];
-        V t9 = (V)vstr_eq(t8, vow_s[1151]);
+        V t9 = (V)vstr_eq(t8, vow_s[1161]);
         t6 = t9;
     }
     V t10 = t6;
@@ -54342,8 +54538,8 @@ static V f_expect(V * l_p, V l_text, V l_ctx) {
     V t10 = l_ctx;
     V t11 = l_t;
     V t12 = f_describe(t11);
-    vdup(vow_s[1152]);
-    V t13 = vstr_append_n(vow_s[1152], 5, (V[]){t9, vow_s[1153], t10, vow_s[1154], t12});
+    vdup(vow_s[1162]);
+    V t13 = vstr_append_n(vow_s[1162], 5, (V[]){t9, vow_s[1163], t10, vow_s[1164], t12});
     V t14 = f_diag(t8, t13);
     V t15 = f_fail(l_p, t14);
     (void)t15;
@@ -54364,7 +54560,7 @@ static V f_ident(V * l_p, V l_ctx) {
     V l_t = t2;
     V t3 = l_t;
     V t4 = VP(t3)[0];
-    V t5 = (V)vstr_eq(t4, vow_s[1155]);
+    V t5 = (V)vstr_eq(t4, vow_s[1165]);
     if (t5) {
         V t6 = f_advance(l_p);
         vdrop(l_t);
@@ -54375,21 +54571,21 @@ static V f_ident(V * l_p, V l_ctx) {
     V t9 = l_ctx;
     V t10 = l_t;
     V t11 = f_describe(t10);
-    vdup(vow_s[1156]);
-    V t12 = vstr_append_n(vow_s[1156], 3, (V[]){t9, vow_s[1154], t11});
+    vdup(vow_s[1166]);
+    V t12 = vstr_append_n(vow_s[1166], 3, (V[]){t9, vow_s[1164], t11});
     V t13 = f_diag(t8, t12);
     V l_d = t13;
     vdrop(t12);
     vdrop(t11);
     V t14 = l_t;
     V t15 = VP(t14)[0];
-    V t16 = (V)vstr_eq(t15, vow_s[1151]);
+    V t16 = (V)vstr_eq(t15, vow_s[1161]);
     if (t16) {
         V t17 = l_d;
         V t18 = l_t;
         V t19 = VP(t18)[1];
         vdup(vow_s[120]);
-        V t20 = vstr_append_n(vow_s[120], 2, (V[]){t19, vow_s[1157]});
+        V t20 = vstr_append_n(vow_s[120], 2, (V[]){t19, vow_s[1167]});
         V t21 = f_with_note(t17, t20);
         vdrop(l_d);
         l_d = t21;
@@ -54418,12 +54614,12 @@ static V f_label(V * l_p, V l_ctx) {
     V l_t = t2;
     V t3 = l_t;
     V t4 = VP(t3)[0];
-    V t5 = (V)vstr_eq(t4, vow_s[1155]);
+    V t5 = (V)vstr_eq(t4, vow_s[1165]);
     V t6 = t5;
     if (!t6) {
         V t7 = l_t;
         V t8 = VP(t7)[0];
-        V t9 = (V)vstr_eq(t8, vow_s[1151]);
+        V t9 = (V)vstr_eq(t8, vow_s[1161]);
         t6 = t9;
     }
     if (t6) {
@@ -54436,8 +54632,8 @@ static V f_label(V * l_p, V l_ctx) {
     V t13 = l_ctx;
     V t14 = l_t;
     V t15 = f_describe(t14);
-    vdup(vow_s[1156]);
-    V t16 = vstr_append_n(vow_s[1156], 3, (V[]){t13, vow_s[1154], t15});
+    vdup(vow_s[1166]);
+    V t16 = vstr_append_n(vow_s[1166], 3, (V[]){t13, vow_s[1164], t15});
     V t17 = f_diag(t12, t16);
     V t18 = f_fail(l_p, t17);
     (void)t18;
@@ -54502,12 +54698,12 @@ static V f_close_block(V * l_p, V l_what, V l_name, V l_opened) {
     V t12 = l_opened;
     V t13 = VP(t12)[1];
     V t14 = vint_to_str(t13);
-    vdup(vow_s[1158]);
-    V t15 = vstr_append_n(vow_s[1158], 5, (V[]){t10, vow_s[1159], t11, vow_s[1160], t14});
+    vdup(vow_s[1168]);
+    V t15 = vstr_append_n(vow_s[1168], 5, (V[]){t10, vow_s[1169], t11, vow_s[1170], t14});
     V l_msg = t15;
     vdrop(t14);
     V t16 = (*l_p);
-    V t17 = f_is_tok(t16, vow_s[1161]);
+    V t17 = f_is_tok(t16, vow_s[1171]);
     V t18 = (V)!t17;
     if (t18) {
         V t19 = l_t;
@@ -54516,8 +54712,8 @@ static V f_close_block(V * l_p, V l_what, V l_name, V l_opened) {
         V t22 = f_diag(t20, t21);
         V t23 = l_t;
         V t24 = f_describe(t23);
-        vdup(vow_s[1162]);
-        V t25 = vstr_append(vow_s[1162], t24);
+        vdup(vow_s[1172]);
+        V t25 = vstr_append(vow_s[1172], t24);
         V t26 = f_with_note(t22, t25);
         V t27 = f_fail(l_p, t26);
         (void)t27;
@@ -54538,7 +54734,7 @@ static V f_close_block(V * l_p, V l_what, V l_name, V l_opened) {
     V l_k = t30;
     V t31 = l_k;
     V t32 = VP(t31)[0];
-    V t33 = (V)vstr_eq(t32, vow_s[1151]);
+    V t33 = (V)vstr_eq(t32, vow_s[1161]);
     V t34 = t33;
     if (t33) {
         V t35 = l_k;
@@ -54555,8 +54751,8 @@ static V f_close_block(V * l_p, V l_what, V l_name, V l_opened) {
         V t43 = f_diag(t41, t42);
         V t44 = l_k;
         V t45 = VP(t44)[1];
-        vdup(vow_s[1163]);
-        V t46 = vstr_append_n(vow_s[1163], 2, (V[]){t45, vow_s[120]});
+        vdup(vow_s[1173]);
+        V t46 = vstr_append_n(vow_s[1173], 2, (V[]){t45, vow_s[120]});
         V t47 = f_with_note(t43, t46);
         V t48 = f_fail(l_p, t47);
         (void)t48;
@@ -54581,7 +54777,7 @@ static V f_close_block(V * l_p, V l_what, V l_name, V l_opened) {
         V l_n = t54;
         V t55 = l_n;
         V t56 = VP(t55)[0];
-        V t57 = (V)!vstr_eq(t56, vow_s[1155]);
+        V t57 = (V)!vstr_eq(t56, vow_s[1165]);
         V t58 = t57;
         if (!t58) {
             V t59 = l_n;
@@ -54598,8 +54794,8 @@ static V f_close_block(V * l_p, V l_what, V l_name, V l_opened) {
             V t67 = l_what;
             V t68 = l_n;
             V t69 = VP(t68)[1];
-            vdup(vow_s[1163]);
-            V t70 = vstr_append_n(vow_s[1163], 4, (V[]){t67, vow_s[47], t69, vow_s[120]});
+            vdup(vow_s[1173]);
+            V t70 = vstr_append_n(vow_s[1173], 4, (V[]){t67, vow_s[47], t69, vow_s[120]});
             V t71 = f_with_note(t66, t70);
             V t72 = f_fail(l_p, t71);
             (void)t72;
@@ -54636,7 +54832,7 @@ static V f_parse_file(V * l_p) {
         V t4 = (*l_p);
         V t5 = f_peek(t4);
         V t6 = VP(t5)[0];
-        V t7 = (V)!vstr_eq(t6, vow_s[1145]);
+        V t7 = (V)!vstr_eq(t6, vow_s[1155]);
         vdrop(t5);
         if (!t7) break;
         V t8 = (*l_p);
@@ -54647,19 +54843,19 @@ static V f_parse_file(V * l_p) {
         V l_nx = t11;
         V t12 = l_t;
         V t13 = VP(t12)[0];
-        V t14 = (V)vstr_eq(t13, vow_s[1155]);
+        V t14 = (V)vstr_eq(t13, vow_s[1165]);
         V t15 = t14;
         if (t14) {
             V t16 = l_t;
             V t17 = VP(t16)[1];
-            V t18 = (V)vstr_eq(t17, vow_s[1164]);
+            V t18 = (V)vstr_eq(t17, vow_s[1174]);
             t15 = t18;
         }
         V t19 = t15;
         if (t15) {
             V t20 = l_nx;
             V t21 = VP(t20)[1];
-            V t22 = (V)vstr_eq(t21, vow_s[1165]);
+            V t22 = (V)vstr_eq(t21, vow_s[1175]);
             V t23 = t22;
             if (!t23) {
                 V t24 = l_nx;
@@ -54671,14 +54867,14 @@ static V f_parse_file(V * l_p) {
             if (!t27) {
                 V t28 = l_nx;
                 V t29 = VP(t28)[1];
-                V t30 = (V)vstr_eq(t29, vow_s[768]);
+                V t30 = (V)vstr_eq(t29, vow_s[775]);
                 t27 = t30;
             }
             V t31 = t27;
             if (!t31) {
                 V t32 = l_nx;
                 V t33 = VP(t32)[1];
-                V t34 = (V)vstr_eq(t33, vow_s[1166]);
+                V t34 = (V)vstr_eq(t33, vow_s[1176]);
                 t31 = t34;
             }
             V t35 = t31;
@@ -54706,12 +54902,12 @@ static V f_parse_file(V * l_p) {
             }
             V t45 = l_n;
             V t46 = VP(t45)[0];
-            V t47 = (V)vstr_eq(t46, vow_s[1155]);
+            V t47 = (V)vstr_eq(t46, vow_s[1165]);
             V t48 = t47;
             if (!t48) {
                 V t49 = l_n;
                 V t50 = VP(t49)[0];
-                V t51 = (V)vstr_eq(t50, vow_s[1151]);
+                V t51 = (V)vstr_eq(t50, vow_s[1161]);
                 t48 = t51;
             }
             if (t48) {
@@ -54744,17 +54940,17 @@ static V f_parse_file(V * l_p) {
             continue;
         }
         {
-            V t62 = f_accept(l_p, vow_s[1167]);
+            V t62 = f_accept(l_p, vow_s[1177]);
             if (t62) {
                 V t63 = f_advance(l_p);
                 V l_s = t63;
                 V t64 = l_s;
                 V t65 = VP(t64)[0];
-                V t66 = (V)!vstr_eq(t65, vow_s[1147]);
+                V t66 = (V)!vstr_eq(t65, vow_s[1157]);
                 if (t66) {
                     V t67 = l_s;
                     V t68 = VP(t67)[3];
-                    V t69 = f_diag(t68, vow_s[1168]);
+                    V t69 = f_diag(t68, vow_s[1178]);
                     V t70 = f_fail(l_p, t69);
                     (void)t70;
                     vdrop(t69);
@@ -54769,19 +54965,19 @@ static V f_parse_file(V * l_p) {
                     {
                         V t75 = l_a;
                         V t76 = VP(t75)[0];
-                        V t77 = (V)vstr_eq(t76, vow_s[1155]);
+                        V t77 = (V)vstr_eq(t76, vow_s[1165]);
                         V t78 = t77;
                         if (t77) {
                             V t79 = l_a;
                             V t80 = VP(t79)[1];
-                            V t81 = (V)vstr_eq(t80, vow_s[1169]);
+                            V t81 = (V)vstr_eq(t80, vow_s[1179]);
                             t78 = t81;
                         }
                         if (t78) {
                             V t82 = f_advance(l_p);
                             (void)t82;
                             vdrop(t82);
-                            V t83 = f_ident(l_p, vow_s[1170]);
+                            V t83 = f_ident(l_p, vow_s[1180]);
                             V t84 = VP(t83)[1];
                             vdup(t84);
                             vdrop(l_alias);
@@ -54802,7 +54998,7 @@ static V f_parse_file(V * l_p) {
                                     t87 = t90;
                                 }
                                 if (!t87) break;
-                                V t91 = f_ident(l_p, vow_s[1171]);
+                                V t91 = f_ident(l_p, vow_s[1181]);
                                 V t92 = VP(t91)[1];
                                 vdup(t92);
                                 V t93 = vlist_push(l_names, t92);
@@ -54819,7 +55015,7 @@ static V f_parse_file(V * l_p) {
                                 }
                                 l_more = t95;
                             }
-                            V t99 = f_expect(l_p, vow_s[143], vow_s[1172]);
+                            V t99 = f_expect(l_p, vow_s[143], vow_s[1182]);
                             (void)t99;
                             vdrop(t99);
                             goto done_t74;
@@ -54851,7 +55047,7 @@ static V f_parse_file(V * l_p) {
                 goto done_t61;
             }
             V t108 = (*l_p);
-            V t109 = f_is_tok(t108, vow_s[1165]);
+            V t109 = f_is_tok(t108, vow_s[1175]);
             if (t109) {
                 V t110 = f_parse_fn(l_p, 0);
                 V t111 = vow_fields(2, UINT64_C(2));
@@ -54873,7 +55069,7 @@ static V f_parse_file(V * l_p) {
                 goto done_t61;
             }
             V t118 = (*l_p);
-            V t119 = f_is_tok(t118, vow_s[768]);
+            V t119 = f_is_tok(t118, vow_s[775]);
             if (t119) {
                 V t120 = f_parse_enum(l_p);
                 V t121 = vow_fields(2, UINT64_C(2));
@@ -54883,11 +55079,11 @@ static V f_parse_file(V * l_p) {
                 l_items = t122;
                 goto done_t61;
             }
-            V t123 = f_accept(l_p, vow_s[1166]);
+            V t123 = f_accept(l_p, vow_s[1176]);
             if (t123) {
-                V t124 = f_ident(l_p, vow_s[1173]);
+                V t124 = f_ident(l_p, vow_s[1183]);
                 V l_name = t124;
-                V t125 = f_expect(l_p, vow_s[1174], vow_s[1175]);
+                V t125 = f_expect(l_p, vow_s[1184], vow_s[1185]);
                 (void)t125;
                 vdrop(t125);
                 V t126 = f_parse_type(l_p);
@@ -54915,8 +55111,8 @@ static V f_parse_file(V * l_p) {
             }
             V t135 = l_t;
             V t136 = f_describe(t135);
-            vdup(vow_s[1176]);
-            V t137 = vstr_append(vow_s[1176], t136);
+            vdup(vow_s[1186]);
+            V t137 = vstr_append(vow_s[1186], t136);
             V l_msg = t137;
             vdrop(t136);
             V t138 = l_t;
@@ -54967,7 +55163,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
         V t5 = vdup((*l_p));
         V t6 = f_peek(t5);
         V t7 = VP(t6)[3];
-        V t8 = f_too_deep(l_p, t7, vow_s[1177], vow_s[1178]);
+        V t8 = f_too_deep(l_p, t7, vow_s[1187], vow_s[1188]);
         (void)t8;
         vdrop(t6);
         vdrop(t5);
@@ -55001,7 +55197,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
         if (t24) {
             V t26 = l_colon;
             V t27 = VP(t26)[0];
-            V t28 = (V)vstr_eq(t27, vow_s[1150]);
+            V t28 = (V)vstr_eq(t27, vow_s[1160]);
             V t29 = t28;
             if (t28) {
                 V t30 = l_colon;
@@ -55016,11 +55212,11 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
             V t34 = (*l_p);
             V t35 = f_peek(t34);
             V t36 = VP(t35)[3];
-            V t37 = f_diag(t36, vow_s[1179]);
+            V t37 = f_diag(t36, vow_s[1189]);
             V l_d = t37;
             vdrop(t35);
             V t38 = l_d;
-            V t39 = f_with_note(t38, vow_s[1180]);
+            V t39 = f_with_note(t38, vow_s[1190]);
             V t40 = f_fail(l_p, t39);
             (void)t40;
             vdrop(t39);
@@ -55028,7 +55224,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
         }
         V t41 = f_parse_fields(l_p, vow_s[143], 1);
         V l_fields = t41;
-        V t42 = f_expect(l_p, vow_s[143], vow_s[1181]);
+        V t42 = f_expect(l_p, vow_s[143], vow_s[1191]);
         V l_close = t42;
         V t43 = vlist_empty(1);
         V l_names = t43;
@@ -55041,7 +55237,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
                 if (t48) {
                     V t49 = l_f;
                     V t50 = VP(t49)[3];
-                    V t51 = f_diag(t50, vow_s[1182]);
+                    V t51 = f_diag(t50, vow_s[1192]);
                     V t52 = f_fail(l_p, t51);
                     (void)t52;
                     vdrop(t51);
@@ -55057,7 +55253,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
                     V t59 = l_f;
                     V t60 = VP(t59)[0];
                     vdup(vow_s[366]);
-                    V t61 = vstr_append_n(vow_s[366], 2, (V[]){t60, vow_s[1183]});
+                    V t61 = vstr_append_n(vow_s[366], 2, (V[]){t60, vow_s[1193]});
                     V t62 = f_diag(t58, t61);
                     V t63 = f_fail(l_p, t62);
                     (void)t63;
@@ -55084,7 +55280,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
         if (t72) {
             V t73 = l_first;
             V t74 = VP(t73)[3];
-            V t75 = f_diag(t74, vow_s[1179]);
+            V t75 = f_diag(t74, vow_s[1189]);
             V t76 = f_fail(l_p, t75);
             (void)t76;
             vdrop(t75);
@@ -55099,7 +55295,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
         vdrop(l_colon);
         vdrop(l_open);
     } else {
-        V t79 = f_ident(l_p, vow_s[1184]);
+        V t79 = f_ident(l_p, vow_s[1194]);
         V l_name = t79;
         V t80 = l_name;
         V t81 = VP(t80)[1];
@@ -55113,14 +55309,14 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
             V t85 = (*l_p);
             V t86 = f_peek_at(t85, (V)INT64_C(1));
             V t87 = VP(t86)[0];
-            V t88 = (V)vstr_eq(t87, vow_s[1155]);
+            V t88 = (V)vstr_eq(t87, vow_s[1165]);
             t84 = t88;
             vdrop(t86);
         }
         if (t84) {
             V t89 = f_advance(l_p);
             V l_dot = t89;
-            V t90 = f_ident(l_p, vow_s[1185]);
+            V t90 = f_ident(l_p, vow_s[1195]);
             V t91 = VP(t90)[1];
             V t92 = vstr_append_n(l_full, 2, (V[]){vow_s[105], t91});
             l_full = t92;
@@ -55139,7 +55335,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
                 V t97 = f_accept(l_p, vow_s[35]);
                 l_more = t97;
             }
-            V t98 = f_expect(l_p, vow_s[356], vow_s[1186]);
+            V t98 = f_expect(l_p, vow_s[356], vow_s[1196]);
             V l_closed = t98;
             vdrop(l_closed);
         }
@@ -55147,7 +55343,7 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
     }
     V t99 = vow_variant0(0);
     V l_refine = t99;
-    V t100 = f_accept(l_p, vow_s[1187]);
+    V t100 = f_accept(l_p, vow_s[1197]);
     if (t100) {
         V t101 = l_in_args;
         if (t101) {
@@ -55191,14 +55387,14 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
                 if (!t122) {
                     V t123 = l_nx;
                     V t124 = VP(t123)[0];
-                    V t125 = (V)vstr_eq(t124, vow_s[1188]);
+                    V t125 = (V)vstr_eq(t124, vow_s[1198]);
                     t122 = t125;
                 }
                 V t126 = t122;
                 if (!t126) {
                     V t127 = l_nx;
                     V t128 = VP(t127)[0];
-                    V t129 = (V)vstr_eq(t128, vow_s[1155]);
+                    V t129 = (V)vstr_eq(t128, vow_s[1165]);
                     t126 = t129;
                 }
                 V t130 = t126;
@@ -55214,11 +55410,11 @@ static V f_parse_type_in(V * l_p, V l_in_args) {
                 V t134 = (*l_p);
                 V t135 = f_peek(t134);
                 V t136 = VP(t135)[3];
-                V t137 = f_diag(t136, vow_s[1189]);
+                V t137 = f_diag(t136, vow_s[1199]);
                 V l_d = t137;
                 vdrop(t135);
                 V t138 = l_d;
-                V t139 = f_with_note(t138, vow_s[1190]);
+                V t139 = f_with_note(t138, vow_s[1200]);
                 V t140 = f_fail(l_p, t139);
                 (void)t140;
                 vdrop(t139);
@@ -55282,7 +55478,7 @@ static V f_parse_fields(V * l_p, V l_closer, V l_labels) {
             V t8 = t7;
             if (t7) {
                 V t9 = l_closer;
-                V t10 = (V)vstr_eq(t9, vow_s[1161]);
+                V t10 = (V)vstr_eq(t9, vow_s[1171]);
                 t8 = t10;
             }
             V t11 = t8;
@@ -55299,7 +55495,7 @@ static V f_parse_fields(V * l_p, V l_closer, V l_labels) {
                 V t17 = (*l_p);
                 V t18 = f_peek_at(t17, (V)INT64_C(1));
                 V t19 = VP(t18)[0];
-                V t20 = (V)vstr_eq(t19, vow_s[1150]);
+                V t20 = (V)vstr_eq(t19, vow_s[1160]);
                 t16 = t20;
                 vdrop(t18);
             }
@@ -55311,18 +55507,18 @@ static V f_parse_fields(V * l_p, V l_closer, V l_labels) {
         V l_name = t22;
         V t23 = l_labels;
         if (t23) {
-            V t24 = f_label(l_p, vow_s[1191]);
+            V t24 = f_label(l_p, vow_s[1201]);
             vdrop(l_name);
             l_name = t24;
         } else {
-            V t25 = f_ident(l_p, vow_s[1192]);
+            V t25 = f_ident(l_p, vow_s[1202]);
             vdrop(l_name);
             l_name = t25;
         }
-        V t26 = f_expect(l_p, vow_s[200], vow_s[1193]);
+        V t26 = f_expect(l_p, vow_s[200], vow_s[1203]);
         (void)t26;
         vdrop(t26);
-        V t27 = f_accept(l_p, vow_s[1194]);
+        V t27 = f_accept(l_p, vow_s[1204]);
         V l_io = t27;
         V t28 = f_parse_type(l_p);
         V l_ty = t28;
@@ -55369,7 +55565,7 @@ static V f_parse_tparams(V * l_p, V * l_eq, V * l_ord) {
         for (;;) {
             V t3 = l_more;
             if (!t3) break;
-            V t4 = f_ident(l_p, vow_s[1195]);
+            V t4 = f_ident(l_p, vow_s[1205]);
             V l_t = t4;
             V t5 = l_out;
             V t6 = l_t;
@@ -55380,8 +55576,8 @@ static V f_parse_tparams(V * l_p, V * l_eq, V * l_ord) {
                 V t10 = VP(t9)[3];
                 V t11 = l_t;
                 V t12 = VP(t11)[1];
-                vdup(vow_s[1196]);
-                V t13 = vstr_append_n(vow_s[1196], 2, (V[]){t12, vow_s[120]});
+                vdup(vow_s[1206]);
+                V t13 = vstr_append_n(vow_s[1206], 2, (V[]){t12, vow_s[120]});
                 V t14 = f_diag(t10, t13);
                 V t15 = f_fail(l_p, t14);
                 (void)t15;
@@ -55397,19 +55593,19 @@ static V f_parse_tparams(V * l_p, V * l_eq, V * l_ord) {
             if (t19) {
                 V t20 = l_t;
                 V t21 = VP(t20)[1];
-                vdup(vow_s[1197]);
-                V t22 = vstr_append_n(vow_s[1197], 2, (V[]){t21, vow_s[120]});
+                vdup(vow_s[1207]);
+                V t22 = vstr_append_n(vow_s[1207], 2, (V[]){t21, vow_s[120]});
                 V t23 = f_ident(l_p, t22);
                 V l_b = t23;
                 vdrop(t22);
                 V t24 = l_b;
                 V t25 = VP(t24)[1];
-                V t26 = (V)!vstr_eq(t25, vow_s[1198]);
+                V t26 = (V)!vstr_eq(t25, vow_s[1208]);
                 V t27 = t26;
                 if (t26) {
                     V t28 = l_b;
                     V t29 = VP(t28)[1];
-                    V t30 = (V)!vstr_eq(t29, vow_s[1199]);
+                    V t30 = (V)!vstr_eq(t29, vow_s[1209]);
                     t27 = t30;
                 }
                 if (t27) {
@@ -55417,8 +55613,8 @@ static V f_parse_tparams(V * l_p, V * l_eq, V * l_ord) {
                     V t32 = VP(t31)[3];
                     V t33 = l_b;
                     V t34 = VP(t33)[1];
-                    vdup(vow_s[1200]);
-                    V t35 = vstr_append_n(vow_s[1200], 2, (V[]){t34, vow_s[1201]});
+                    vdup(vow_s[1210]);
+                    V t35 = vstr_append_n(vow_s[1210], 2, (V[]){t34, vow_s[1211]});
                     V t36 = f_diag(t32, t35);
                     V t37 = f_fail(l_p, t36);
                     (void)t37;
@@ -55432,7 +55628,7 @@ static V f_parse_tparams(V * l_p, V * l_eq, V * l_ord) {
                 (*l_eq) = t40;
                 V t41 = l_b;
                 V t42 = VP(t41)[1];
-                V t43 = (V)vstr_eq(t42, vow_s[1199]);
+                V t43 = (V)vstr_eq(t42, vow_s[1209]);
                 if (t43) {
                     V t44 = l_t;
                     V t45 = VP(t44)[1];
@@ -55446,7 +55642,7 @@ static V f_parse_tparams(V * l_p, V * l_eq, V * l_ord) {
             l_more = t47;
             vdrop(l_t);
         }
-        V t48 = f_expect(l_p, vow_s[356], vow_s[1202]);
+        V t48 = f_expect(l_p, vow_s[356], vow_s[1212]);
         (void)t48;
         vdrop(t48);
     }
@@ -55486,7 +55682,7 @@ static V f_parse_measure(V * l_p) {
             V l_c = t13;
             V t14 = l_c;
             V t15 = VP(t14)[3];
-            V t16 = f_diag(t15, vow_s[1203]);
+            V t16 = f_diag(t15, vow_s[1213]);
             V t17 = f_fail(l_p, t16);
             (void)t17;
             vdrop(t16);
@@ -55528,12 +55724,12 @@ static V f_at_extern(V l_p, V l_k) {
     V l_t = t3;
     V t4 = l_t;
     V t5 = VP(t4)[0];
-    V t6 = (V)vstr_eq(t5, vow_s[1155]);
+    V t6 = (V)vstr_eq(t5, vow_s[1165]);
     V t7 = t6;
     if (t6) {
         V t8 = l_t;
         V t9 = VP(t8)[1];
-        V t10 = (V)vstr_eq(t9, vow_s[1204]);
+        V t10 = (V)vstr_eq(t9, vow_s[1214]);
         t7 = t10;
     }
     V t11 = t7;
@@ -55543,7 +55739,7 @@ static V f_at_extern(V l_p, V l_k) {
         V t14 = vadd(t13, (V)INT64_C(1));
         V t15 = f_peek_at(t12, t14);
         V t16 = VP(t15)[1];
-        V t17 = (V)vstr_eq(t16, vow_s[1165]);
+        V t17 = (V)vstr_eq(t16, vow_s[1175]);
         t11 = t17;
         vdrop(t15);
     }
@@ -55559,7 +55755,7 @@ static V f_extern_clause(V * l_p, V l_word) {
     V l_t = t2;
     V t3 = l_t;
     V t4 = VP(t3)[0];
-    V t5 = (V)!vstr_eq(t4, vow_s[1155]);
+    V t5 = (V)!vstr_eq(t4, vow_s[1165]);
     V t6 = t5;
     if (!t6) {
         V t7 = l_t;
@@ -55573,7 +55769,7 @@ static V f_extern_clause(V * l_p, V l_word) {
         V t12 = (*l_p);
         V t13 = f_peek_at(t12, (V)INT64_C(1));
         V t14 = VP(t13)[0];
-        V t15 = (V)!vstr_eq(t14, vow_s[1147]);
+        V t15 = (V)!vstr_eq(t14, vow_s[1157]);
         t11 = t15;
         vdrop(t13);
     }
@@ -55599,12 +55795,12 @@ static V f_extern_clause(V * l_p, V l_word) {
 }
 
 static V f_parse_fn(V * l_p, V l_is_extern) {
-    V t1 = f_expect(l_p, vow_s[1165], vow_s[27]);
+    V t1 = f_expect(l_p, vow_s[1175], vow_s[27]);
     V t2 = VP(t1)[3];
     vdup(t2);
     V l_start = t2;
     vdrop(t1);
-    V t3 = f_ident(l_p, vow_s[1205]);
+    V t3 = f_ident(l_p, vow_s[1215]);
     V l_name = t3;
     V t4 = vlist_empty(1);
     V l_eq = t4;
@@ -55612,17 +55808,17 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
     V l_ord = t5;
     V t6 = f_parse_tparams(l_p, &l_eq, &l_ord);
     V l_tparams = t6;
-    V t7 = f_expect(l_p, vow_s[155], vow_s[1206]);
+    V t7 = f_expect(l_p, vow_s[155], vow_s[1216]);
     (void)t7;
     vdrop(t7);
     V t8 = f_parse_fields(l_p, vow_s[143], 0);
     V l_params = t8;
-    V t9 = f_expect(l_p, vow_s[143], vow_s[1207]);
+    V t9 = f_expect(l_p, vow_s[143], vow_s[1217]);
     (void)t9;
     vdrop(t9);
     V t10 = vow_variant0(0);
     V l_ret = t10;
-    V t11 = f_accept(l_p, vow_s[1208]);
+    V t11 = f_accept(l_p, vow_s[1218]);
     if (t11) {
         V t12 = f_parse_type(l_p);
         V t13 = vow_fields(2, UINT64_C(2));
@@ -55654,13 +55850,13 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
     vdrop(t15);
     V t20 = vlist_empty(1);
     V l_effs = t20;
-    V t21 = f_accept(l_p, vow_s[1209]);
+    V t21 = f_accept(l_p, vow_s[1219]);
     if (t21) {
         V l_more = 1;
         for (;;) {
             V t22 = l_more;
             if (!t22) break;
-            V t23 = f_ident(l_p, vow_s[1210]);
+            V t23 = f_ident(l_p, vow_s[1220]);
             V l_e = t23;
             V t24 = l_e;
             V t25 = VP(t24)[1];
@@ -55702,14 +55898,14 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
         V t39 = l_more;
         if (!t39) break;
         {
-            V t41 = f_accept(l_p, vow_s[1211]);
+            V t41 = f_accept(l_p, vow_s[1221]);
             if (t41) {
                 V t42 = f_parse_expr(l_p);
                 V t43 = vlist_push(l_pre, t42);
                 l_pre = t43;
                 goto done_t40;
             }
-            V t44 = f_accept(l_p, vow_s[1212]);
+            V t44 = f_accept(l_p, vow_s[1222]);
             if (t44) {
                 V t45 = f_parse_expr(l_p);
                 V t46 = vlist_push(l_post, t45);
@@ -55717,7 +55913,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                 goto done_t40;
             }
             V t47 = (*l_p);
-            V t48 = f_is_tok(t47, vow_s[1213]);
+            V t48 = f_is_tok(t47, vow_s[1223]);
             if (t48) {
                 V t49 = f_advance(l_p);
                 V l_k = t49;
@@ -55726,7 +55922,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                     if (t51) {
                         V t52 = l_k;
                         V t53 = VP(t52)[3];
-                        V t54 = f_diag(t53, vow_s[1214]);
+                        V t54 = f_diag(t53, vow_s[1224]);
                         V t55 = f_fail(l_p, t54);
                         (void)t55;
                         vdrop(t54);
@@ -55738,7 +55934,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                     if (t58) {
                         V t59 = l_k;
                         V t60 = VP(t59)[3];
-                        V t61 = f_diag(t60, vow_s[1215]);
+                        V t61 = f_diag(t60, vow_s[1225]);
                         V t62 = f_fail(l_p, t61);
                         (void)t62;
                         vdrop(t61);
@@ -55772,7 +55968,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                 V t76 = (V)!vstr_eq(t73, t75);
                 V l_had_symbol = t76;
                 l_more = 0;
-                V t77 = f_extern_clause(l_p, vow_s[1216]);
+                V t77 = f_extern_clause(l_p, vow_s[1226]);
                 V t78 = t77;
                 V t79 = VP(t78)[0];
                 if (t79 == 1) {
@@ -55780,7 +55976,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                     V t81 = l_had_symbol;
                     if (t81) {
                         V t82 = l_at;
-                        V t83 = f_diag(t82, vow_s[1217]);
+                        V t83 = f_diag(t82, vow_s[1227]);
                         V t84 = f_fail(l_p, t83);
                         (void)t84;
                         vdrop(t83);
@@ -55800,7 +55996,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                 vow_panic("unreachable: corrupt enum tag");
                 done_t80: ;
                 vdrop(t78);
-                V t87 = f_extern_clause(l_p, vow_s[1218]);
+                V t87 = f_extern_clause(l_p, vow_s[1228]);
                 V t88 = t87;
                 V t89 = VP(t88)[0];
                 if (t89 == 1) {
@@ -55808,7 +56004,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                     V t91 = l_had_header;
                     if (t91) {
                         V t92 = l_at;
-                        V t93 = f_diag(t92, vow_s[1219]);
+                        V t93 = f_diag(t92, vow_s[1229]);
                         V t94 = f_fail(l_p, t93);
                         (void)t94;
                         vdrop(t93);
@@ -55828,7 +56024,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                 vow_panic("unreachable: corrupt enum tag");
                 done_t90: ;
                 vdrop(t88);
-                V t97 = f_extern_clause(l_p, vow_s[1220]);
+                V t97 = f_extern_clause(l_p, vow_s[1230]);
                 V t98 = t97;
                 V t99 = VP(t98)[0];
                 if (t99 == 1) {
@@ -55850,7 +56046,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                 vow_panic("unreachable: corrupt enum tag");
                 done_t100: ;
                 vdrop(t98);
-                V t105 = f_extern_clause(l_p, vow_s[1221]);
+                V t105 = f_extern_clause(l_p, vow_s[1231]);
                 V t106 = t105;
                 V t107 = VP(t106)[0];
                 if (t107 == 1) {
@@ -55892,7 +56088,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
             V t120 = (V)(VI(t119) > VI((V)INT64_C(0)));
             if (t120) {
                 V t121 = l_start;
-                V t122 = f_diag(t121, vow_s[1222]);
+                V t122 = f_diag(t121, vow_s[1232]);
                 V t123 = f_fail(l_p, t122);
                 (void)t123;
                 vdrop(t122);
@@ -55905,10 +56101,10 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
                 V t127 = VP(t126)[3];
                 V t128 = l_name;
                 V t129 = VP(t128)[1];
-                vdup(vow_s[1223]);
-                V t130 = vstr_append_n(vow_s[1223], 2, (V[]){t129, vow_s[120]});
+                vdup(vow_s[1233]);
+                V t130 = vstr_append_n(vow_s[1233], 2, (V[]){t129, vow_s[120]});
                 V t131 = f_diag(t127, t130);
-                V t132 = f_with_note(t131, vow_s[1224]);
+                V t132 = f_with_note(t131, vow_s[1234]);
                 V t133 = f_fail(l_p, t132);
                 (void)t133;
                 vdrop(t132);
@@ -55920,7 +56116,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
         done_t117: ;
         vdrop(l_t);
     } else {
-        V t134 = f_expect(l_p, vow_s[19], vow_s[1225]);
+        V t134 = f_expect(l_p, vow_s[19], vow_s[1235]);
         (void)t134;
         vdrop(t134);
         V t135 = l_ret_kind;
@@ -55936,7 +56132,7 @@ static V f_parse_fn(V * l_p, V l_is_extern) {
     V t138 = l_name;
     V t139 = VP(t138)[1];
     V t140 = l_start;
-    V t141 = f_close_block(l_p, vow_s[1165], t139, t140);
+    V t141 = f_close_block(l_p, vow_s[1175], t139, t140);
     (void)t141;
     V t142 = l_name;
     V t143 = VP(t142)[1];
@@ -56017,7 +56213,7 @@ static V f_parse_struct(V * l_p) {
     vdup(t2);
     V l_start = t2;
     vdrop(t1);
-    V t3 = f_ident(l_p, vow_s[1226]);
+    V t3 = f_ident(l_p, vow_s[1236]);
     V l_name = t3;
     V t4 = vlist_empty(1);
     V l_eq = t4;
@@ -56025,7 +56221,7 @@ static V f_parse_struct(V * l_p) {
     V l_ord = t5;
     V t6 = f_parse_tparams(l_p, &l_eq, &l_ord);
     V l_tparams = t6;
-    V t7 = f_parse_fields(l_p, vow_s[1161], 1);
+    V t7 = f_parse_fields(l_p, vow_s[1171], 1);
     V l_fields = t7;
     V t8 = l_name;
     V t9 = VP(t8)[1];
@@ -56069,12 +56265,12 @@ static V f_parse_struct(V * l_p) {
 }
 
 static V f_parse_enum(V * l_p) {
-    V t1 = f_expect(l_p, vow_s[768], vow_s[27]);
+    V t1 = f_expect(l_p, vow_s[775], vow_s[27]);
     V t2 = VP(t1)[3];
     vdup(t2);
     V l_start = t2;
     vdrop(t1);
-    V t3 = f_ident(l_p, vow_s[1227]);
+    V t3 = f_ident(l_p, vow_s[1237]);
     V l_name = t3;
     V t4 = vlist_empty(1);
     V l_eq = t4;
@@ -56086,10 +56282,10 @@ static V f_parse_enum(V * l_p) {
     V l_variants = t7;
     for (;;) {
         V t8 = (*l_p);
-        V t9 = f_is_tok(t8, vow_s[1161]);
+        V t9 = f_is_tok(t8, vow_s[1171]);
         V t10 = (V)!t9;
         if (!t10) break;
-        V t11 = f_ident(l_p, vow_s[1228]);
+        V t11 = f_ident(l_p, vow_s[1238]);
         V l_v = t11;
         V t12 = vlist_empty(1);
         V l_fields = t12;
@@ -56098,7 +56294,7 @@ static V f_parse_enum(V * l_p) {
             V t14 = f_parse_fields(l_p, vow_s[143], 1);
             vdrop(l_fields);
             l_fields = t14;
-            V t15 = f_expect(l_p, vow_s[143], vow_s[1229]);
+            V t15 = f_expect(l_p, vow_s[143], vow_s[1239]);
             (void)t15;
             vdrop(t15);
         }
@@ -56129,7 +56325,7 @@ static V f_parse_enum(V * l_p) {
     V t25 = l_name;
     V t26 = VP(t25)[1];
     V t27 = l_start;
-    V t28 = f_close_block(l_p, vow_s[768], t26, t27);
+    V t28 = f_close_block(l_p, vow_s[775], t26, t27);
     (void)t28;
     V t29 = l_name;
     V t30 = VP(t29)[1];
@@ -56173,25 +56369,25 @@ static V f_at_block_end(V l_p) {
     V l_t = t2;
     V t3 = l_t;
     V t4 = VP(t3)[0];
-    V t5 = (V)vstr_eq(t4, vow_s[1145]);
+    V t5 = (V)vstr_eq(t4, vow_s[1155]);
     if (t5) {
         vdrop(l_t);
         return 1;
     }
     V t6 = l_t;
     V t7 = VP(t6)[0];
-    V t8 = (V)vstr_eq(t7, vow_s[1151]);
+    V t8 = (V)vstr_eq(t7, vow_s[1161]);
     V t9 = t8;
     if (t8) {
         V t10 = vlist_empty(1);
-        vdup(vow_s[1161]);
-        t10 = vlist_push(t10, vow_s[1161]);
-        vdup(vow_s[1029]);
-        t10 = vlist_push(t10, vow_s[1029]);
-        vdup(vow_s[1027]);
-        t10 = vlist_push(t10, vow_s[1027]);
-        vdup(vow_s[1230]);
-        t10 = vlist_push(t10, vow_s[1230]);
+        vdup(vow_s[1171]);
+        t10 = vlist_push(t10, vow_s[1171]);
+        vdup(vow_s[1038]);
+        t10 = vlist_push(t10, vow_s[1038]);
+        vdup(vow_s[1036]);
+        t10 = vlist_push(t10, vow_s[1036]);
+        vdup(vow_s[1240]);
+        t10 = vlist_push(t10, vow_s[1240]);
         V t11 = l_t;
         V t12 = VP(t11)[1];
         V t13 = f_contains_str(t10, t12);
@@ -56215,7 +56411,7 @@ static V f_parse_block(V * l_p) {
         V t6 = vdup((*l_p));
         V t7 = f_peek(t6);
         V t8 = VP(t7)[3];
-        V t9 = f_too_deep(l_p, t8, vow_s[1231], vow_s[1232]);
+        V t9 = f_too_deep(l_p, t8, vow_s[1241], vow_s[1242]);
         (void)t9;
         vdrop(t7);
         vdrop(t6);
@@ -56299,27 +56495,27 @@ static V f_parse_block(V * l_p) {
 
 static V f_parse_value(V * l_p) {
     V t1 = (*l_p);
-    V t2 = f_is_tok(t1, vow_s[1233]);
+    V t2 = f_is_tok(t1, vow_s[1243]);
     if (t2) {
         V t3 = f_advance(l_p);
         V l_t = t3;
         V t4 = (*l_p);
         V t5 = VP(t4)[4];
-        V t6 = (V)!vstr_eq(t5, vow_s[844]);
+        V t6 = (V)!vstr_eq(t5, vow_s[851]);
         V t7 = t6;
         if (t6) {
             V t8 = (*l_p);
             V t9 = VP(t8)[4];
-            V t10 = (V)!vstr_eq(t9, vow_s[724]);
+            V t10 = (V)!vstr_eq(t9, vow_s[731]);
             t7 = t10;
         }
         if (t7) {
             V t11 = l_t;
             V t12 = VP(t11)[3];
-            V t13 = f_diag(t12, vow_s[1234]);
+            V t13 = f_diag(t12, vow_s[1244]);
             V l_d = t13;
             V t14 = l_d;
-            V t15 = f_with_note(t14, vow_s[1235]);
+            V t15 = f_with_note(t14, vow_s[1245]);
             V t16 = f_fail(l_p, t15);
             (void)t16;
             vdrop(t15);
@@ -56342,15 +56538,15 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
     V l_n = t3;
     V t4 = l_n;
     vdup(t4);
-    V t5 = vstr_append(t4, vow_s[1233]);
+    V t5 = vstr_append(t4, vow_s[1243]);
     V l_tmp = t5;
     V t6 = l_n;
     vdup(t6);
-    V t7 = vstr_append(t6, vow_s[1236]);
+    V t7 = vstr_append(t6, vow_s[1246]);
     V l_errn = t7;
     V t8 = l_n;
     vdup(t8);
-    V t9 = vstr_append(t8, vow_s[1237]);
+    V t9 = vstr_append(t8, vow_s[1247]);
     V l_valn = t9;
     V t10 = l_s;
     V t11 = VP(t10)[0];
@@ -56480,10 +56676,10 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
     V l_scrut = t57;
     vdrop(t56);
     V t58 = vlist_empty(1);
-    vdup(vow_s[704]);
+    vdup(vow_s[711]);
     V t59 = vow_fields(3, UINT64_C(6));
     VP(t59)[0] = 2;
-    VP(t59)[1] = vow_s[704];
+    VP(t59)[1] = vow_s[711];
     VP(t59)[2] = t58;
     V t60 = vlist_empty(1);
     V t61 = l_s;
@@ -56494,18 +56690,18 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
     VP(t63)[1] = t60;
     VP(t63)[2] = t62;
     V l_fail_case = t63;
-    vdup(vow_s[705]);
-    V l_ok_name = vow_s[705];
+    vdup(vow_s[712]);
+    V l_ok_name = vow_s[712];
     V t64 = (*l_p);
     V t65 = VP(t64)[4];
-    V t66 = (V)vstr_eq(t65, vow_s[844]);
+    V t66 = (V)vstr_eq(t65, vow_s[851]);
     if (t66) {
         V t67 = l_s;
         V t68 = VP(t67)[0];
-        vdup(vow_s[844]);
+        vdup(vow_s[851]);
         V t69 = vow_fields(2, UINT64_C(2));
         VP(t69)[0] = 4;
-        VP(t69)[1] = vow_s[844];
+        VP(t69)[1] = vow_s[851];
         V t70 = f_mk(l_p, t68, t69);
         V l_tn = t70;
         vdrop(t69);
@@ -56513,11 +56709,11 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
         V t72 = VP(t71)[0];
         V t73 = l_tn;
         vdup(t73);
-        vdup(vow_s[843]);
+        vdup(vow_s[850]);
         V t74 = vow_fields(3, UINT64_C(6));
         VP(t74)[0] = 12;
         VP(t74)[1] = t73;
-        VP(t74)[2] = vow_s[843];
+        VP(t74)[2] = vow_s[850];
         V t75 = f_mk(l_p, t72, t74);
         V l_ctor = t75;
         vdrop(t74);
@@ -56538,11 +56734,11 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
         V t85 = l_ev;
         V t86 = l_s;
         V t87 = VP(t86)[0];
-        vdup(vow_s[846]);
+        vdup(vow_s[853]);
         vdup(t85);
         vdup(t87);
         V t88 = vow_fields(4, UINT64_C(13));
-        VP(t88)[0] = vow_s[846];
+        VP(t88)[0] = vow_s[853];
         VP(t88)[1] = 0;
         VP(t88)[2] = t85;
         VP(t88)[3] = t87;
@@ -56572,16 +56768,16 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
         V l_ret = t96;
         V t97 = vlist_empty(1);
         V t98 = l_errn;
-        vdup(vow_s[846]);
+        vdup(vow_s[853]);
         vdup(t98);
         V t99 = vow_fields(2, UINT64_C(3));
-        VP(t99)[0] = vow_s[846];
+        VP(t99)[0] = vow_s[853];
         VP(t99)[1] = t98;
         t97 = vlist_push(t97, t99);
-        vdup(vow_s[843]);
+        vdup(vow_s[850]);
         V t100 = vow_fields(3, UINT64_C(6));
         VP(t100)[0] = 2;
-        VP(t100)[1] = vow_s[843];
+        VP(t100)[1] = vow_s[850];
         VP(t100)[2] = t97;
         V t101 = vlist_empty(1);
         V t102 = l_ret;
@@ -56596,9 +56792,9 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
         VP(t105)[2] = t104;
         vdrop(l_fail_case);
         l_fail_case = t105;
-        vdup(vow_s[845]);
+        vdup(vow_s[852]);
         vdrop(l_ok_name);
-        l_ok_name = vow_s[845];
+        l_ok_name = vow_s[852];
         vdrop(l_ret);
         vdrop(l_call);
         vdrop(l_ev);
@@ -56607,10 +56803,10 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
     } else {
         V t106 = l_s;
         V t107 = VP(t106)[0];
-        vdup(vow_s[724]);
+        vdup(vow_s[731]);
         V t108 = vow_fields(2, UINT64_C(2));
         VP(t108)[0] = 4;
-        VP(t108)[1] = vow_s[724];
+        VP(t108)[1] = vow_s[731];
         V t109 = f_mk(l_p, t107, t108);
         V l_tn = t109;
         vdrop(t108);
@@ -56618,11 +56814,11 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
         V t111 = VP(t110)[0];
         V t112 = l_tn;
         vdup(t112);
-        vdup(vow_s[704]);
+        vdup(vow_s[711]);
         V t113 = vow_fields(3, UINT64_C(6));
         VP(t113)[0] = 12;
         VP(t113)[1] = t112;
-        VP(t113)[2] = vow_s[704];
+        VP(t113)[2] = vow_s[711];
         V t114 = f_mk(l_p, t111, t113);
         V l_none = t114;
         vdrop(t113);
@@ -56752,7 +56948,7 @@ static V f_desugar_try(V * l_p, V l_s, V l_rest) {
 static V f_parse_invariants(V * l_p) {
     V t1 = vlist_empty(1);
     V l_invs = t1;
-    V t2 = f_accept(l_p, vow_s[1238]);
+    V t2 = f_accept(l_p, vow_s[1248]);
     V l_more = t2;
     for (;;) {
         V t3 = l_more;
@@ -56760,7 +56956,7 @@ static V f_parse_invariants(V * l_p) {
         V t4 = f_parse_expr(l_p);
         V t5 = vlist_push(l_invs, t4);
         l_invs = t5;
-        V t6 = f_accept(l_p, vow_s[1238]);
+        V t6 = f_accept(l_p, vow_s[1248]);
         l_more = t6;
     }
     V t7 = l_invs;
@@ -56774,49 +56970,49 @@ static V f_parse_invariants(V * l_p) {
 static V f_bare_return_follower(V l_t) {
     V t1 = l_t;
     V t2 = VP(t1)[0];
-    V t3 = (V)vstr_eq(t2, vow_s[1145]);
+    V t3 = (V)vstr_eq(t2, vow_s[1155]);
     if (t3) {
         return 1;
     }
     V t4 = vlist_empty(1);
-    vdup(vow_s[1161]);
-    t4 = vlist_push(t4, vow_s[1161]);
-    vdup(vow_s[1029]);
-    t4 = vlist_push(t4, vow_s[1029]);
-    vdup(vow_s[1027]);
-    t4 = vlist_push(t4, vow_s[1027]);
-    vdup(vow_s[1230]);
-    t4 = vlist_push(t4, vow_s[1230]);
-    vdup(vow_s[1024]);
-    t4 = vlist_push(t4, vow_s[1024]);
-    vdup(vow_s[226]);
-    t4 = vlist_push(t4, vow_s[226]);
-    vdup(vow_s[1239]);
-    t4 = vlist_push(t4, vow_s[1239]);
-    vdup(vow_s[1026]);
-    t4 = vlist_push(t4, vow_s[1026]);
-    vdup(vow_s[176]);
-    t4 = vlist_push(t4, vow_s[176]);
+    vdup(vow_s[1171]);
+    t4 = vlist_push(t4, vow_s[1171]);
+    vdup(vow_s[1038]);
+    t4 = vlist_push(t4, vow_s[1038]);
+    vdup(vow_s[1036]);
+    t4 = vlist_push(t4, vow_s[1036]);
     vdup(vow_s[1240]);
     t4 = vlist_push(t4, vow_s[1240]);
-    vdup(vow_s[1241]);
-    t4 = vlist_push(t4, vow_s[1241]);
-    vdup(vow_s[1242]);
-    t4 = vlist_push(t4, vow_s[1242]);
-    vdup(vow_s[1243]);
-    t4 = vlist_push(t4, vow_s[1243]);
+    vdup(vow_s[1033]);
+    t4 = vlist_push(t4, vow_s[1033]);
+    vdup(vow_s[226]);
+    t4 = vlist_push(t4, vow_s[226]);
+    vdup(vow_s[1249]);
+    t4 = vlist_push(t4, vow_s[1249]);
+    vdup(vow_s[1035]);
+    t4 = vlist_push(t4, vow_s[1035]);
+    vdup(vow_s[176]);
+    t4 = vlist_push(t4, vow_s[176]);
+    vdup(vow_s[1250]);
+    t4 = vlist_push(t4, vow_s[1250]);
+    vdup(vow_s[1251]);
+    t4 = vlist_push(t4, vow_s[1251]);
+    vdup(vow_s[1252]);
+    t4 = vlist_push(t4, vow_s[1252]);
+    vdup(vow_s[1253]);
+    t4 = vlist_push(t4, vow_s[1253]);
     vdup(vow_s[2]);
     t4 = vlist_push(t4, vow_s[2]);
-    vdup(vow_s[1041]);
-    t4 = vlist_push(t4, vow_s[1041]);
-    vdup(vow_s[1042]);
-    t4 = vlist_push(t4, vow_s[1042]);
-    vdup(vow_s[1233]);
-    t4 = vlist_push(t4, vow_s[1233]);
+    vdup(vow_s[1050]);
+    t4 = vlist_push(t4, vow_s[1050]);
+    vdup(vow_s[1051]);
+    t4 = vlist_push(t4, vow_s[1051]);
+    vdup(vow_s[1243]);
+    t4 = vlist_push(t4, vow_s[1243]);
     V l_stops = t4;
     V t5 = l_t;
     V t6 = VP(t5)[0];
-    V t7 = (V)vstr_eq(t6, vow_s[1151]);
+    V t7 = (V)vstr_eq(t6, vow_s[1161]);
     V t8 = t7;
     if (t7) {
         V t9 = l_stops;
@@ -57043,10 +57239,10 @@ static V f_path_value(V * l_p, V l_name, V l_steps, V l_value) {
             if (t15) {
                 V t16 = l_st;
                 V t17 = VP(t16)[2];
-                vdup(vow_s[931]);
+                vdup(vow_s[938]);
                 V t18 = vow_fields(2, UINT64_C(2));
                 VP(t18)[0] = 4;
-                VP(t18)[1] = vow_s[931];
+                VP(t18)[1] = vow_s[938];
                 V t19 = f_mk(l_p, t17, t18);
                 V l_f = t19;
                 vdrop(t18);
@@ -57150,7 +57346,7 @@ static V f_path_value(V * l_p, V l_name, V l_steps, V l_value) {
 }
 
 static V f_parse_set(V * l_p, V l_pos) {
-    V t1 = f_ident(l_p, vow_s[1244]);
+    V t1 = f_ident(l_p, vow_s[1254]);
     V l_name = t1;
     V t2 = vlist_empty(1);
     V l_steps = t2;
@@ -57171,7 +57367,7 @@ static V f_parse_set(V * l_p, V l_pos) {
             if (t10) {
                 V t11 = f_advance(l_p);
                 V l_dot = t11;
-                V t12 = f_label(l_p, vow_s[1185]);
+                V t12 = f_label(l_p, vow_s[1195]);
                 V l_f = t12;
                 V t13 = l_f;
                 V t14 = VP(t13)[1];
@@ -57197,13 +57393,13 @@ static V f_parse_set(V * l_p, V l_pos) {
                 goto done_t8;
             }
             V t23 = (*l_p);
-            V t24 = f_is_tok(t23, vow_s[1008]);
+            V t24 = f_is_tok(t23, vow_s[1017]);
             if (t24) {
                 V t25 = f_advance(l_p);
                 V l_open = t25;
                 V t26 = f_parse_expr(l_p);
                 V l_at = t26;
-                V t27 = f_expect(l_p, vow_s[199], vow_s[1245]);
+                V t27 = f_expect(l_p, vow_s[199], vow_s[1255]);
                 V l_close = t27;
                 V t28 = l_at;
                 V t29 = l_open;
@@ -57226,7 +57422,7 @@ static V f_parse_set(V * l_p, V l_pos) {
         }
         done_t8: ;
     }
-    V t33 = f_expect(l_p, vow_s[1174], vow_s[1246]);
+    V t33 = f_expect(l_p, vow_s[1184], vow_s[1256]);
     V l_eq = t33;
     V t34 = f_parse_value(l_p);
     V l_value = t34;
@@ -57358,7 +57554,7 @@ static V f_parse_set(V * l_p, V l_pos) {
         V t93 = (*l_p);
         V t94 = VP(t93)[2];
         V t95 = vint_to_str(t94);
-        V t96 = vstr_append(t95, vow_s[1239]);
+        V t96 = vstr_append(t95, vow_s[1249]);
         V l_tmp = t96;
         V t97 = l_value;
         V t98 = VP(t97)[1];
@@ -57472,7 +57668,7 @@ static V f_parse_stmt(V * l_p) {
     V l_pos = t4;
     V t5 = l_t;
     V t6 = VP(t5)[0];
-    V t7 = (V)!vstr_eq(t6, vow_s[1151]);
+    V t7 = (V)!vstr_eq(t6, vow_s[1161]);
     if (t7) {
         V t8 = l_pos;
         V t9 = f_expr_stmt(l_p);
@@ -57486,7 +57682,7 @@ static V f_parse_stmt(V * l_p) {
     }
     V t11 = l_t;
     V t12 = VP(t11)[1];
-    if (vstr_eq(t12, vow_s[1024])) {
+    if (vstr_eq(t12, vow_s[1033])) {
         V t14 = f_parse_let(l_p, 0);
         vdrop(l_pos);
         vdrop(l_t);
@@ -57500,7 +57696,7 @@ static V f_parse_stmt(V * l_p) {
         return t15;
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1239])) {
+    if (vstr_eq(t12, vow_s[1249])) {
         V t16 = f_advance(l_p);
         V l_k = t16;
         V t17 = l_pos;
@@ -57512,7 +57708,7 @@ static V f_parse_stmt(V * l_p) {
         vdrop(l_k);
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1026])) {
+    if (vstr_eq(t12, vow_s[1035])) {
         V t19 = f_advance(l_p);
         V l_k = t19;
         V t20 = (*l_p);
@@ -57520,7 +57716,7 @@ static V f_parse_stmt(V * l_p) {
         V l_nx = t21;
         V t22 = l_nx;
         V t23 = VP(t22)[0];
-        V t24 = (V)vstr_eq(t23, vow_s[1151]);
+        V t24 = (V)vstr_eq(t23, vow_s[1161]);
         V t25 = t24;
         if (t24) {
             V t26 = l_nx;
@@ -57530,7 +57726,7 @@ static V f_parse_stmt(V * l_p) {
             if (!t29) {
                 V t30 = l_nx;
                 V t31 = VP(t30)[1];
-                V t32 = (V)vstr_eq(t31, vow_s[1242]);
+                V t32 = (V)vstr_eq(t31, vow_s[1252]);
                 t29 = t32;
             }
             t25 = t29;
@@ -57598,7 +57794,7 @@ static V f_parse_stmt(V * l_p) {
         V l_arms = t55;
         V t56 = f_parse_expr(l_p);
         V l_c = t56;
-        V t57 = f_expect(l_p, vow_s[1247], vow_s[1248]);
+        V t57 = f_expect(l_p, vow_s[1257], vow_s[1258]);
         V l_th = t57;
         V t58 = (*l_p);
         V t59 = VP(t58)[9];
@@ -57621,11 +57817,11 @@ static V f_parse_stmt(V * l_p) {
             V t67 = l_more;
             if (!t67) break;
             {
-                V t69 = f_accept(l_p, vow_s[1027]);
+                V t69 = f_accept(l_p, vow_s[1036]);
                 if (t69) {
                     V t70 = f_parse_expr(l_p);
                     V l_c2 = t70;
-                    V t71 = f_expect(l_p, vow_s[1247], vow_s[1249]);
+                    V t71 = f_expect(l_p, vow_s[1257], vow_s[1259]);
                     (void)t71;
                     vdrop(t71);
                     V t72 = l_c2;
@@ -57639,7 +57835,7 @@ static V f_parse_stmt(V * l_p) {
                     vdrop(l_c2);
                     goto done_t68;
                 }
-                V t76 = f_accept(l_p, vow_s[1029]);
+                V t76 = f_accept(l_p, vow_s[1038]);
                 if (t76) {
                     V t77 = f_parse_block(l_p);
                     V t78 = vow_fields(2, UINT64_C(2));
@@ -57691,7 +57887,7 @@ static V f_parse_stmt(V * l_p) {
         vdrop(l_k);
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1240])) {
+    if (vstr_eq(t12, vow_s[1250])) {
         V t90 = f_advance(l_p);
         V l_k = t90;
         V t91 = f_parse_expr(l_p);
@@ -57700,18 +57896,18 @@ static V f_parse_stmt(V * l_p) {
         V l_invs = t92;
         V t93 = vlist_empty(1);
         V l_dec = t93;
-        V t94 = f_accept(l_p, vow_s[1213]);
+        V t94 = f_accept(l_p, vow_s[1223]);
         if (t94) {
             V t95 = f_parse_measure(l_p);
             vdrop(l_dec);
             l_dec = t95;
         }
-        V t96 = f_expect(l_p, vow_s[19], vow_s[1250]);
+        V t96 = f_expect(l_p, vow_s[19], vow_s[1260]);
         V l_d = t96;
         V t97 = f_parse_block(l_p);
         V l_body = t97;
         V t98 = l_pos;
-        V t99 = f_close_block(l_p, vow_s[1240], vow_s[27], t98);
+        V t99 = f_close_block(l_p, vow_s[1250], vow_s[27], t98);
         (void)t99;
         V t100 = l_pos;
         V t101 = l_cond;
@@ -57749,19 +57945,19 @@ static V f_parse_stmt(V * l_p) {
         vdrop(l_k);
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1241])) {
+    if (vstr_eq(t12, vow_s[1251])) {
         V t107 = f_advance(l_p);
         V l_k = t107;
-        V t108 = f_ident(l_p, vow_s[1251]);
+        V t108 = f_ident(l_p, vow_s[1261]);
         V l_v = t108;
-        V t109 = f_expect(l_p, vow_s[1252], vow_s[1253]);
+        V t109 = f_expect(l_p, vow_s[1262], vow_s[1263]);
         (void)t109;
         vdrop(t109);
         V t110 = f_parse_expr(l_p);
         V l_first = t110;
         V t111 = vow_variant0(0);
         V l_hi = t111;
-        V t112 = f_accept(l_p, vow_s[1014]);
+        V t112 = f_accept(l_p, vow_s[1023]);
         if (t112) {
             V t113 = f_parse_expr(l_p);
             V t114 = vow_fields(2, UINT64_C(2));
@@ -57772,13 +57968,13 @@ static V f_parse_stmt(V * l_p) {
         }
         V t115 = f_parse_invariants(l_p);
         V l_invs = t115;
-        V t116 = f_expect(l_p, vow_s[19], vow_s[1254]);
+        V t116 = f_expect(l_p, vow_s[19], vow_s[1264]);
         (void)t116;
         vdrop(t116);
         V t117 = f_parse_block(l_p);
         V l_body = t117;
         V t118 = l_pos;
-        V t119 = f_close_block(l_p, vow_s[1241], vow_s[27], t118);
+        V t119 = f_close_block(l_p, vow_s[1251], vow_s[27], t118);
         (void)t119;
         V t120 = l_hi;
         vdup(t120);
@@ -57865,7 +58061,7 @@ static V f_parse_stmt(V * l_p) {
         vdrop(l_k);
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1242])) {
+    if (vstr_eq(t12, vow_s[1252])) {
         V t141 = f_advance(l_p);
         V l_k = t141;
         V t142 = f_parse_expr(l_p);
@@ -57874,7 +58070,7 @@ static V f_parse_stmt(V * l_p) {
         V l_cases = t143;
         for (;;) {
             V t144 = (*l_p);
-            V t145 = f_is_tok(t144, vow_s[1230]);
+            V t145 = f_is_tok(t144, vow_s[1240]);
             if (!t145) break;
             V t146 = f_advance(l_p);
             V t147 = VP(t146)[3];
@@ -57883,7 +58079,7 @@ static V f_parse_stmt(V * l_p) {
             vdrop(t146);
             V t148 = f_parse_pattern(l_p);
             V l_pat = t148;
-            V t149 = f_expect(l_p, vow_s[1247], vow_s[1255]);
+            V t149 = f_expect(l_p, vow_s[1257], vow_s[1265]);
             (void)t149;
             vdrop(t149);
             V t150 = f_parse_block(l_p);
@@ -57906,7 +58102,7 @@ static V f_parse_stmt(V * l_p) {
         }
         V t156 = vow_variant0(0);
         V l_els = t156;
-        V t157 = f_accept(l_p, vow_s[1029]);
+        V t157 = f_accept(l_p, vow_s[1038]);
         if (t157) {
             V t158 = f_parse_block(l_p);
             V t159 = vow_fields(2, UINT64_C(2));
@@ -57916,7 +58112,7 @@ static V f_parse_stmt(V * l_p) {
             l_els = t159;
         }
         V t160 = l_pos;
-        V t161 = f_close_block(l_p, vow_s[1242], vow_s[27], t160);
+        V t161 = f_close_block(l_p, vow_s[1252], vow_s[27], t160);
         (void)t161;
         V t162 = l_pos;
         V t163 = l_scrut;
@@ -57947,7 +58143,7 @@ static V f_parse_stmt(V * l_p) {
         vdrop(l_k);
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1243])) {
+    if (vstr_eq(t12, vow_s[1253])) {
         V t168 = f_advance(l_p);
         V l_k = t168;
         V t169 = l_pos;
@@ -57985,7 +58181,7 @@ static V f_parse_stmt(V * l_p) {
         vdrop(l_k);
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1041])) {
+    if (vstr_eq(t12, vow_s[1050])) {
         V t178 = f_advance(l_p);
         V l_k = t178;
         V t179 = l_pos;
@@ -58001,7 +58197,7 @@ static V f_parse_stmt(V * l_p) {
         vdrop(l_k);
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1042])) {
+    if (vstr_eq(t12, vow_s[1051])) {
         V t182 = f_advance(l_p);
         (void)t182;
         vdrop(t182);
@@ -58016,7 +58212,7 @@ static V f_parse_stmt(V * l_p) {
         return t185;
         goto done_t13;
     }
-    if (vstr_eq(t12, vow_s[1233])) {
+    if (vstr_eq(t12, vow_s[1243])) {
         V t186 = f_parse_value(l_p);
         V l_e = t186;
         V t187 = l_e;
@@ -58030,7 +58226,7 @@ static V f_parse_stmt(V * l_p) {
         {
             V t191 = l_e;
             V t192 = VP(t191)[1];
-            V t193 = f_diag(t192, vow_s[1256]);
+            V t193 = f_diag(t192, vow_s[1266]);
             V t194 = f_fail(l_p, t193);
             (void)t194;
             vdrop(t193);
@@ -58088,7 +58284,7 @@ static V f_parse_let_fields(V * l_p, V l_pos, V l_mutable) {
             t5 = t8;
         }
         if (!t5) break;
-        V t9 = f_label(l_p, vow_s[1191]);
+        V t9 = f_label(l_p, vow_s[1201]);
         V l_f = t9;
         V t10 = l_f;
         vdup(t10);
@@ -58096,29 +58292,29 @@ static V f_parse_let_fields(V * l_p, V l_pos, V l_mutable) {
         {
             V t12 = f_accept(l_p, vow_s[200]);
             if (t12) {
-                V t13 = f_ident(l_p, vow_s[1257]);
+                V t13 = f_ident(l_p, vow_s[1267]);
                 vdrop(l_b);
                 l_b = t13;
                 goto done_t11;
             }
             V t14 = l_f;
             V t15 = VP(t14)[0];
-            V t16 = (V)!vstr_eq(t15, vow_s[1155]);
+            V t16 = (V)!vstr_eq(t15, vow_s[1165]);
             if (t16) {
                 V t17 = l_f;
                 V t18 = VP(t17)[3];
                 V t19 = l_f;
                 V t20 = VP(t19)[1];
                 vdup(vow_s[120]);
-                V t21 = vstr_append_n(vow_s[120], 2, (V[]){t20, vow_s[1258]});
+                V t21 = vstr_append_n(vow_s[120], 2, (V[]){t20, vow_s[1268]});
                 V t22 = f_diag(t18, t21);
                 V l_d = t22;
                 vdrop(t21);
                 V t23 = l_d;
                 V t24 = l_f;
                 V t25 = VP(t24)[1];
-                vdup(vow_s[1259]);
-                V t26 = vstr_append_n(vow_s[1259], 2, (V[]){t25, vow_s[1260]});
+                vdup(vow_s[1269]);
+                V t26 = vstr_append_n(vow_s[1269], 2, (V[]){t25, vow_s[1270]});
                 V t27 = f_with_note(t23, t26);
                 V t28 = f_fail(l_p, t27);
                 (void)t28;
@@ -58150,16 +58346,16 @@ static V f_parse_let_fields(V * l_p, V l_pos, V l_mutable) {
         vdrop(l_b);
         vdrop(l_f);
     }
-    V t38 = f_expect(l_p, vow_s[143], vow_s[1261]);
+    V t38 = f_expect(l_p, vow_s[143], vow_s[1271]);
     V l_close = t38;
-    V t39 = f_expect(l_p, vow_s[1174], vow_s[1262]);
+    V t39 = f_expect(l_p, vow_s[1184], vow_s[1272]);
     V l_eq = t39;
     V t40 = f_parse_value(l_p);
     V l_value = t40;
     V t41 = (*l_p);
     V t42 = VP(t41)[2];
     V t43 = vint_to_str(t42);
-    V t44 = vstr_append(t43, vow_s[1263]);
+    V t44 = vstr_append(t43, vow_s[1273]);
     V l_tmp = t44;
     V t45 = vlist_empty(1);
     V l_after = t45;
@@ -58286,7 +58482,7 @@ static V f_parse_let(V * l_p, V l_mutable) {
         vdrop(l_pos);
         return t7;
     }
-    V t8 = f_ident(l_p, vow_s[1257]);
+    V t8 = f_ident(l_p, vow_s[1267]);
     V l_name = t8;
     V t9 = vow_variant0(0);
     V l_ty = t9;
@@ -58299,7 +58495,7 @@ static V f_parse_let(V * l_p, V l_mutable) {
         vdrop(l_ty);
         l_ty = t12;
     }
-    V t13 = f_expect(l_p, vow_s[1174], vow_s[1262]);
+    V t13 = f_expect(l_p, vow_s[1184], vow_s[1272]);
     (void)t13;
     vdrop(t13);
     V t14 = f_parse_value(l_p);
@@ -58356,10 +58552,10 @@ static V f_expr_stmt(V * l_p) {
     {
         V t8 = l_e;
         V t9 = VP(t8)[1];
-        V t10 = f_diag(t9, vow_s[1256]);
+        V t10 = f_diag(t9, vow_s[1266]);
         V l_d = t10;
         V t11 = l_d;
-        V t12 = f_with_note(t11, vow_s[1264]);
+        V t12 = f_with_note(t11, vow_s[1274]);
         V t13 = f_fail(l_p, t12);
         (void)t13;
         vdrop(t12);
@@ -58380,10 +58576,10 @@ static V f_expr_stmt(V * l_p) {
 
 static V f_too_big(V l_pos) {
     V t1 = l_pos;
-    V t2 = f_diag(t1, vow_s[1265]);
+    V t2 = f_diag(t1, vow_s[1275]);
     V l_d = t2;
     V t3 = l_d;
-    V t4 = f_with_note(t3, vow_s[1266]);
+    V t4 = f_with_note(t3, vow_s[1276]);
     vdrop(l_d);
     return t4;
     vdrop(l_d);
@@ -58423,7 +58619,7 @@ static V f_parse_pattern(V * l_p) {
     }
     V t17 = l_t;
     V t18 = VP(t17)[0];
-    V t19 = (V)vstr_eq(t18, vow_s[1150]);
+    V t19 = (V)vstr_eq(t18, vow_s[1160]);
     V t20 = t19;
     if (t19) {
         V t21 = l_t;
@@ -58474,7 +58670,7 @@ static V f_parse_pattern(V * l_p) {
     }
     V t41 = l_t;
     V t42 = VP(t41)[0];
-    V t43 = (V)vstr_eq(t42, vow_s[1147]);
+    V t43 = (V)vstr_eq(t42, vow_s[1157]);
     if (t43) {
         V t44 = f_advance(l_p);
         (void)t44;
@@ -58488,7 +58684,7 @@ static V f_parse_pattern(V * l_p) {
         vdrop(l_t);
         return t47;
     }
-    V t48 = f_ident(l_p, vow_s[1267]);
+    V t48 = f_ident(l_p, vow_s[1277]);
     V l_name = t48;
     V t49 = vlist_empty(1);
     V l_binds = t49;
@@ -58499,12 +58695,12 @@ static V f_parse_pattern(V * l_p) {
             V t52 = f_is_tok(t51, vow_s[143]);
             V t53 = (V)!t52;
             if (!t53) break;
-            V t54 = f_label(l_p, vow_s[1268]);
+            V t54 = f_label(l_p, vow_s[1278]);
             V l_f = t54;
-            V t55 = f_expect(l_p, vow_s[200], vow_s[1269]);
+            V t55 = f_expect(l_p, vow_s[200], vow_s[1279]);
             (void)t55;
             vdrop(t55);
-            V t56 = f_ident(l_p, vow_s[1270]);
+            V t56 = f_ident(l_p, vow_s[1280]);
             V l_b = t56;
             V t57 = l_f;
             V t58 = VP(t57)[1];
@@ -58527,7 +58723,7 @@ static V f_parse_pattern(V * l_p) {
             vdrop(l_b);
             vdrop(l_f);
         }
-        V t65 = f_expect(l_p, vow_s[143], vow_s[1271]);
+        V t65 = f_expect(l_p, vow_s[143], vow_s[1281]);
         (void)t65;
         vdrop(t65);
     }
@@ -58624,12 +58820,12 @@ static V f_parse_expr_ops(V * l_p, V l_ops) {
         V l_t = t9;
         V t10 = l_t;
         V t11 = VP(t10)[0];
-        V t12 = (V)vstr_eq(t11, vow_s[1150]);
+        V t12 = (V)vstr_eq(t11, vow_s[1160]);
         V t13 = t12;
         if (!t13) {
             V t14 = l_t;
             V t15 = VP(t14)[0];
-            V t16 = (V)vstr_eq(t15, vow_s[1151]);
+            V t16 = (V)vstr_eq(t15, vow_s[1161]);
             t13 = t16;
         }
         V t17 = t13;
@@ -58663,13 +58859,13 @@ static V f_parse_expr_ops(V * l_p, V l_ops) {
                 V t33 = VP(t32)[3];
                 V t34 = l_first;
                 V t35 = l_op;
-                vdup(vow_s[1272]);
-                V t36 = vstr_append_n(vow_s[1272], 4, (V[]){t34, vow_s[1273], t35, vow_s[1274]});
+                vdup(vow_s[1282]);
+                V t36 = vstr_append_n(vow_s[1282], 4, (V[]){t34, vow_s[1283], t35, vow_s[1284]});
                 V t37 = f_diag(t33, t36);
                 V l_d = t37;
                 vdrop(t36);
                 V t38 = l_d;
-                V t39 = f_with_note(t38, vow_s[1275]);
+                V t39 = f_with_note(t38, vow_s[1285]);
                 V t40 = f_fail(l_p, t39);
                 (void)t40;
                 vdrop(t39);
@@ -58693,7 +58889,7 @@ static V f_parse_expr_ops(V * l_p, V l_ops) {
                 V t47 = VP(t46)[3];
                 V t48 = l_op;
                 vdup(vow_s[120]);
-                V t49 = vstr_append_n(vow_s[120], 2, (V[]){t48, vow_s[1276]});
+                V t49 = vstr_append_n(vow_s[120], 2, (V[]){t48, vow_s[1286]});
                 V t50 = f_diag(t47, t49);
                 V t51 = f_fail(l_p, t50);
                 (void)t51;
@@ -58772,16 +58968,16 @@ static V f_bare_if(V * l_p, V l_op) {
         V t4 = f_peek(t3);
         V t5 = VP(t4)[3];
         V t6 = l_op;
-        vdup(vow_s[1277]);
-        V t7 = vstr_append_n(vow_s[1277], 2, (V[]){t6, vow_s[1278]});
+        vdup(vow_s[1287]);
+        V t7 = vstr_append_n(vow_s[1287], 2, (V[]){t6, vow_s[1288]});
         V t8 = f_diag(t5, t7);
         V l_d = t8;
         vdrop(t7);
         vdrop(t4);
         V t9 = l_d;
         V t10 = l_op;
-        vdup(vow_s[1279]);
-        V t11 = vstr_append_n(vow_s[1279], 2, (V[]){t10, vow_s[1280]});
+        vdup(vow_s[1289]);
+        V t11 = vstr_append_n(vow_s[1289], 2, (V[]){t10, vow_s[1290]});
         V t12 = f_with_note(t9, t11);
         V t13 = f_fail(l_p, t12);
         (void)t13;
@@ -58803,7 +58999,7 @@ static V f_parse_unary(V * l_p) {
     if (t6) {
         V t7 = l_t;
         V t8 = VP(t7)[3];
-        V t9 = f_too_deep(l_p, t8, vow_s[1281], vow_s[1282]);
+        V t9 = f_too_deep(l_p, t8, vow_s[1291], vow_s[1292]);
         (void)t9;
     }
     V t10 = (*l_p);
@@ -58830,7 +59026,7 @@ static V f_parse_unary(V * l_p) {
     {
         V t22 = l_t;
         V t23 = VP(t22)[0];
-        V t24 = (V)vstr_eq(t23, vow_s[1150]);
+        V t24 = (V)vstr_eq(t23, vow_s[1160]);
         V t25 = t24;
         if (t24) {
             V t26 = l_t;
@@ -58877,7 +59073,7 @@ static V f_parse_unary(V * l_p) {
         }
         V t46 = l_t;
         V t47 = VP(t46)[0];
-        V t48 = (V)vstr_eq(t47, vow_s[1150]);
+        V t48 = (V)vstr_eq(t47, vow_s[1160]);
         V t49 = t48;
         if (t48) {
             V t50 = l_t;
@@ -58889,12 +59085,12 @@ static V f_parse_unary(V * l_p) {
         if (!t53) {
             V t54 = l_t;
             V t55 = VP(t54)[0];
-            V t56 = (V)vstr_eq(t55, vow_s[1151]);
+            V t56 = (V)vstr_eq(t55, vow_s[1161]);
             V t57 = t56;
             if (t56) {
                 V t58 = l_t;
                 V t59 = VP(t58)[1];
-                V t60 = (V)vstr_eq(t59, vow_s[1011]);
+                V t60 = (V)vstr_eq(t59, vow_s[1020]);
                 t57 = t60;
             }
             t53 = t57;
@@ -58975,19 +59171,19 @@ static V f_parse_args(V * l_p) {
         V l_nx = t8;
         V t9 = l_t;
         V t10 = VP(t9)[0];
-        V t11 = (V)vstr_eq(t10, vow_s[1155]);
+        V t11 = (V)vstr_eq(t10, vow_s[1165]);
         V t12 = t11;
         if (!t12) {
             V t13 = l_t;
             V t14 = VP(t13)[0];
-            V t15 = (V)vstr_eq(t14, vow_s[1151]);
+            V t15 = (V)vstr_eq(t14, vow_s[1161]);
             t12 = t15;
         }
         V t16 = t12;
         if (t12) {
             V t17 = l_nx;
             V t18 = VP(t17)[0];
-            V t19 = (V)vstr_eq(t18, vow_s[1150]);
+            V t19 = (V)vstr_eq(t18, vow_s[1160]);
             t16 = t19;
         }
         V t20 = t16;
@@ -59014,7 +59210,7 @@ static V f_parse_args(V * l_p) {
             vdrop(l_name);
             l_name = t28;
         }
-        V t29 = f_accept(l_p, vow_s[1194]);
+        V t29 = f_accept(l_p, vow_s[1204]);
         V l_io = t29;
         V t30 = vneg((V)INT64_C(1));
         V t31 = l_t;
@@ -59030,7 +59226,7 @@ static V f_parse_args(V * l_p) {
         V l_value = t34;
         V t35 = l_io;
         if (t35) {
-            V t36 = f_ident(l_p, vow_s[1283]);
+            V t36 = f_ident(l_p, vow_s[1293]);
             V l_v = t36;
             V t37 = l_v;
             V t38 = VP(t37)[3];
@@ -59086,7 +59282,7 @@ static V f_parse_args(V * l_p) {
         vdrop(l_nx);
         vdrop(l_t);
     }
-    V t57 = f_expect(l_p, vow_s[143], vow_s[1284]);
+    V t57 = f_expect(l_p, vow_s[143], vow_s[1294]);
     (void)t57;
     vdrop(t57);
     V t58 = l_h;
@@ -59144,11 +59340,11 @@ static V f_parse_postfix(V * l_p) {
                 vdrop(l_args);
                 goto done_t10;
             }
-            V t22 = f_accept(l_p, vow_s[1008]);
+            V t22 = f_accept(l_p, vow_s[1017]);
             if (t22) {
                 V t23 = f_parse_expr(l_p);
                 V l_idx = t23;
-                V t24 = f_expect(l_p, vow_s[199], vow_s[1285]);
+                V t24 = f_expect(l_p, vow_s[199], vow_s[1295]);
                 (void)t24;
                 vdrop(t24);
                 V t25 = l_e;
@@ -59179,13 +59375,13 @@ static V f_parse_postfix(V * l_p) {
                 V t37 = (*l_p);
                 V t38 = f_peek_at(t37, (V)INT64_C(1));
                 V t39 = VP(t38)[0];
-                V t40 = (V)vstr_eq(t39, vow_s[1155]);
+                V t40 = (V)vstr_eq(t39, vow_s[1165]);
                 V t41 = t40;
                 if (!t41) {
                     V t42 = (*l_p);
                     V t43 = f_peek_at(t42, (V)INT64_C(1));
                     V t44 = VP(t43)[0];
-                    V t45 = (V)vstr_eq(t44, vow_s[1151]);
+                    V t45 = (V)vstr_eq(t44, vow_s[1161]);
                     t41 = t45;
                     vdrop(t43);
                 }
@@ -59196,7 +59392,7 @@ static V f_parse_postfix(V * l_p) {
                 V t46 = f_advance(l_p);
                 (void)t46;
                 vdrop(t46);
-                V t47 = f_label(l_p, vow_s[1185]);
+                V t47 = f_label(l_p, vow_s[1195]);
                 V l_f = t47;
                 V t48 = l_e;
                 V t49 = VP(t48)[1];
@@ -59216,9 +59412,9 @@ static V f_parse_postfix(V * l_p) {
                 vdrop(l_f);
                 goto done_t10;
             }
-            V t55 = f_accept(l_p, vow_s[1286]);
+            V t55 = f_accept(l_p, vow_s[1296]);
             if (t55) {
-                V t56 = f_expect(l_p, vow_s[155], vow_s[1287]);
+                V t56 = f_expect(l_p, vow_s[155], vow_s[1297]);
                 (void)t56;
                 vdrop(t56);
                 V t57 = f_parse_args(l_p);
@@ -59233,7 +59429,7 @@ static V f_parse_postfix(V * l_p) {
                     if (t63) {
                         V t64 = l_a;
                         V t65 = VP(t64)[3];
-                        V t66 = f_diag(t65, vow_s[1288]);
+                        V t66 = f_diag(t65, vow_s[1298]);
                         V t67 = f_fail(l_p, t66);
                         (void)t67;
                         vdrop(t66);
@@ -59325,7 +59521,7 @@ static V f_parse_primary(V * l_p) {
         }
         V t20 = l_t;
         V t21 = VP(t20)[0];
-        V t22 = (V)vstr_eq(t21, vow_s[1188]);
+        V t22 = (V)vstr_eq(t21, vow_s[1198]);
         if (t22) {
             V t23 = l_pos;
             V t24 = l_t;
@@ -59343,7 +59539,7 @@ static V f_parse_primary(V * l_p) {
         }
         V t28 = l_t;
         V t29 = VP(t28)[0];
-        V t30 = (V)vstr_eq(t29, vow_s[1147]);
+        V t30 = (V)vstr_eq(t29, vow_s[1157]);
         if (t30) {
             V t31 = l_pos;
             V t32 = l_t;
@@ -59361,7 +59557,7 @@ static V f_parse_primary(V * l_p) {
         }
         V t36 = l_t;
         V t37 = VP(t36)[0];
-        V t38 = (V)vstr_eq(t37, vow_s[1078]);
+        V t38 = (V)vstr_eq(t37, vow_s[1087]);
         if (t38) {
             V t39 = l_pos;
             V t40 = l_t;
@@ -59379,7 +59575,7 @@ static V f_parse_primary(V * l_p) {
         }
         V t44 = l_t;
         V t45 = VP(t44)[0];
-        V t46 = (V)vstr_eq(t45, vow_s[1155]);
+        V t46 = (V)vstr_eq(t45, vow_s[1165]);
         if (t46) {
             V t47 = l_pos;
             V t48 = l_t;
@@ -59397,7 +59593,7 @@ static V f_parse_primary(V * l_p) {
         }
         V t52 = l_t;
         V t53 = VP(t52)[0];
-        V t54 = (V)vstr_eq(t53, vow_s[1151]);
+        V t54 = (V)vstr_eq(t53, vow_s[1161]);
         if (t54) {
             V t55 = l_t;
             V t56 = VP(t55)[1];
@@ -59425,7 +59621,7 @@ static V f_parse_primary(V * l_p) {
                 return t63;
                 goto done_t57;
             }
-            if (vstr_eq(t56, vow_s[1005])) {
+            if (vstr_eq(t56, vow_s[1014])) {
                 V t64 = l_pos;
                 V t65 = vow_variant0(5);
                 V t66 = f_mk(l_p, t64, t65);
@@ -59435,7 +59631,7 @@ static V f_parse_primary(V * l_p) {
                 return t66;
                 goto done_t57;
             }
-            if (vstr_eq(t56, vow_s[1006])) {
+            if (vstr_eq(t56, vow_s[1015])) {
                 V t67 = l_pos;
                 V t68 = vow_variant0(6);
                 V t69 = f_mk(l_p, t67, t68);
@@ -59455,7 +59651,7 @@ static V f_parse_primary(V * l_p) {
                 return t73;
                 goto done_t57;
             }
-            if (vstr_eq(t56, vow_s[1289])) {
+            if (vstr_eq(t56, vow_s[1299])) {
                 V t74 = l_t;
                 V t75 = VP(t74)[1];
                 V t76 = l_pos;
@@ -59473,7 +59669,7 @@ static V f_parse_primary(V * l_p) {
                 return t79;
                 goto done_t57;
             }
-            if (vstr_eq(t56, vow_s[1242])) {
+            if (vstr_eq(t56, vow_s[1252])) {
                 V t80 = l_pos;
                 V t81 = f_parse_match_expr(l_p, t80);
                 vdrop(l_pos);
@@ -59488,7 +59684,7 @@ static V f_parse_primary(V * l_p) {
         }
         V t82 = l_t;
         V t83 = VP(t82)[0];
-        V t84 = (V)vstr_eq(t83, vow_s[1150]);
+        V t84 = (V)vstr_eq(t83, vow_s[1160]);
         if (t84) {
             V t85 = l_t;
             V t86 = VP(t85)[1];
@@ -59501,19 +59697,19 @@ static V f_parse_primary(V * l_p) {
                 V l_colon = t91;
                 V t92 = l_f;
                 V t93 = VP(t92)[0];
-                V t94 = (V)vstr_eq(t93, vow_s[1155]);
+                V t94 = (V)vstr_eq(t93, vow_s[1165]);
                 V t95 = t94;
                 if (!t95) {
                     V t96 = l_f;
                     V t97 = VP(t96)[0];
-                    V t98 = (V)vstr_eq(t97, vow_s[1151]);
+                    V t98 = (V)vstr_eq(t97, vow_s[1161]);
                     t95 = t98;
                 }
                 V t99 = t95;
                 if (t95) {
                     V t100 = l_colon;
                     V t101 = VP(t100)[0];
-                    V t102 = (V)vstr_eq(t101, vow_s[1150]);
+                    V t102 = (V)vstr_eq(t101, vow_s[1160]);
                     t99 = t102;
                 }
                 V t103 = t99;
@@ -59537,7 +59733,7 @@ static V f_parse_primary(V * l_p) {
                             if (t113) {
                                 V t114 = l_a;
                                 V t115 = VP(t114)[3];
-                                V t116 = f_diag(t115, vow_s[1290]);
+                                V t116 = f_diag(t115, vow_s[1300]);
                                 V t117 = f_fail(l_p, t116);
                                 (void)t117;
                                 vdrop(t116);
@@ -59549,7 +59745,7 @@ static V f_parse_primary(V * l_p) {
                             if (t120) {
                                 V t121 = l_a;
                                 V t122 = VP(t121)[3];
-                                V t123 = f_diag(t122, vow_s[1291]);
+                                V t123 = f_diag(t122, vow_s[1301]);
                                 V t124 = f_fail(l_p, t123);
                                 (void)t124;
                                 vdrop(t123);
@@ -59565,7 +59761,7 @@ static V f_parse_primary(V * l_p) {
                                 V t131 = l_a;
                                 V t132 = VP(t131)[0];
                                 vdup(vow_s[366]);
-                                V t133 = vstr_append_n(vow_s[366], 2, (V[]){t132, vow_s[1292]});
+                                V t133 = vstr_append_n(vow_s[366], 2, (V[]){t132, vow_s[1302]});
                                 V t134 = f_diag(t130, t133);
                                 V t135 = f_fail(l_p, t134);
                                 (void)t135;
@@ -59621,17 +59817,17 @@ static V f_parse_primary(V * l_p) {
                     V t152 = (*l_p);
                     V t153 = f_peek(t152);
                     V t154 = VP(t153)[3];
-                    V t155 = f_diag(t154, vow_s[1293]);
+                    V t155 = f_diag(t154, vow_s[1303]);
                     V l_d = t155;
                     vdrop(t153);
                     V t156 = l_d;
-                    V t157 = f_with_note(t156, vow_s[1294]);
+                    V t157 = f_with_note(t156, vow_s[1304]);
                     V t158 = f_fail(l_p, t157);
                     (void)t158;
                     vdrop(t157);
                     vdrop(l_d);
                 }
-                V t159 = f_expect(l_p, vow_s[143], vow_s[1295]);
+                V t159 = f_expect(l_p, vow_s[143], vow_s[1305]);
                 (void)t159;
                 vdrop(t159);
                 V t160 = l_e;
@@ -59647,7 +59843,7 @@ static V f_parse_primary(V * l_p) {
                 vdrop(l_f);
                 goto done_t87;
             }
-            if (vstr_eq(t86, vow_s[1008])) {
+            if (vstr_eq(t86, vow_s[1017])) {
                 V t161 = vlist_empty(1);
                 V l_items = t161;
                 V l_h = (V)INT64_C(0);
@@ -59669,7 +59865,7 @@ static V f_parse_primary(V * l_p) {
                         break;
                     }
                 }
-                V t172 = f_expect(l_p, vow_s[199], vow_s[1296]);
+                V t172 = f_expect(l_p, vow_s[199], vow_s[1306]);
                 V l_rb = t172;
                 V t173 = l_pos;
                 V t174 = l_h;
@@ -59694,7 +59890,7 @@ static V f_parse_primary(V * l_p) {
                 goto done_t87;
             }
             if (vstr_eq(t86, vow_s[277])) {
-                V t181 = f_expect(l_p, vow_s[192], vow_s[1297]);
+                V t181 = f_expect(l_p, vow_s[192], vow_s[1307]);
                 (void)t181;
                 vdrop(t181);
                 V t182 = l_pos;
@@ -59716,8 +59912,8 @@ static V f_parse_primary(V * l_p) {
     V t185 = l_pos;
     V t186 = l_t;
     V t187 = f_describe(t186);
-    vdup(vow_s[1298]);
-    V t188 = vstr_append(vow_s[1298], t187);
+    vdup(vow_s[1308]);
+    V t188 = vstr_append(vow_s[1308], t187);
     V t189 = f_diag(t185, t188);
     V t190 = f_fail(l_p, t189);
     (void)t190;
@@ -59739,9 +59935,9 @@ static V f_parse_primary(V * l_p) {
 }
 
 static V f_parse_quant(V * l_p, V l_q, V l_pos) {
-    V t1 = f_ident(l_p, vow_s[1299]);
+    V t1 = f_ident(l_p, vow_s[1309]);
     V l_v = t1;
-    V t2 = f_expect(l_p, vow_s[1252], vow_s[1300]);
+    V t2 = f_expect(l_p, vow_s[1262], vow_s[1310]);
     (void)t2;
     vdrop(t2);
     V t3 = f_parse_expr(l_p);
@@ -59749,7 +59945,7 @@ static V f_parse_quant(V * l_p, V l_q, V l_pos) {
     V t4 = (*l_p);
     V t5 = VP(t4)[8];
     V l_h = t5;
-    V t6 = f_expect(l_p, vow_s[1014], vow_s[1301]);
+    V t6 = f_expect(l_p, vow_s[1023], vow_s[1311]);
     (void)t6;
     vdrop(t6);
     V t7 = f_parse_expr(l_p);
@@ -59758,7 +59954,7 @@ static V f_parse_quant(V * l_p, V l_q, V l_pos) {
     V t9 = l_h;
     V t10 = f_higher(t8, t9);
     l_h = t10;
-    V t11 = f_expect(l_p, vow_s[200], vow_s[1302]);
+    V t11 = f_expect(l_p, vow_s[200], vow_s[1312]);
     (void)t11;
     vdrop(t11);
     V t12 = f_parse_expr(l_p);
@@ -59810,7 +60006,7 @@ static V f_parse_if_expr(V * l_p, V l_pos) {
     V t2 = (*l_p);
     V t3 = VP(t2)[8];
     V l_h = t3;
-    V t4 = f_expect(l_p, vow_s[1247], vow_s[1303]);
+    V t4 = f_expect(l_p, vow_s[1257], vow_s[1313]);
     (void)t4;
     vdrop(t4);
     V t5 = f_parse_expr(l_p);
@@ -59835,7 +60031,7 @@ static V f_parse_if_expr(V * l_p, V l_pos) {
     V l_t = t14;
     {
         V t16 = (*l_p);
-        V t17 = f_is_tok(t16, vow_s[1027]);
+        V t17 = f_is_tok(t16, vow_s[1036]);
         if (t17) {
             V t18 = f_advance(l_p);
             V l_k = t18;
@@ -59848,7 +60044,7 @@ static V f_parse_if_expr(V * l_p, V l_pos) {
             goto done_t15;
         }
         V t22 = (*l_p);
-        V t23 = f_is_tok(t22, vow_s[1029]);
+        V t23 = f_is_tok(t22, vow_s[1038]);
         if (t23) {
             V t24 = f_advance(l_p);
             V l_k = t24;
@@ -59868,21 +60064,21 @@ static V f_parse_if_expr(V * l_p, V l_pos) {
             if (t32) {
                 V t34 = l_e1;
                 V t35 = VP(t34)[0];
-                V t36 = (V)vstr_eq(t35, vow_s[1151]);
+                V t36 = (V)vstr_eq(t35, vow_s[1161]);
                 t33 = t36;
             }
             V t37 = t33;
             if (t33) {
                 V t38 = l_e1;
                 V t39 = VP(t38)[1];
-                V t40 = (V)vstr_eq(t39, vow_s[1161]);
+                V t40 = (V)vstr_eq(t39, vow_s[1171]);
                 t37 = t40;
             }
             V t41 = t37;
             if (t37) {
                 V t42 = l_e2;
                 V t43 = VP(t42)[0];
-                V t44 = (V)vstr_eq(t43, vow_s[1151]);
+                V t44 = (V)vstr_eq(t43, vow_s[1161]);
                 t41 = t44;
             }
             V t45 = t41;
@@ -59895,10 +60091,10 @@ static V f_parse_if_expr(V * l_p, V l_pos) {
             if (t45) {
                 V t49 = l_e1;
                 V t50 = VP(t49)[3];
-                V t51 = f_diag(t50, vow_s[1304]);
+                V t51 = f_diag(t50, vow_s[1314]);
                 V l_d = t51;
                 V t52 = l_d;
-                V t53 = f_with_note(t52, vow_s[1305]);
+                V t53 = f_with_note(t52, vow_s[1315]);
                 V t54 = f_fail(l_p, t53);
                 (void)t54;
                 vdrop(t53);
@@ -59913,14 +60109,14 @@ static V f_parse_if_expr(V * l_p, V l_pos) {
         V t56 = VP(t55)[3];
         V t57 = l_t;
         V t58 = f_describe(t57);
-        vdup(vow_s[1306]);
-        V t59 = vstr_append(vow_s[1306], t58);
+        vdup(vow_s[1316]);
+        V t59 = vstr_append(vow_s[1316], t58);
         V t60 = f_diag(t56, t59);
         V l_d = t60;
         vdrop(t59);
         vdrop(t58);
         V t61 = l_d;
-        V t62 = f_with_note(t61, vow_s[1307]);
+        V t62 = f_with_note(t61, vow_s[1317]);
         V t63 = f_fail(l_p, t62);
         (void)t63;
         vdrop(t62);
@@ -59971,7 +60167,7 @@ static V f_parse_match_expr(V * l_p, V l_pos) {
     V l_cases = t4;
     for (;;) {
         V t5 = (*l_p);
-        V t6 = f_is_tok(t5, vow_s[1230]);
+        V t6 = f_is_tok(t5, vow_s[1240]);
         if (!t6) break;
         V t7 = f_advance(l_p);
         V t8 = VP(t7)[3];
@@ -59980,7 +60176,7 @@ static V f_parse_match_expr(V * l_p, V l_pos) {
         vdrop(t7);
         V t9 = f_parse_pattern(l_p);
         V l_pat = t9;
-        V t10 = f_expect(l_p, vow_s[1247], vow_s[1255]);
+        V t10 = f_expect(l_p, vow_s[1257], vow_s[1265]);
         (void)t10;
         vdrop(t10);
         V t11 = f_parse_expr(l_p);
@@ -60007,7 +60203,7 @@ static V f_parse_match_expr(V * l_p, V l_pos) {
     }
     V t20 = vow_variant0(0);
     V l_els = t20;
-    V t21 = f_accept(l_p, vow_s[1029]);
+    V t21 = f_accept(l_p, vow_s[1038]);
     if (t21) {
         V t22 = f_parse_expr(l_p);
         V t23 = vow_fields(2, UINT64_C(2));
@@ -60038,8 +60234,8 @@ static V f_parse_match_expr(V * l_p, V l_pos) {
         V t37 = VP(t36)[3];
         V t38 = l_t;
         V t39 = f_describe(t38);
-        vdup(vow_s[1308]);
-        V t40 = vstr_append(vow_s[1308], t39);
+        vdup(vow_s[1318]);
+        V t40 = vstr_append(vow_s[1318], t39);
         V t41 = f_diag(t37, t40);
         V t42 = f_fail(l_p, t41);
         (void)t42;
@@ -60049,7 +60245,7 @@ static V f_parse_match_expr(V * l_p, V l_pos) {
         vdrop(l_t);
     }
     V t43 = l_pos;
-    V t44 = f_close_block(l_p, vow_s[1242], vow_s[27], t43);
+    V t44 = f_close_block(l_p, vow_s[1252], vow_s[27], t43);
     (void)t44;
     V t45 = l_pos;
     V t46 = l_h;
@@ -60082,102 +60278,102 @@ static V f_parse_match_expr(V * l_p, V l_pos) {
 
 static V f_keywords(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[1165]);
-    t1 = vlist_push(t1, vow_s[1165]);
-    vdup(vow_s[1161]);
-    t1 = vlist_push(t1, vow_s[1161]);
+    vdup(vow_s[1175]);
+    t1 = vlist_push(t1, vow_s[1175]);
+    vdup(vow_s[1171]);
+    t1 = vlist_push(t1, vow_s[1171]);
     vdup(vow_s[513]);
     t1 = vlist_push(t1, vow_s[513]);
-    vdup(vow_s[768]);
-    t1 = vlist_push(t1, vow_s[768]);
-    vdup(vow_s[1166]);
-    t1 = vlist_push(t1, vow_s[1166]);
-    vdup(vow_s[1024]);
-    t1 = vlist_push(t1, vow_s[1024]);
+    vdup(vow_s[775]);
+    t1 = vlist_push(t1, vow_s[775]);
+    vdup(vow_s[1176]);
+    t1 = vlist_push(t1, vow_s[1176]);
+    vdup(vow_s[1033]);
+    t1 = vlist_push(t1, vow_s[1033]);
     vdup(vow_s[226]);
     t1 = vlist_push(t1, vow_s[226]);
-    vdup(vow_s[1239]);
-    t1 = vlist_push(t1, vow_s[1239]);
-    vdup(vow_s[1026]);
-    t1 = vlist_push(t1, vow_s[1026]);
+    vdup(vow_s[1249]);
+    t1 = vlist_push(t1, vow_s[1249]);
+    vdup(vow_s[1035]);
+    t1 = vlist_push(t1, vow_s[1035]);
     vdup(vow_s[176]);
     t1 = vlist_push(t1, vow_s[176]);
-    vdup(vow_s[1247]);
-    t1 = vlist_push(t1, vow_s[1247]);
-    vdup(vow_s[1027]);
-    t1 = vlist_push(t1, vow_s[1027]);
-    vdup(vow_s[1029]);
-    t1 = vlist_push(t1, vow_s[1029]);
-    vdup(vow_s[1240]);
-    t1 = vlist_push(t1, vow_s[1240]);
-    vdup(vow_s[1241]);
-    t1 = vlist_push(t1, vow_s[1241]);
-    vdup(vow_s[1252]);
-    t1 = vlist_push(t1, vow_s[1252]);
+    vdup(vow_s[1257]);
+    t1 = vlist_push(t1, vow_s[1257]);
+    vdup(vow_s[1036]);
+    t1 = vlist_push(t1, vow_s[1036]);
+    vdup(vow_s[1038]);
+    t1 = vlist_push(t1, vow_s[1038]);
+    vdup(vow_s[1250]);
+    t1 = vlist_push(t1, vow_s[1250]);
+    vdup(vow_s[1251]);
+    t1 = vlist_push(t1, vow_s[1251]);
+    vdup(vow_s[1262]);
+    t1 = vlist_push(t1, vow_s[1262]);
     vdup(vow_s[19]);
     t1 = vlist_push(t1, vow_s[19]);
-    vdup(vow_s[1242]);
-    t1 = vlist_push(t1, vow_s[1242]);
-    vdup(vow_s[1230]);
-    t1 = vlist_push(t1, vow_s[1230]);
-    vdup(vow_s[1238]);
-    t1 = vlist_push(t1, vow_s[1238]);
-    vdup(vow_s[1211]);
-    t1 = vlist_push(t1, vow_s[1211]);
-    vdup(vow_s[1212]);
-    t1 = vlist_push(t1, vow_s[1212]);
-    vdup(vow_s[1209]);
-    t1 = vlist_push(t1, vow_s[1209]);
-    vdup(vow_s[1243]);
-    t1 = vlist_push(t1, vow_s[1243]);
+    vdup(vow_s[1252]);
+    t1 = vlist_push(t1, vow_s[1252]);
+    vdup(vow_s[1240]);
+    t1 = vlist_push(t1, vow_s[1240]);
+    vdup(vow_s[1248]);
+    t1 = vlist_push(t1, vow_s[1248]);
+    vdup(vow_s[1221]);
+    t1 = vlist_push(t1, vow_s[1221]);
+    vdup(vow_s[1222]);
+    t1 = vlist_push(t1, vow_s[1222]);
+    vdup(vow_s[1219]);
+    t1 = vlist_push(t1, vow_s[1219]);
+    vdup(vow_s[1253]);
+    t1 = vlist_push(t1, vow_s[1253]);
     vdup(vow_s[2]);
     t1 = vlist_push(t1, vow_s[2]);
-    vdup(vow_s[1041]);
-    t1 = vlist_push(t1, vow_s[1041]);
-    vdup(vow_s[1042]);
-    t1 = vlist_push(t1, vow_s[1042]);
+    vdup(vow_s[1050]);
+    t1 = vlist_push(t1, vow_s[1050]);
+    vdup(vow_s[1051]);
+    t1 = vlist_push(t1, vow_s[1051]);
     vdup(vow_s[446]);
     t1 = vlist_push(t1, vow_s[446]);
     vdup(vow_s[447]);
     t1 = vlist_push(t1, vow_s[447]);
-    vdup(vow_s[1011]);
-    t1 = vlist_push(t1, vow_s[1011]);
+    vdup(vow_s[1020]);
+    t1 = vlist_push(t1, vow_s[1020]);
     vdup(vow_s[448]);
     t1 = vlist_push(t1, vow_s[448]);
     vdup(vow_s[37]);
     t1 = vlist_push(t1, vow_s[37]);
     vdup(vow_s[38]);
     t1 = vlist_push(t1, vow_s[38]);
-    vdup(vow_s[1286]);
-    t1 = vlist_push(t1, vow_s[1286]);
-    vdup(vow_s[1167]);
-    t1 = vlist_push(t1, vow_s[1167]);
-    vdup(vow_s[1005]);
-    t1 = vlist_push(t1, vow_s[1005]);
-    vdup(vow_s[1006]);
-    t1 = vlist_push(t1, vow_s[1006]);
-    vdup(vow_s[1187]);
-    t1 = vlist_push(t1, vow_s[1187]);
-    vdup(vow_s[1194]);
-    t1 = vlist_push(t1, vow_s[1194]);
+    vdup(vow_s[1296]);
+    t1 = vlist_push(t1, vow_s[1296]);
+    vdup(vow_s[1177]);
+    t1 = vlist_push(t1, vow_s[1177]);
+    vdup(vow_s[1014]);
+    t1 = vlist_push(t1, vow_s[1014]);
+    vdup(vow_s[1015]);
+    t1 = vlist_push(t1, vow_s[1015]);
+    vdup(vow_s[1197]);
+    t1 = vlist_push(t1, vow_s[1197]);
+    vdup(vow_s[1204]);
+    t1 = vlist_push(t1, vow_s[1204]);
     vdup(vow_s[440]);
     t1 = vlist_push(t1, vow_s[440]);
-    vdup(vow_s[1289]);
-    t1 = vlist_push(t1, vow_s[1289]);
-    vdup(vow_s[1213]);
-    t1 = vlist_push(t1, vow_s[1213]);
-    vdup(vow_s[1233]);
-    t1 = vlist_push(t1, vow_s[1233]);
+    vdup(vow_s[1299]);
+    t1 = vlist_push(t1, vow_s[1299]);
+    vdup(vow_s[1223]);
+    t1 = vlist_push(t1, vow_s[1223]);
+    vdup(vow_s[1243]);
+    t1 = vlist_push(t1, vow_s[1243]);
     return t1;
     return 0;
 }
 
 static V f_symbols(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[1208]);
-    t1 = vlist_push(t1, vow_s[1208]);
-    vdup(vow_s[1014]);
-    t1 = vlist_push(t1, vow_s[1014]);
+    vdup(vow_s[1218]);
+    t1 = vlist_push(t1, vow_s[1218]);
+    vdup(vow_s[1023]);
+    t1 = vlist_push(t1, vow_s[1023]);
     vdup(vow_s[358]);
     t1 = vlist_push(t1, vow_s[358]);
     vdup(vow_s[359]);
@@ -60192,8 +60388,8 @@ static V f_symbols(void) {
     t1 = vlist_push(t1, vow_s[155]);
     vdup(vow_s[143]);
     t1 = vlist_push(t1, vow_s[143]);
-    vdup(vow_s[1008]);
-    t1 = vlist_push(t1, vow_s[1008]);
+    vdup(vow_s[1017]);
+    t1 = vlist_push(t1, vow_s[1017]);
     vdup(vow_s[199]);
     t1 = vlist_push(t1, vow_s[199]);
     vdup(vow_s[277]);
@@ -60206,8 +60402,8 @@ static V f_symbols(void) {
     t1 = vlist_push(t1, vow_s[200]);
     vdup(vow_s[105]);
     t1 = vlist_push(t1, vow_s[105]);
-    vdup(vow_s[1174]);
-    t1 = vlist_push(t1, vow_s[1174]);
+    vdup(vow_s[1184]);
+    t1 = vlist_push(t1, vow_s[1184]);
     vdup(vow_s[354]);
     t1 = vlist_push(t1, vow_s[354]);
     vdup(vow_s[356]);
@@ -60267,14 +60463,14 @@ static V f_malformed_number(V l_src, V l_start, V l_at, V l_pos) {
     V t15 = l_start;
     V t16 = l_j;
     V t17 = vstr_slice(t14, t15, t16);
-    vdup(vow_s[1309]);
-    V t18 = vstr_append_n(vow_s[1309], 2, (V[]){t17, vow_s[120]});
+    vdup(vow_s[1319]);
+    V t18 = vstr_append_n(vow_s[1319], 2, (V[]){t17, vow_s[120]});
     V t19 = f_diag(t13, t18);
     V l_d = t19;
     vdrop(t18);
     vdrop(t17);
     V t20 = l_d;
-    V t21 = f_with_note(t20, vow_s[1310]);
+    V t21 = f_with_note(t20, vow_s[1320]);
     vdrop(l_d);
     return t21;
     vdrop(l_d);
@@ -60371,11 +60567,11 @@ static V f_lex(V l_src, V l_file) {
         }
         if (t38) {
             V t49 = l_pos;
-            V t50 = f_diag(t49, vow_s[1311]);
+            V t50 = f_diag(t49, vow_s[1321]);
             V l_d = t50;
             V t51 = l_toks;
             V t52 = l_d;
-            V t53 = f_with_note(t52, vow_s[1312]);
+            V t53 = f_with_note(t52, vow_s[1322]);
             V t54 = f_lex_fail(t51, t53);
             vdrop(t53);
             vdrop(l_d);
@@ -60496,15 +60692,15 @@ static V f_lex(V l_src, V l_file) {
             V t118 = vsub(t116, t117);
             V t119 = vadd(t115, t118);
             l_col = t119;
-            vdup(vow_s[1155]);
-            V l_kind = vow_s[1155];
+            vdup(vow_s[1165]);
+            V l_kind = vow_s[1165];
             V t120 = l_kws;
             V t121 = l_text;
             V t122 = f_contains_str(t120, t121);
             if (t122) {
-                vdup(vow_s[1151]);
+                vdup(vow_s[1161]);
                 vdrop(l_kind);
-                l_kind = vow_s[1151];
+                l_kind = vow_s[1161];
             }
             V t123 = l_kind;
             V t124 = l_text;
@@ -60558,7 +60754,7 @@ static V f_lex(V l_src, V l_file) {
             if (t146) {
                 V t147 = l_toks;
                 V t148 = l_pos;
-                V t149 = f_diag(t148, vow_s[1313]);
+                V t149 = f_diag(t148, vow_s[1323]);
                 V t150 = f_lex_fail(t147, t149);
                 vdrop(t149);
                 vdrop(l_pos);
@@ -60581,11 +60777,11 @@ static V f_lex(V l_src, V l_file) {
             V l_name = t160;
             V t161 = l_name;
             V t162 = l_pos;
-            vdup(vow_s[1078]);
+            vdup(vow_s[1087]);
             vdup(t161);
             vdup(t162);
             V t163 = vow_fields(4, UINT64_C(11));
-            VP(t163)[0] = vow_s[1078];
+            VP(t163)[0] = vow_s[1087];
             VP(t163)[1] = t161;
             VP(t163)[2] = (V)INT64_C(0);
             VP(t163)[3] = t162;
@@ -60791,18 +60987,18 @@ static V f_lex(V l_src, V l_file) {
                 V t285 = f_float_literal_range(t284);
                 V l_range = t285;
                 V t286 = l_range;
-                V t287 = (V)vstr_eq(t286, vow_s[996]);
+                V t287 = (V)vstr_eq(t286, vow_s[1005]);
                 if (t287) {
                     V t288 = l_pos;
                     V t289 = l_ftext;
-                    vdup(vow_s[1314]);
-                    V t290 = vstr_append_n(vow_s[1314], 2, (V[]){t289, vow_s[1315]});
+                    vdup(vow_s[1324]);
+                    V t290 = vstr_append_n(vow_s[1324], 2, (V[]){t289, vow_s[1325]});
                     V t291 = f_diag(t288, t290);
                     V l_d = t291;
                     vdrop(t290);
                     V t292 = l_toks;
                     V t293 = l_d;
-                    V t294 = f_with_note(t293, vow_s[1316]);
+                    V t294 = f_with_note(t293, vow_s[1326]);
                     V t295 = f_lex_fail(t292, t294);
                     vdrop(t294);
                     vdrop(l_d);
@@ -60816,18 +61012,18 @@ static V f_lex(V l_src, V l_file) {
                     vdrop(l_d);
                 }
                 V t296 = l_range;
-                V t297 = (V)vstr_eq(t296, vow_s[998]);
+                V t297 = (V)vstr_eq(t296, vow_s[1007]);
                 if (t297) {
                     V t298 = l_pos;
                     V t299 = l_ftext;
-                    vdup(vow_s[1314]);
-                    V t300 = vstr_append_n(vow_s[1314], 2, (V[]){t299, vow_s[1317]});
+                    vdup(vow_s[1324]);
+                    V t300 = vstr_append_n(vow_s[1324], 2, (V[]){t299, vow_s[1327]});
                     V t301 = f_diag(t298, t300);
                     V l_d = t301;
                     vdrop(t300);
                     V t302 = l_toks;
                     V t303 = l_d;
-                    V t304 = f_with_note(t303, vow_s[1318]);
+                    V t304 = f_with_note(t303, vow_s[1328]);
                     V t305 = f_lex_fail(t302, t304);
                     vdrop(t304);
                     vdrop(l_d);
@@ -60842,11 +61038,11 @@ static V f_lex(V l_src, V l_file) {
                 }
                 V t306 = l_ftext;
                 V t307 = l_pos;
-                vdup(vow_s[1188]);
+                vdup(vow_s[1198]);
                 vdup(t306);
                 vdup(t307);
                 V t308 = vow_fields(4, UINT64_C(11));
-                VP(t308)[0] = vow_s[1188];
+                VP(t308)[0] = vow_s[1198];
                 VP(t308)[1] = t306;
                 VP(t308)[2] = (V)INT64_C(0);
                 VP(t308)[3] = t307;
@@ -60942,7 +61138,7 @@ static V f_lex(V l_src, V l_file) {
                     if (t348) {
                         V t354 = l_toks;
                         V t355 = l_pos;
-                        V t356 = f_diag(t355, vow_s[1265]);
+                        V t356 = f_diag(t355, vow_s[1275]);
                         V t357 = f_lex_fail(t354, t356);
                         vdrop(t356);
                         vdrop(l_pos);
@@ -61052,8 +61248,8 @@ static V f_lex(V l_src, V l_file) {
                         V t399 = l_pos;
                         V t400 = l_e;
                         V t401 = vchar(t400);
-                        vdup(vow_s[1319]);
-                        V t402 = vstr_append_n(vow_s[1319], 2, (V[]){t401, vow_s[120]});
+                        vdup(vow_s[1329]);
+                        V t402 = vstr_append_n(vow_s[1329], 2, (V[]){t401, vow_s[120]});
                         V t403 = f_diag(t399, t402);
                         V t404 = f_lex_fail(t398, t403);
                         vdrop(t403);
@@ -61086,15 +61282,15 @@ static V f_lex(V l_src, V l_file) {
                         V t415 = l_pos;
                         V t416 = l_v;
                         V t417 = vint_to_str(t416);
-                        vdup(vow_s[1320]);
-                        V t418 = vstr_append_n(vow_s[1320], 2, (V[]){t417, vow_s[1321]});
+                        vdup(vow_s[1330]);
+                        V t418 = vstr_append_n(vow_s[1330], 2, (V[]){t417, vow_s[1331]});
                         V t419 = f_diag(t415, t418);
                         V l_d = t419;
                         vdrop(t418);
                         vdrop(t417);
                         V t420 = l_toks;
                         V t421 = l_d;
-                        V t422 = f_with_note(t421, vow_s[1322]);
+                        V t422 = f_with_note(t421, vow_s[1332]);
                         V t423 = f_lex_fail(t420, t422);
                         vdrop(t422);
                         vdrop(l_d);
@@ -61109,7 +61305,7 @@ static V f_lex(V l_src, V l_file) {
                 }
                 V t424 = l_toks;
                 V t425 = l_pos;
-                V t426 = f_diag(t425, vow_s[1323]);
+                V t426 = f_diag(t425, vow_s[1333]);
                 V t427 = f_lex_fail(t424, t426);
                 vdrop(t426);
                 vdrop(l_pos);
@@ -61138,7 +61334,7 @@ static V f_lex(V l_src, V l_file) {
             if (t435) {
                 V t440 = l_toks;
                 V t441 = l_pos;
-                V t442 = f_diag(t441, vow_s[1324]);
+                V t442 = f_diag(t441, vow_s[1334]);
                 V t443 = f_lex_fail(t440, t442);
                 vdrop(t442);
                 vdrop(l_pos);
@@ -61274,8 +61470,8 @@ static V f_lex(V l_src, V l_file) {
                         V t500 = l_p;
                         V t501 = l_e;
                         V t502 = vchar(t501);
-                        vdup(vow_s[1319]);
-                        V t503 = vstr_append_n(vow_s[1319], 2, (V[]){t502, vow_s[120]});
+                        vdup(vow_s[1329]);
+                        V t503 = vstr_append_n(vow_s[1329], 2, (V[]){t502, vow_s[120]});
                         V t504 = f_diag(t500, t503);
                         V t505 = f_lex_fail(t499, t504);
                         vdrop(t504);
@@ -61319,7 +61515,7 @@ static V f_lex(V l_src, V l_file) {
             if (t521) {
                 V t522 = l_toks;
                 V t523 = l_pos;
-                V t524 = f_diag(t523, vow_s[1325]);
+                V t524 = f_diag(t523, vow_s[1335]);
                 V t525 = f_lex_fail(t522, t524);
                 vdrop(t524);
                 vdrop(l_parts);
@@ -61332,10 +61528,10 @@ static V f_lex(V l_src, V l_file) {
             V t526 = l_parts;
             V t527 = vjoin(t526, vow_s[27]);
             V t528 = l_pos;
-            vdup(vow_s[1147]);
+            vdup(vow_s[1157]);
             vdup(t528);
             V t529 = vow_fields(4, UINT64_C(11));
-            VP(t529)[0] = vow_s[1147];
+            VP(t529)[0] = vow_s[1157];
             VP(t529)[1] = t527;
             VP(t529)[2] = (V)INT64_C(0);
             VP(t529)[3] = t528;
@@ -61393,15 +61589,15 @@ static V f_lex(V l_src, V l_file) {
                 V t557 = l_w;
                 V t558 = vadd(t556, t557);
                 V t559 = vstr_slice(t554, t555, t558);
-                vdup(vow_s[1326]);
-                V t560 = vstr_append_n(vow_s[1326], 2, (V[]){t559, vow_s[120]});
+                vdup(vow_s[1336]);
+                V t560 = vstr_append_n(vow_s[1336], 2, (V[]){t559, vow_s[120]});
                 V t561 = f_diag(t553, t560);
                 V l_d = t561;
                 vdrop(t560);
                 vdrop(t559);
                 V t562 = l_toks;
                 V t563 = l_d;
-                V t564 = f_with_note(t563, vow_s[1327]);
+                V t564 = f_with_note(t563, vow_s[1337]);
                 V t565 = f_lex_fail(t562, t564);
                 vdrop(t564);
                 vdrop(l_d);
@@ -61430,8 +61626,8 @@ static V f_lex(V l_src, V l_file) {
                 V t576 = l_c;
                 V t577 = vmod(t576, (V)INT64_C(16));
                 V t578 = f_hex_digit(t577);
-                vdup(vow_s[1328]);
-                V t579 = vstr_append_n(vow_s[1328], 2, (V[]){t575, t578});
+                vdup(vow_s[1338]);
+                V t579 = vstr_append_n(vow_s[1338], 2, (V[]){t575, t578});
                 V t580 = f_diag(t572, t579);
                 V t581 = f_lex_fail(t571, t580);
                 vdrop(t580);
@@ -61449,8 +61645,8 @@ static V f_lex(V l_src, V l_file) {
             V t583 = l_pos;
             V t584 = l_c;
             V t585 = vchar(t584);
-            vdup(vow_s[1326]);
-            V t586 = vstr_append_n(vow_s[1326], 2, (V[]){t585, vow_s[120]});
+            vdup(vow_s[1336]);
+            V t586 = vstr_append_n(vow_s[1336], 2, (V[]){t585, vow_s[120]});
             V t587 = f_diag(t583, t586);
             V t588 = f_lex_fail(t582, t587);
             vdrop(t587);
@@ -61475,11 +61671,11 @@ static V f_lex(V l_src, V l_file) {
         l_col = t596;
         V t597 = l_matched;
         V t598 = l_pos;
-        vdup(vow_s[1150]);
+        vdup(vow_s[1160]);
         vdup(t597);
         vdup(t598);
         V t599 = vow_fields(4, UINT64_C(11));
-        VP(t599)[0] = vow_s[1150];
+        VP(t599)[0] = vow_s[1160];
         VP(t599)[1] = t597;
         VP(t599)[2] = (V)INT64_C(0);
         VP(t599)[3] = t598;
@@ -61495,10 +61691,10 @@ static V f_lex(V l_src, V l_file) {
     VP(t604)[0] = t601;
     VP(t604)[1] = t602;
     VP(t604)[2] = t603;
-    vdup(vow_s[1145]);
+    vdup(vow_s[1155]);
     vdup(vow_s[27]);
     V t605 = vow_fields(4, UINT64_C(11));
-    VP(t605)[0] = vow_s[1145];
+    VP(t605)[0] = vow_s[1155];
     VP(t605)[1] = vow_s[27];
     VP(t605)[2] = (V)INT64_C(0);
     VP(t605)[3] = t604;
@@ -61602,7 +61798,7 @@ static V f_columns(V l_line) {
     V t1 = vlist_empty(1);
     V l_out = t1;
     V t2 = l_line;
-    V t3 = f_replace(t2, vow_s[1329], vow_s[47]);
+    V t3 = f_replace(t2, vow_s[1339], vow_s[47]);
     V t4 = f_split(t3, (V)INT64_C(32));
     V t5 = t4;
     vdrop(t3);
@@ -61633,7 +61829,7 @@ static V f_is_relative_url(V l_url) {
     V t3 = t2;
     if (!t3) {
         V t4 = l_url;
-        V t5 = f_find(t4, vow_s[1330], (V)INT64_C(0));
+        V t5 = f_find(t4, vow_s[1340], (V)INT64_C(0));
         V t6 = (V)(VI(t5) >= VI((V)INT64_C(0)));
         t3 = t6;
     }
@@ -61708,7 +61904,7 @@ static V f_parse_manifest(V l_text) {
         V t15 = t14;
         if (!t15) {
             V t16 = l_line;
-            V t17 = f_starts_with(t16, vow_s[1331]);
+            V t17 = f_starts_with(t16, vow_s[1341]);
             t15 = t17;
         }
         if (t15) {
@@ -61720,8 +61916,8 @@ static V f_parse_manifest(V l_text) {
         V l_cols = t19;
         V t20 = l_n;
         V t21 = vint_to_str(t20);
-        vdup(vow_s[1332]);
-        V t22 = vstr_append_n(vow_s[1332], 2, (V[]){t21, vow_s[332]});
+        vdup(vow_s[1342]);
+        V t22 = vstr_append_n(vow_s[1342], 2, (V[]){t21, vow_s[332]});
         V l_at = t22;
         vdrop(t21);
         {
@@ -61731,7 +61927,7 @@ static V f_parse_manifest(V l_text) {
             if (t26) {
                 V t27 = l_at;
                 vdup(t27);
-                V t28 = vstr_append(t27, vow_s[1333]);
+                V t28 = vstr_append(t27, vow_s[1343]);
                 V t29 = vlist_push(l_errs, t28);
                 l_errs = t29;
                 goto done_t23;
@@ -61745,7 +61941,7 @@ static V f_parse_manifest(V l_text) {
                 V t35 = l_cols;
                 V t36 = vlist_get(t35, (V)INT64_C(0));
                 vdup(t34);
-                V t37 = vstr_append_n(t34, 3, (V[]){vow_s[120], t36, vow_s[1334]});
+                V t37 = vstr_append_n(t34, 3, (V[]){vow_s[120], t36, vow_s[1344]});
                 V t38 = vlist_push(l_errs, t37);
                 l_errs = t38;
                 goto done_t23;
@@ -61759,7 +61955,7 @@ static V f_parse_manifest(V l_text) {
                 V t44 = l_cols;
                 V t45 = vlist_get(t44, (V)INT64_C(1));
                 vdup(t43);
-                V t46 = vstr_append_n(t43, 3, (V[]){vow_s[120], t45, vow_s[1335]});
+                V t46 = vstr_append_n(t43, 3, (V[]){vow_s[120], t45, vow_s[1345]});
                 V t47 = vlist_push(l_errs, t46);
                 l_errs = t47;
                 goto done_t23;
@@ -61773,7 +61969,7 @@ static V f_parse_manifest(V l_text) {
                 V t53 = l_cols;
                 V t54 = vlist_get(t53, (V)INT64_C(2));
                 vdup(t52);
-                V t55 = vstr_append_n(t52, 3, (V[]){vow_s[120], t54, vow_s[1336]});
+                V t55 = vstr_append_n(t52, 3, (V[]){vow_s[120], t54, vow_s[1346]});
                 V t56 = vlist_push(l_errs, t55);
                 l_errs = t56;
                 goto done_t23;
@@ -61787,7 +61983,7 @@ static V f_parse_manifest(V l_text) {
                 V t62 = l_cols;
                 V t63 = vlist_get(t62, (V)INT64_C(0));
                 vdup(t61);
-                V t64 = vstr_append_n(t61, 3, (V[]){vow_s[1337], t63, vow_s[1338]});
+                V t64 = vstr_append_n(t61, 3, (V[]){vow_s[1347], t63, vow_s[1348]});
                 V t65 = vlist_push(l_errs, t64);
                 l_errs = t65;
                 goto done_t23;
@@ -61898,7 +62094,7 @@ static V f_find_manifest(V l_dir) {
     }
     for (V l_k = (V)INT64_C(0); VI(l_k) < VI((V)INT64_C(32)); l_k = (V)(VI(l_k) + 1)) {
         V t5 = l_d;
-        V t6 = f_in_dir(t5, vow_s[1339]);
+        V t6 = f_in_dir(t5, vow_s[1349]);
         V l_m = t6;
         V t7 = l_m;
         V t8 = vread_file(t7);
@@ -61912,7 +62108,7 @@ static V f_find_manifest(V l_dir) {
             return t10;
         }
         V t11 = l_d;
-        V t12 = f_in_dir(t11, vow_s[1014]);
+        V t12 = f_in_dir(t11, vow_s[1023]);
         V l_up = t12;
         V t13 = l_up;
         V t14 = l_d;
@@ -61943,18 +62139,18 @@ static V f_url_key(V l_url) {
     vdup(t1);
     V l_u = t1;
     V t2 = vlist_empty(1);
-    vdup(vow_s[1340]);
-    t2 = vlist_push(t2, vow_s[1340]);
-    vdup(vow_s[1341]);
-    t2 = vlist_push(t2, vow_s[1341]);
-    vdup(vow_s[1342]);
-    t2 = vlist_push(t2, vow_s[1342]);
-    vdup(vow_s[1343]);
-    t2 = vlist_push(t2, vow_s[1343]);
-    vdup(vow_s[1344]);
-    t2 = vlist_push(t2, vow_s[1344]);
-    vdup(vow_s[1345]);
-    t2 = vlist_push(t2, vow_s[1345]);
+    vdup(vow_s[1350]);
+    t2 = vlist_push(t2, vow_s[1350]);
+    vdup(vow_s[1351]);
+    t2 = vlist_push(t2, vow_s[1351]);
+    vdup(vow_s[1352]);
+    t2 = vlist_push(t2, vow_s[1352]);
+    vdup(vow_s[1353]);
+    t2 = vlist_push(t2, vow_s[1353]);
+    vdup(vow_s[1354]);
+    t2 = vlist_push(t2, vow_s[1354]);
+    vdup(vow_s[1355]);
+    t2 = vlist_push(t2, vow_s[1355]);
     V t3 = t2;
     for (int64_t t4 = 0; t4 < VL(t3)->len; t4++) {
         V l_scheme = VB(VL(t3)->buf)->items[t4];
@@ -61974,7 +62170,7 @@ static V f_url_key(V l_url) {
     }
     vdrop(t3);
     V t14 = l_u;
-    V t15 = f_ends_with(t14, vow_s[1346]);
+    V t15 = f_ends_with(t14, vow_s[1356]);
     if (t15) {
         V t16 = l_u;
         V t17 = l_u;
@@ -62032,12 +62228,12 @@ static V f_package_home(V l_file) {
     V t1 = vneg((V)INT64_C(1));
     V l_at = t1;
     V t2 = l_file;
-    V t3 = f_starts_with(t2, vow_s[1347]);
+    V t3 = f_starts_with(t2, vow_s[1357]);
     if (t3) {
         l_at = (V)INT64_C(0);
     } else {
         V t4 = l_file;
-        V t5 = f_find(t4, vow_s[1348], (V)INT64_C(0));
+        V t5 = f_find(t4, vow_s[1358], (V)INT64_C(0));
         V l_i = t5;
         V t6 = l_i;
         V t7 = (V)(VI(t6) >= VI((V)INT64_C(0)));
@@ -62117,7 +62313,7 @@ static V f_pkg_context(V l_file) {
         V t7 = l_home;
         V t8 = VP(t7)[1];
         vdup(t8);
-        V t9 = vstr_append(t8, vow_s[1349]);
+        V t9 = vstr_append(t8, vow_s[1359]);
         V t10 = l_home;
         V t11 = VP(t10)[0];
         vdup(t11);
@@ -62148,7 +62344,7 @@ static V f_pkg_context(V l_file) {
     V t20 = l_m;
     V t21 = l_m;
     V t22 = f_dirname(t21);
-    V t23 = f_in_dir(t22, vow_s[1350]);
+    V t23 = f_in_dir(t22, vow_s[1360]);
     vdup(t20);
     V t24 = vow_fields(2, UINT64_C(3));
     VP(t24)[0] = t20;
@@ -62234,7 +62430,7 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
     V t8 = (V)(VI(t7) <= VI((V)INT64_C(0)));
     if (t8) {
         V t9 = l_pos;
-        V t10 = f_pkg_fail(t9, vow_s[1351], vow_s[27]);
+        V t10 = f_pkg_fail(t9, vow_s[1361], vow_s[27]);
         vdrop(l_rest);
         return t10;
     }
@@ -62255,17 +62451,17 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
     for (int64_t t23 = 0; t23 < VL(t22)->len; t23++) {
         V l_part = VB(VL(t22)->buf)->items[t23];
         V t24 = l_part;
-        V t25 = (V)vstr_eq(t24, vow_s[1014]);
+        V t25 = (V)vstr_eq(t24, vow_s[1023]);
         if (t25) {
             V t26 = l_sub;
             vdup(vow_s[120]);
-            V t27 = vstr_append_n(vow_s[120], 2, (V[]){t26, vow_s[1352]});
+            V t27 = vstr_append_n(vow_s[120], 2, (V[]){t26, vow_s[1362]});
             V l_why = t27;
             V t28 = l_pos;
             V t29 = l_name;
             V t30 = l_why;
-            vdup(vow_s[1353]);
-            V t31 = vstr_append_n(vow_s[1353], 3, (V[]){t29, vow_s[1354], t30});
+            vdup(vow_s[1363]);
+            V t31 = vstr_append_n(vow_s[1363], 3, (V[]){t29, vow_s[1364], t30});
             V t32 = f_pkg_fail(t28, t31, vow_s[27]);
             vdrop(t31);
             vdrop(l_why);
@@ -62279,8 +62475,8 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
     }
     vdrop(t22);
     V t33 = l_name;
-    vdup(vow_s[1355]);
-    V t34 = vstr_append_n(vow_s[1355], 2, (V[]){t33, vow_s[1356]});
+    vdup(vow_s[1365]);
+    V t34 = vstr_append_n(vow_s[1365], 2, (V[]){t33, vow_s[1366]});
     V l_add = t34;
     V t35 = l_file;
     V t36 = f_pkg_context(t35);
@@ -62292,8 +62488,8 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
     if (t40) {
         V t41 = l_pos;
         V t42 = l_name;
-        vdup(vow_s[1357]);
-        V t43 = vstr_append_n(vow_s[1357], 2, (V[]){t42, vow_s[120]});
+        vdup(vow_s[1367]);
+        V t43 = vstr_append_n(vow_s[1367], 2, (V[]){t42, vow_s[120]});
         V t44 = l_add;
         V t45 = f_pkg_fail(t41, t43, t44);
         vdrop(t43);
@@ -62352,9 +62548,9 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
             if (t74) {
                 V t75 = l_pos;
                 V t76 = l_name;
-                vdup(vow_s[1337]);
-                V t77 = vstr_append_n(vow_s[1337], 2, (V[]){t76, vow_s[1358]});
-                V t78 = f_pkg_fail(t75, t77, vow_s[1359]);
+                vdup(vow_s[1347]);
+                V t77 = vstr_append_n(vow_s[1347], 2, (V[]){t76, vow_s[1368]});
+                V t78 = f_pkg_fail(t75, t77, vow_s[1369]);
                 vdrop(t77);
                 vdrop(l_root);
                 vdrop(l_m);
@@ -62382,8 +62578,8 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
                 V t89 = l_name;
                 V t90 = l_at;
                 V t91 = l_sub;
-                vdup(vow_s[1337]);
-                V t92 = vstr_append_n(vow_s[1337], 6, (V[]){t89, vow_s[1360], t90, vow_s[1361], t91, vow_s[120]});
+                vdup(vow_s[1347]);
+                V t92 = vstr_append_n(vow_s[1347], 6, (V[]){t89, vow_s[1370], t90, vow_s[1371], t91, vow_s[120]});
                 V t93 = f_pkg_fail(t88, t92, vow_s[27]);
                 vdrop(t92);
                 vdrop(l_at);
@@ -62421,8 +62617,8 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
     V t98 = l_name;
     V t99 = l_ctx;
     V t100 = VP(t99)[0];
-    vdup(vow_s[1337]);
-    V t101 = vstr_append_n(vow_s[1337], 3, (V[]){t98, vow_s[1362], t100});
+    vdup(vow_s[1347]);
+    V t101 = vstr_append_n(vow_s[1347], 3, (V[]){t98, vow_s[1372], t100});
     V t102 = l_add;
     V t103 = f_pkg_fail(t97, t101, t102);
     vdrop(t101);
@@ -62444,8 +62640,8 @@ static V f_resolve_package(V l_file, V l_rel, V l_pos) {
 
 static V f_git(V l_argv) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[1363]);
-    t1 = vlist_push(t1, vow_s[1363]);
+    vdup(vow_s[1373]);
+    t1 = vlist_push(t1, vow_s[1373]);
     V t2 = l_argv;
     V t3 = vlist_cat(t1, t2);
     V t4 = vrun(t3, vow_s[27]);
@@ -62476,7 +62672,7 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
     V l_root = t3;
     V t4 = l_root;
     vdup(t4);
-    V t5 = vstr_append(t4, vow_s[1364]);
+    V t5 = vstr_append(t4, vow_s[1374]);
     V l_tmp = t5;
     V t6 = l_store;
     V t7 = l_dep;
@@ -62504,10 +62700,10 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
     V l_problem = vow_s[27];
     {
         V t16 = vlist_empty(1);
-        vdup(vow_s[1365]);
-        t16 = vlist_push(t16, vow_s[1365]);
-        vdup(vow_s[1366]);
-        t16 = vlist_push(t16, vow_s[1366]);
+        vdup(vow_s[1375]);
+        t16 = vlist_push(t16, vow_s[1375]);
+        vdup(vow_s[1376]);
+        t16 = vlist_push(t16, vow_s[1376]);
         vdup(vow_s[115]);
         t16 = vlist_push(t16, vow_s[115]);
         V t17 = l_source;
@@ -62524,22 +62720,22 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
         if (t21) {
             V t22 = l_dep;
             V t23 = VP(t22)[1];
-            vdup(vow_s[1367]);
-            V t24 = vstr_append(vow_s[1367], t23);
+            vdup(vow_s[1377]);
+            V t24 = vstr_append(vow_s[1377], t23);
             vdrop(l_problem);
             l_problem = t24;
             goto done_t15;
         }
         V t25 = vlist_empty(1);
-        vdup(vow_s[1368]);
-        t25 = vlist_push(t25, vow_s[1368]);
+        vdup(vow_s[1378]);
+        t25 = vlist_push(t25, vow_s[1378]);
         V t26 = l_tmp;
         vdup(t26);
         t25 = vlist_push(t25, t26);
-        vdup(vow_s[1369]);
-        t25 = vlist_push(t25, vow_s[1369]);
-        vdup(vow_s[1366]);
-        t25 = vlist_push(t25, vow_s[1366]);
+        vdup(vow_s[1379]);
+        t25 = vlist_push(t25, vow_s[1379]);
+        vdup(vow_s[1376]);
+        t25 = vlist_push(t25, vow_s[1376]);
         V t27 = l_dep;
         V t28 = VP(t27)[2];
         vdup(t28);
@@ -62555,19 +62751,19 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
             V t34 = l_dep;
             V t35 = VP(t34)[2];
             vdup(t33);
-            V t36 = vstr_append_n(t33, 2, (V[]){vow_s[1370], t35});
+            V t36 = vstr_append_n(t33, 2, (V[]){vow_s[1380], t35});
             vdrop(l_problem);
             l_problem = t36;
             goto done_t15;
         }
         V t37 = vlist_empty(1);
-        vdup(vow_s[1368]);
-        t37 = vlist_push(t37, vow_s[1368]);
+        vdup(vow_s[1378]);
+        t37 = vlist_push(t37, vow_s[1378]);
         V t38 = l_tmp;
         vdup(t38);
         t37 = vlist_push(t37, t38);
-        vdup(vow_s[1371]);
-        t37 = vlist_push(t37, vow_s[1371]);
+        vdup(vow_s[1381]);
+        t37 = vlist_push(t37, vow_s[1381]);
         vdup(vow_s[109]);
         t37 = vlist_push(t37, vow_s[109]);
         V t39 = f_git(t37);
@@ -62585,14 +62781,14 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
             V t47 = l_dep;
             V t48 = VP(t47)[2];
             vdup(t46);
-            V t49 = vstr_append_n(t46, 2, (V[]){vow_s[1372], t48});
+            V t49 = vstr_append_n(t46, 2, (V[]){vow_s[1382], t48});
             vdrop(l_problem);
             l_problem = t49;
             goto done_t15;
         }
         V t50 = vlist_empty(1);
-        vdup(vow_s[1373]);
-        t50 = vlist_push(t50, vow_s[1373]);
+        vdup(vow_s[1383]);
+        t50 = vlist_push(t50, vow_s[1383]);
         V t51 = l_tmp;
         vdup(t51);
         t50 = vlist_push(t50, t51);
@@ -62606,8 +62802,8 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
         vdrop(t50);
         if (t55) {
             V t56 = l_root;
-            vdup(vow_s[1374]);
-            V t57 = vstr_append(vow_s[1374], t56);
+            vdup(vow_s[1384]);
+            V t57 = vstr_append(vow_s[1384], t56);
             vdrop(l_problem);
             l_problem = t57;
             goto done_t15;
@@ -62633,8 +62829,8 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
         V t64 = l_dep;
         V t65 = VP(t64)[0];
         V t66 = l_problem;
-        vdup(vow_s[1375]);
-        V t67 = vstr_append_n(vow_s[1375], 4, (V[]){t65, vow_s[392], t66, vow_s[48]});
+        vdup(vow_s[1385]);
+        V t67 = vstr_append_n(vow_s[1385], 4, (V[]){t65, vow_s[392], t66, vow_s[48]});
         V t68 = veprint(t67);
         (void)t68;
         vdrop(t67);
@@ -62650,8 +62846,8 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
     V t73 = f_short(t72);
     V t74 = l_dep;
     V t75 = VP(t74)[1];
-    vdup(vow_s[1376]);
-    V t76 = vstr_append_n(vow_s[1376], 6, (V[]){t70, vow_s[47], t73, vow_s[1377], t75, vow_s[48]});
+    vdup(vow_s[1386]);
+    V t76 = vstr_append_n(vow_s[1386], 6, (V[]){t70, vow_s[47], t73, vow_s[1387], t75, vow_s[48]});
     V t77 = vprint(t76);
     (void)t77;
     vdrop(t76);
@@ -62669,7 +62865,7 @@ static V f_fetch_one(V l_dep, V l_store, V l_source) {
 static V f_fetch_packages(V l_manifest) {
     V t1 = l_manifest;
     V t2 = f_dirname(t1);
-    V t3 = f_in_dir(t2, vow_s[1350]);
+    V t3 = f_in_dir(t2, vow_s[1360]);
     V l_store = t3;
     vdrop(t2);
     V l_ok = 1;
@@ -62745,15 +62941,15 @@ static V f_fetch_packages(V l_manifest) {
             if (t42) {
                 V t46 = l_dep;
                 V t47 = VP(t46)[1];
-                vdup(vow_s[1378]);
-                V t48 = vstr_append_n(vow_s[1378], 2, (V[]){t47, vow_s[1379]});
+                vdup(vow_s[1388]);
+                V t48 = vstr_append_n(vow_s[1388], 2, (V[]){t47, vow_s[1389]});
                 V l_why = t48;
                 V t49 = l_src;
                 V t50 = l_dep;
                 V t51 = VP(t50)[0];
                 V t52 = l_why;
                 vdup(t49);
-                V t53 = vstr_append_n(t49, 5, (V[]){vow_s[1380], t51, vow_s[1153], t52, vow_s[48]});
+                V t53 = vstr_append_n(t49, 5, (V[]){vow_s[1390], t51, vow_s[1163], t52, vow_s[48]});
                 V t54 = veprint(t53);
                 (void)t54;
                 vdrop(t53);
@@ -62787,7 +62983,7 @@ static V f_fetch_packages(V l_manifest) {
             }
             V t67 = l_root;
             vdup(t67);
-            V t68 = vstr_append(t67, vow_s[1349]);
+            V t68 = vstr_append(t67, vow_s[1359]);
             V t69 = vread_file(t68);
             V t70 = (V)(VP(t69)[0] == 1);
             vdrop(t69);
@@ -62795,7 +62991,7 @@ static V f_fetch_packages(V l_manifest) {
             if (t70) {
                 V t71 = l_root;
                 vdup(t71);
-                V t72 = vstr_append(t71, vow_s[1349]);
+                V t72 = vstr_append(t71, vow_s[1359]);
                 V t73 = vlist_push(l_sources, t72);
                 l_sources = t73;
             }
@@ -62851,7 +63047,7 @@ static V f_listed_commit(V l_rows, V l_name) {
     V t1 = l_rows;
     V t2 = l_name;
     vdup(t2);
-    V t3 = vstr_append(t2, vow_s[1381]);
+    V t3 = vstr_append(t2, vow_s[1391]);
     V t4 = f_listed(t1, t3);
     V l_peeled = t4;
     vdrop(t3);
@@ -62890,17 +63086,17 @@ static V f_resolve_ref(V l_url, V l_ref) {
     V t7 = t6;
     if (!t7) {
         V t8 = l_ref;
-        V t9 = f_starts_with(t8, vow_s[1382]);
+        V t9 = f_starts_with(t8, vow_s[1392]);
         t7 = t9;
     }
     V l_full = t7;
     V t10 = l_ref;
-    vdup(vow_s[1383]);
-    V t11 = vstr_append(vow_s[1383], t10);
+    vdup(vow_s[1393]);
+    V t11 = vstr_append(vow_s[1393], t10);
     V l_branch_name = t11;
     V t12 = l_ref;
-    vdup(vow_s[1384]);
-    V t13 = vstr_append(vow_s[1384], t12);
+    vdup(vow_s[1394]);
+    V t13 = vstr_append(vow_s[1394], t12);
     V l_tag_name = t13;
     V t14 = vlist_empty(1);
     V t15 = l_branch_name;
@@ -62911,7 +63107,7 @@ static V f_resolve_ref(V l_url, V l_ref) {
     t14 = vlist_push(t14, t16);
     V t17 = l_tag_name;
     vdup(t17);
-    V t18 = vstr_append(t17, vow_s[1381]);
+    V t18 = vstr_append(t17, vow_s[1391]);
     t14 = vlist_push(t14, t18);
     V l_names = t14;
     V t19 = l_full;
@@ -62922,14 +63118,14 @@ static V f_resolve_ref(V l_url, V l_ref) {
         t20 = vlist_push(t20, t21);
         V t22 = l_ref;
         vdup(t22);
-        V t23 = vstr_append(t22, vow_s[1381]);
+        V t23 = vstr_append(t22, vow_s[1391]);
         t20 = vlist_push(t20, t23);
         vdrop(l_names);
         l_names = t20;
     }
     V t24 = vlist_empty(1);
-    vdup(vow_s[1385]);
-    t24 = vlist_push(t24, vow_s[1385]);
+    vdup(vow_s[1395]);
+    t24 = vlist_push(t24, vow_s[1395]);
     vdup(vow_s[115]);
     t24 = vlist_push(t24, vow_s[115]);
     V t25 = l_url;
@@ -62945,8 +63141,8 @@ static V f_resolve_ref(V l_url, V l_ref) {
     V t31 = (V)!(t30 == (V)INT64_C(0));
     if (t31) {
         V t32 = l_url;
-        vdup(vow_s[1386]);
-        V t33 = vstr_append(vow_s[1386], t32);
+        vdup(vow_s[1396]);
+        V t33 = vstr_append(vow_s[1396], t32);
         vdup(vow_s[27]);
         V t34 = vow_fields(2, UINT64_C(3));
         VP(t34)[0] = vow_s[27];
@@ -62999,14 +63195,14 @@ static V f_resolve_ref(V l_url, V l_ref) {
         if (t55) {
             V t59 = l_branch_name;
             V t60 = l_tag_name;
-            vdup(vow_s[1387]);
-            V t61 = vstr_append_n(vow_s[1387], 3, (V[]){t59, vow_s[1388], t60});
+            vdup(vow_s[1397]);
+            V t61 = vstr_append_n(vow_s[1397], 3, (V[]){t59, vow_s[1398], t60});
             V l_hint = t61;
             V t62 = l_ref;
             V t63 = l_url;
             V t64 = l_hint;
             vdup(vow_s[120]);
-            V t65 = vstr_append_n(vow_s[120], 4, (V[]){t62, vow_s[1389], t63, t64});
+            V t65 = vstr_append_n(vow_s[120], 4, (V[]){t62, vow_s[1399], t63, t64});
             vdup(vow_s[27]);
             V t66 = vow_fields(2, UINT64_C(3));
             VP(t66)[0] = vow_s[27];
@@ -63045,8 +63241,8 @@ static V f_resolve_ref(V l_url, V l_ref) {
     if (t74) {
         V t75 = l_ref;
         V t76 = l_url;
-        vdup(vow_s[1390]);
-        V t77 = vstr_append_n(vow_s[1390], 3, (V[]){t75, vow_s[1391], t76});
+        vdup(vow_s[1400]);
+        V t77 = vstr_append_n(vow_s[1400], 3, (V[]){t75, vow_s[1401], t76});
         vdup(vow_s[27]);
         V t78 = vow_fields(2, UINT64_C(3));
         VP(t78)[0] = vow_s[27];
@@ -63087,8 +63283,8 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
     V t3 = (V)!t2;
     if (t3) {
         V t4 = l_name;
-        vdup(vow_s[1392]);
-        V t5 = vstr_append_n(vow_s[1392], 2, (V[]){t4, vow_s[1393]});
+        vdup(vow_s[1402]);
+        V t5 = vstr_append_n(vow_s[1402], 2, (V[]){t4, vow_s[1403]});
         V t6 = veprint(t5);
         (void)t6;
         vdrop(t5);
@@ -63099,8 +63295,8 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
     V t9 = (V)!t8;
     if (t9) {
         V t10 = l_url;
-        vdup(vow_s[1392]);
-        V t11 = vstr_append_n(vow_s[1392], 2, (V[]){t10, vow_s[1394]});
+        vdup(vow_s[1402]);
+        V t11 = vstr_append_n(vow_s[1402], 2, (V[]){t10, vow_s[1404]});
         V t12 = veprint(t11);
         (void)t12;
         vdrop(t11);
@@ -63131,17 +63327,17 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
     V l_commit = t25;
     V t26 = f_find_manifest(vow_s[105]);
     V l_manifest = t26;
-    vdup(vow_s[1395]);
-    V l_text = vow_s[1395];
+    vdup(vow_s[1405]);
+    V l_text = vow_s[1405];
     V t27 = l_manifest;
     V t28 = vstr_len(t27);
     V t29 = (V)(t28 == (V)INT64_C(0));
     V l_created = t29;
     V t30 = l_created;
     if (t30) {
-        vdup(vow_s[1339]);
+        vdup(vow_s[1349]);
         vdrop(l_manifest);
-        l_manifest = vow_s[1339];
+        l_manifest = vow_s[1349];
     } else {
         V t31 = l_manifest;
         V t32 = vread_file(t31);
@@ -63168,8 +63364,8 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
     }
     if (t39) {
         V t43 = vlist_empty(1);
-        vdup(vow_s[1396]);
-        t43 = vlist_push(t43, vow_s[1396]);
+        vdup(vow_s[1406]);
+        t43 = vlist_push(t43, vow_s[1406]);
         V t44 = vrun(t43, vow_s[27]);
         V t45 = VP(t44)[1];
         V t46 = f_trim(t45);
@@ -63182,8 +63378,8 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
         if (t49) {
             V t50 = l_url;
             V t51 = l_manifest;
-            vdup(vow_s[1397]);
-            V t52 = vstr_append_n(vow_s[1397], 4, (V[]){t50, vow_s[1391], t51, vow_s[48]});
+            vdup(vow_s[1407]);
+            V t52 = vstr_append_n(vow_s[1407], 4, (V[]){t50, vow_s[1401], t51, vow_s[48]});
             V t53 = veprint(t52);
             (void)t53;
             vdrop(t52);
@@ -63215,7 +63411,7 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
     VP(t60)[2] = t59;
     V l_dep = t60;
     V t61 = l_dir;
-    V t62 = f_in_dir(t61, vow_s[1350]);
+    V t62 = f_in_dir(t61, vow_s[1360]);
     V l_store = t62;
     V t63 = l_store;
     V t64 = l_dep;
@@ -63277,7 +63473,7 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
         if (t89) {
             V t95 = l_line;
             V t96 = f_trim(t95);
-            V t97 = f_starts_with(t96, vow_s[1331]);
+            V t97 = f_starts_with(t96, vow_s[1341]);
             V t98 = (V)!t97;
             t94 = t98;
             vdrop(t96);
@@ -63314,8 +63510,8 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
     vdrop(t110);
     if (t112) {
         V t113 = l_manifest;
-        vdup(vow_s[1398]);
-        V t114 = vstr_append_n(vow_s[1398], 2, (V[]){t113, vow_s[48]});
+        vdup(vow_s[1408]);
+        V t114 = vstr_append_n(vow_s[1408], 2, (V[]){t113, vow_s[48]});
         V t115 = veprint(t114);
         (void)t115;
         vdrop(t114);
@@ -63333,15 +63529,15 @@ static V f_add_package(V l_name, V l_url, V l_ref) {
     }
     V t116 = l_created;
     if (t116) {
-        V t117 = vprint(vow_s[1399]);
+        V t117 = vprint(vow_s[1409]);
         (void)t117;
     }
     V t118 = l_name;
     V t119 = l_commit;
     V t120 = f_short(t119);
     V t121 = l_manifest;
-    vdup(vow_s[1400]);
-    V t122 = vstr_append_n(vow_s[1400], 6, (V[]){t118, vow_s[1401], t120, vow_s[1013], t121, vow_s[48]});
+    vdup(vow_s[1410]);
+    V t122 = vstr_append_n(vow_s[1410], 6, (V[]){t118, vow_s[1411], t120, vow_s[1022], t121, vow_s[48]});
     V t123 = vprint(t122);
     (void)t123;
     vdrop(t122);
@@ -63387,93 +63583,99 @@ static V f_file_identity(V l_path) {
 }
 
 static V f_std_text(void) {
-    vdup(vow_s[1402]);
-    V t1 = vstr_append(vow_s[1402], vow_s[1403]);
+    vdup(vow_s[1412]);
+    V t1 = vstr_append(vow_s[1412], vow_s[1413]);
     return t1;
     return 0;
 }
 
 static V f_std_json(void) {
-    vdup(vow_s[1404]);
-    V t1 = vstr_append(vow_s[1404], vow_s[1405]);
+    vdup(vow_s[1414]);
+    V t1 = vstr_append(vow_s[1414], vow_s[1415]);
     return t1;
     return 0;
 }
 
 static V f_std_list(void) {
-    vdup(vow_s[1406]);
-    return vow_s[1406];
+    vdup(vow_s[1416]);
+    return vow_s[1416];
     return 0;
 }
 
 static V f_std_math(void) {
-    vdup(vow_s[1407]);
-    return vow_s[1407];
+    vdup(vow_s[1417]);
+    return vow_s[1417];
     return 0;
 }
 
 static V f_std_path(void) {
-    vdup(vow_s[1408]);
-    return vow_s[1408];
+    vdup(vow_s[1418]);
+    return vow_s[1418];
     return 0;
 }
 
 static V f_std_flags(void) {
-    vdup(vow_s[1409]);
-    return vow_s[1409];
+    vdup(vow_s[1419]);
+    return vow_s[1419];
     return 0;
 }
 
 static V f_std_time(void) {
-    vdup(vow_s[1410]);
-    return vow_s[1410];
+    vdup(vow_s[1420]);
+    return vow_s[1420];
     return 0;
 }
 
 static V f_std_random(void) {
-    vdup(vow_s[1411]);
-    return vow_s[1411];
+    vdup(vow_s[1421]);
+    return vow_s[1421];
     return 0;
 }
 
 static V f_std_csv(void) {
-    vdup(vow_s[1412]);
-    return vow_s[1412];
+    vdup(vow_s[1422]);
+    return vow_s[1422];
     return 0;
 }
 
 static V f_std_sets(void) {
-    vdup(vow_s[1413]);
-    return vow_s[1413];
+    vdup(vow_s[1423]);
+    return vow_s[1423];
     return 0;
 }
 
 static V f_std_fs(void) {
-    vdup(vow_s[1414]);
-    return vow_s[1414];
+    vdup(vow_s[1424]);
+    return vow_s[1424];
+    return 0;
+}
+
+static V f_std_lines(void) {
+    vdup(vow_s[1425]);
+    return vow_s[1425];
     return 0;
 }
 
 static V f_prelude(void) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[1415]);
-    t1 = vlist_push(t1, vow_s[1415]);
-    vdup(vow_s[1416]);
-    t1 = vlist_push(t1, vow_s[1416]);
-    vdup(vow_s[1417]);
-    t1 = vlist_push(t1, vow_s[1417]);
-    vdup(vow_s[1418]);
-    t1 = vlist_push(t1, vow_s[1418]);
-    vdup(vow_s[1419]);
-    t1 = vlist_push(t1, vow_s[1419]);
-    vdup(vow_s[1420]);
-    t1 = vlist_push(t1, vow_s[1420]);
-    vdup(vow_s[1421]);
-    t1 = vlist_push(t1, vow_s[1421]);
-    vdup(vow_s[1422]);
-    t1 = vlist_push(t1, vow_s[1422]);
-    vdup(vow_s[1423]);
-    t1 = vlist_push(t1, vow_s[1423]);
+    vdup(vow_s[1426]);
+    t1 = vlist_push(t1, vow_s[1426]);
+    vdup(vow_s[1427]);
+    t1 = vlist_push(t1, vow_s[1427]);
+    vdup(vow_s[1428]);
+    t1 = vlist_push(t1, vow_s[1428]);
+    vdup(vow_s[1429]);
+    t1 = vlist_push(t1, vow_s[1429]);
+    vdup(vow_s[1430]);
+    t1 = vlist_push(t1, vow_s[1430]);
+    vdup(vow_s[1431]);
+    t1 = vlist_push(t1, vow_s[1431]);
+    vdup(vow_s[1432]);
+    t1 = vlist_push(t1, vow_s[1432]);
+    vdup(vow_s[1433]);
+    t1 = vlist_push(t1, vow_s[1433]);
+    vdup(vow_s[1434]);
+    t1 = vlist_push(t1, vow_s[1434]);
     return t1;
     return 0;
 }
@@ -63567,8 +63769,8 @@ static V f_sort_of(V l_t) {
         goto done_t3;
     }
     if (t2 == 1) {
-        vdup(vow_s[1424]);
-        return vow_s[1424];
+        vdup(vow_s[1435]);
+        return vow_s[1435];
         goto done_t3;
     }
     if (t2 == 4) {
@@ -63577,13 +63779,13 @@ static V f_sort_of(V l_t) {
         goto done_t3;
     }
     if (t2 == 2) {
-        vdup(vow_s[664]);
-        return vow_s[664];
+        vdup(vow_s[670]);
+        return vow_s[670];
         goto done_t3;
     }
     {
-        vdup(vow_s[1425]);
-        return vow_s[1425];
+        vdup(vow_s[1436]);
+        return vow_s[1436];
     }
     done_t3: ;
     return 0;
@@ -63608,8 +63810,8 @@ static V f_and_all(V l_v) {
     }
     V t9 = l_v;
     V t10 = vjoin(t9, vow_s[47]);
-    vdup(vow_s[1426]);
-    V t11 = vstr_append_n(vow_s[1426], 2, (V[]){t10, vow_s[143]});
+    vdup(vow_s[1437]);
+    V t11 = vstr_append_n(vow_s[1437], 2, (V[]){t10, vow_s[143]});
     vdrop(t10);
     return t11;
     return 0;
@@ -63624,14 +63826,14 @@ static V f_int_lit(V l_n) {
         V t5 = vsub(t4, (V)INT64_C(1));
         V t6 = (V)(t3 == t5);
         if (t6) {
-            vdup(vow_s[1427]);
-            return vow_s[1427];
+            vdup(vow_s[1438]);
+            return vow_s[1438];
         }
         V t7 = l_n;
         V t8 = vneg(t7);
         V t9 = vint_to_str(t8);
-        vdup(vow_s[1428]);
-        V t10 = vstr_append_n(vow_s[1428], 2, (V[]){t9, vow_s[143]});
+        vdup(vow_s[1439]);
+        V t10 = vstr_append_n(vow_s[1439], 2, (V[]){t9, vow_s[143]});
         vdrop(t9);
         return t10;
     }
@@ -63647,34 +63849,34 @@ static V f_binop_term(V l_op, V l_a, V l_b) {
     V l_o = t1;
     V t2 = l_op;
     if (vstr_eq(t2, vow_s[263])) {
-        vdup(vow_s[1429]);
+        vdup(vow_s[1440]);
         vdrop(l_o);
-        l_o = vow_s[1429];
+        l_o = vow_s[1440];
         goto done_t3;
     }
     if (vstr_eq(t2, vow_s[336])) {
-        vdup(vow_s[1430]);
+        vdup(vow_s[1441]);
         vdrop(l_o);
-        l_o = vow_s[1430];
+        l_o = vow_s[1441];
         goto done_t3;
     }
     if (vstr_eq(t2, vow_s[358])) {
-        vdup(vow_s[1174]);
+        vdup(vow_s[1184]);
         vdrop(l_o);
-        l_o = vow_s[1174];
+        l_o = vow_s[1184];
         goto done_t3;
     }
     if (vstr_eq(t2, vow_s[448])) {
-        vdup(vow_s[1431]);
+        vdup(vow_s[1442]);
         vdrop(l_o);
-        l_o = vow_s[1431];
+        l_o = vow_s[1442];
         goto done_t3;
     }
     if (vstr_eq(t2, vow_s[359])) {
         V t4 = l_a;
         V t5 = l_b;
-        vdup(vow_s[1432]);
-        V t6 = vstr_append_n(vow_s[1432], 4, (V[]){t4, vow_s[47], t5, vow_s[386]});
+        vdup(vow_s[1443]);
+        V t6 = vstr_append_n(vow_s[1443], 4, (V[]){t4, vow_s[47], t5, vow_s[386]});
         vdrop(l_o);
         return t6;
         goto done_t3;
@@ -63707,7 +63909,7 @@ static V f_eq_term(V * l_v, V l_op, V l_t, V l_a, V l_b) {
     }
     V t8 = l_t;
     V t9 = f_ty_show(t8);
-    V t10 = (V)vstr_eq(t9, vow_s[665]);
+    V t10 = (V)vstr_eq(t9, vow_s[671]);
     vdrop(t9);
     if (t10) {
         V t11 = l_op;
@@ -63732,8 +63934,8 @@ static V f_eq_term(V * l_v, V l_op, V l_t, V l_a, V l_b) {
     V t24 = (V)vstr_eq(t23, vow_s[359]);
     if (t24) {
         V t25 = l_term;
-        vdup(vow_s[1433]);
-        V t26 = vstr_append_n(vow_s[1433], 2, (V[]){t25, vow_s[143]});
+        vdup(vow_s[1444]);
+        V t26 = vstr_append_n(vow_s[1444], 2, (V[]){t25, vow_s[143]});
         vdrop(l_term);
         return t26;
     }
@@ -63748,7 +63950,7 @@ static V f_eq_term(V * l_v, V l_op, V l_t, V l_a, V l_b) {
 static V f_val_eq(V * l_v, V l_t, V l_a, V l_b) {
     V t1 = l_t;
     V t2 = f_ty_show(t1);
-    V t3 = (V)vstr_eq(t2, vow_s[665]);
+    V t3 = (V)vstr_eq(t2, vow_s[671]);
     vdrop(t2);
     if (t3) {
         vdup(vow_s[37]);
@@ -63769,8 +63971,8 @@ static V f_val_eq(V * l_v, V l_t, V l_a, V l_b) {
     if (t11) {
         V t12 = l_a;
         V t13 = l_b;
-        vdup(vow_s[1434]);
-        V t14 = vstr_append_n(vow_s[1434], 4, (V[]){t12, vow_s[47], t13, vow_s[143]});
+        vdup(vow_s[1445]);
+        V t14 = vstr_append_n(vow_s[1445], 4, (V[]){t12, vow_s[47], t13, vow_s[143]});
         return t14;
     }
     V t15 = l_t;
@@ -63794,8 +63996,8 @@ static V f_val_eq(V * l_v, V l_t, V l_a, V l_b) {
     V t27 = l_f;
     V t28 = l_a;
     V t29 = l_b;
-    vdup(vow_s[1435]);
-    V t30 = vstr_append_n(vow_s[1435], 10, (V[]){t25, vow_s[47], t26, vow_s[1436], t27, vow_s[47], t28, vow_s[47], t29, vow_s[386]});
+    vdup(vow_s[1446]);
+    V t30 = vstr_append_n(vow_s[1446], 10, (V[]){t25, vow_s[47], t26, vow_s[1447], t27, vow_s[47], t28, vow_s[47], t29, vow_s[386]});
     vdrop(l_f);
     return t30;
     vdrop(l_f);
@@ -63808,9 +64010,9 @@ static V f_eq_fn(V * l_v, V l_t) {
     if (t2 == 11) {
         V l_n = VP(t1)[1];
         V t4 = l_n;
-        vdup(vow_s[1437]);
-        V t5 = vstr_append(vow_s[1437], t4);
-        V t6 = f_global_fn(l_v, t5, vow_s[1438], vow_s[664]);
+        vdup(vow_s[1448]);
+        V t5 = vstr_append(vow_s[1448], t4);
+        V t6 = f_global_fn(l_v, t5, vow_s[1449], vow_s[670]);
         V l_pf = t6;
         vdrop(t5);
         V t7 = (*l_v);
@@ -63841,14 +64043,14 @@ static V f_eq_fn(V * l_v, V l_t) {
             V l_key = t23;
             V t24 = l_pf;
             vdup(vow_s[155]);
-            V t25 = vstr_append_n(vow_s[155], 2, (V[]){t24, vow_s[1439]});
+            V t25 = vstr_append_n(vow_s[155], 2, (V[]){t24, vow_s[1450]});
             V l_app = t25;
             V t26 = l_app;
             V t27 = l_key;
             V t28 = l_key;
             V t29 = l_app;
-            vdup(vow_s[1440]);
-            V t30 = vstr_append_n(vow_s[1440], 8, (V[]){t26, vow_s[1441], t27, vow_s[1442], t28, vow_s[1443], t29, vow_s[1444]});
+            vdup(vow_s[1451]);
+            V t30 = vstr_append_n(vow_s[1451], 8, (V[]){t26, vow_s[1452], t27, vow_s[1453], t28, vow_s[1454], t29, vow_s[1455]});
             V t31 = f_add_qdef(l_v, t30);
             (void)t31;
             vdrop(t30);
@@ -63880,25 +64082,25 @@ static V f_eq_fn(V * l_v, V l_t) {
             (*l_v) = t46;
             V t47 = l_pf;
             vdup(vow_s[155]);
-            V t48 = vstr_append_n(vow_s[155], 2, (V[]){t47, vow_s[1439]});
+            V t48 = vstr_append_n(vow_s[155], 2, (V[]){t47, vow_s[1450]});
             V l_ab = t48;
             V t49 = l_pf;
             vdup(vow_s[155]);
-            V t50 = vstr_append_n(vow_s[155], 2, (V[]){t49, vow_s[1445]});
+            V t50 = vstr_append_n(vow_s[155], 2, (V[]){t49, vow_s[1456]});
             V l_ba = t50;
             V t51 = l_pf;
             vdup(vow_s[155]);
-            V t52 = vstr_append_n(vow_s[155], 2, (V[]){t51, vow_s[1446]});
+            V t52 = vstr_append_n(vow_s[155], 2, (V[]){t51, vow_s[1457]});
             V l_bc = t52;
             V t53 = l_pf;
             vdup(vow_s[155]);
-            V t54 = vstr_append_n(vow_s[155], 2, (V[]){t53, vow_s[1447]});
+            V t54 = vstr_append_n(vow_s[155], 2, (V[]){t53, vow_s[1458]});
             V l_ac = t54;
             V t55 = l_ab;
             V t56 = l_ba;
             V t57 = l_ab;
-            vdup(vow_s[1448]);
-            V t58 = vstr_append_n(vow_s[1448], 6, (V[]){t55, vow_s[47], t56, vow_s[1449], t57, vow_s[1444]});
+            vdup(vow_s[1459]);
+            V t58 = vstr_append_n(vow_s[1459], 6, (V[]){t55, vow_s[47], t56, vow_s[1460], t57, vow_s[1455]});
             V t59 = f_add_qdef(l_v, t58);
             (void)t59;
             vdrop(t58);
@@ -63907,8 +64109,8 @@ static V f_eq_fn(V * l_v, V l_t) {
             V t62 = l_ac;
             V t63 = l_ab;
             V t64 = l_bc;
-            vdup(vow_s[1450]);
-            V t65 = vstr_append_n(vow_s[1450], 10, (V[]){t60, vow_s[47], t61, vow_s[325], t62, vow_s[1449], t63, vow_s[47], t64, vow_s[1444]});
+            vdup(vow_s[1461]);
+            V t65 = vstr_append_n(vow_s[1461], 10, (V[]){t60, vow_s[47], t61, vow_s[325], t62, vow_s[1460], t63, vow_s[47], t64, vow_s[1455]});
             V t66 = f_add_qdef(l_v, t65);
             (void)t66;
             vdrop(t65);
@@ -63930,8 +64132,8 @@ static V f_eq_fn(V * l_v, V l_t) {
     V t68 = l_t;
     V t69 = f_ty_show(t68);
     V t70 = f_mangle(t69);
-    vdup(vow_s[1451]);
-    V t71 = vstr_append(vow_s[1451], t70);
+    vdup(vow_s[1462]);
+    V t71 = vstr_append(vow_s[1462], t70);
     V l_name = t71;
     vdrop(t70);
     vdrop(t69);
@@ -63954,7 +64156,7 @@ static V f_eq_fn(V * l_v, V l_t) {
     VP(t80)[18] = t79;
     (*l_v) = t80;
     V t81 = l_name;
-    V t82 = f_global_fn(l_v, t81, vow_s[1438], vow_s[664]);
+    V t82 = f_global_fn(l_v, t81, vow_s[1449], vow_s[670]);
     (void)t82;
     vdrop(t82);
     V t83 = l_t;
@@ -63962,13 +64164,13 @@ static V f_eq_fn(V * l_v, V l_t) {
     V l_body = t84;
     V t85 = l_name;
     vdup(vow_s[155]);
-    V t86 = vstr_append_n(vow_s[155], 2, (V[]){t85, vow_s[1439]});
+    V t86 = vstr_append_n(vow_s[155], 2, (V[]){t85, vow_s[1450]});
     V l_app = t86;
     V t87 = l_app;
     V t88 = l_body;
     V t89 = l_app;
-    vdup(vow_s[1440]);
-    V t90 = vstr_append_n(vow_s[1440], 6, (V[]){t87, vow_s[47], t88, vow_s[1449], t89, vow_s[1444]});
+    vdup(vow_s[1451]);
+    V t90 = vstr_append_n(vow_s[1451], 6, (V[]){t87, vow_s[47], t88, vow_s[1460], t89, vow_s[1455]});
     V t91 = f_add_qdef(l_v, t90);
     (void)t91;
     vdrop(t90);
@@ -64015,7 +64217,7 @@ static V f_order_term(V * l_v, V l_op, V l_t, V l_a, V l_b) {
     V t10 = l_key;
     V t11 = l_b;
     vdup(vow_s[155]);
-    V t12 = vstr_append_n(vow_s[155], 10, (V[]){t7, vow_s[95], t8, vow_s[47], t9, vow_s[1436], t10, vow_s[47], t11, vow_s[386]});
+    V t12 = vstr_append_n(vow_s[155], 10, (V[]){t7, vow_s[95], t8, vow_s[47], t9, vow_s[1447], t10, vow_s[47], t11, vow_s[386]});
     vdrop(l_key);
     return t12;
     vdrop(l_key);
@@ -64023,7 +64225,7 @@ static V f_order_term(V * l_v, V l_op, V l_t, V l_a, V l_b) {
 }
 
 static V f_str_key(V * l_v) {
-    V t1 = f_global_fn(l_v, vow_s[1452], vow_s[1425], vow_s[1453]);
+    V t1 = f_global_fn(l_v, vow_s[1463], vow_s[1436], vow_s[1464]);
     V l_key = t1;
     V t2 = (*l_v);
     V t3 = VP(t2)[18];
@@ -64039,13 +64241,13 @@ static V f_str_key(V * l_v) {
         vdrop(VP(t10)[18]);
         VP(t10)[18] = t9;
         (*l_v) = t10;
-        V t11 = f_global_fn(l_v, vow_s[1454], vow_s[1453], vow_s[1425]);
+        V t11 = f_global_fn(l_v, vow_s[1465], vow_s[1464], vow_s[1436]);
         V l_inv = t11;
         V t12 = l_inv;
         V t13 = l_key;
         V t14 = l_key;
-        vdup(vow_s[1455]);
-        V t15 = vstr_append_n(vow_s[1455], 6, (V[]){t12, vow_s[95], t13, vow_s[1456], t14, vow_s[1457]});
+        vdup(vow_s[1466]);
+        V t15 = vstr_append_n(vow_s[1466], 6, (V[]){t12, vow_s[95], t13, vow_s[1467], t14, vow_s[1468]});
         V t16 = f_add_qdef(l_v, t15);
         (void)t16;
         vdrop(t15);
@@ -64107,8 +64309,8 @@ static V f_str_order_fact(V * l_v, V l_x, V l_y) {
                 if (t20) {
                     V t21 = l_cx;
                     V t22 = l_cy;
-                    vdup(vow_s[1458]);
-                    V t23 = vstr_append_n(vow_s[1458], 4, (V[]){t21, vow_s[1459], t22, vow_s[1460]});
+                    vdup(vow_s[1469]);
+                    V t23 = vstr_append_n(vow_s[1469], 4, (V[]){t21, vow_s[1470], t22, vow_s[1471]});
                     V t24 = f_add_def(l_v, t23);
                     (void)t24;
                     vdrop(t23);
@@ -64119,8 +64321,8 @@ static V f_str_order_fact(V * l_v, V l_x, V l_y) {
                 if (t26) {
                     V t27 = l_cy;
                     V t28 = l_cx;
-                    vdup(vow_s[1458]);
-                    V t29 = vstr_append_n(vow_s[1458], 4, (V[]){t27, vow_s[1459], t28, vow_s[1460]});
+                    vdup(vow_s[1469]);
+                    V t29 = vstr_append_n(vow_s[1469], 4, (V[]){t27, vow_s[1470], t28, vow_s[1471]});
                     V t30 = f_add_def(l_v, t29);
                     (void)t30;
                     vdrop(t29);
@@ -64217,9 +64419,9 @@ static V f_bytes_cmp(V l_a, V l_b) {
 
 static V f_ord_key(V * l_v, V l_n) {
     V t1 = l_n;
-    vdup(vow_s[1461]);
-    V t2 = vstr_append(vow_s[1461], t1);
-    V t3 = f_global_fn(l_v, t2, vow_s[1425], vow_s[1453]);
+    vdup(vow_s[1472]);
+    V t2 = vstr_append(vow_s[1472], t1);
+    V t3 = f_global_fn(l_v, t2, vow_s[1436], vow_s[1464]);
     vdrop(t2);
     return t3;
     return 0;
@@ -64252,10 +64454,10 @@ static V f_eq_body(V * l_v, V l_t) {
             V t20 = VP(t19)[0];
             V t21 = l_f;
             vdup(vow_s[155]);
-            V t22 = vstr_append_n(vow_s[155], 2, (V[]){t21, vow_s[1462]});
+            V t22 = vstr_append_n(vow_s[155], 2, (V[]){t21, vow_s[1473]});
             V t23 = l_f;
             vdup(vow_s[155]);
-            V t24 = vstr_append_n(vow_s[155], 2, (V[]){t23, vow_s[1463]});
+            V t24 = vstr_append_n(vow_s[155], 2, (V[]){t23, vow_s[1474]});
             V t25 = f_val_eq(l_v, t20, t22, t24);
             V t26 = vlist_push(l_parts, t25);
             l_parts = t26;
@@ -64275,29 +64477,29 @@ static V f_eq_body(V * l_v, V l_t) {
         V l_et = VP(t1)[1];
         V t29 = l_et;
         V t30 = f_sort_of(t29);
-        vdup(vow_s[1464]);
-        V t31 = vstr_append_n(vow_s[1464], 2, (V[]){t30, vow_s[1465]});
+        vdup(vow_s[1475]);
+        V t31 = vstr_append_n(vow_s[1475], 2, (V[]){t30, vow_s[1476]});
         V l_at = t31;
         vdrop(t30);
         V t32 = l_et;
         V t33 = f_sort_of(t32);
-        vdup(vow_s[1464]);
-        V t34 = vstr_append_n(vow_s[1464], 2, (V[]){t33, vow_s[1466]});
+        vdup(vow_s[1475]);
+        V t34 = vstr_append_n(vow_s[1475], 2, (V[]){t33, vow_s[1477]});
         V l_bt = t34;
         vdrop(t33);
         V t35 = l_et;
         V t36 = l_at;
         V t37 = l_bt;
         V t38 = f_val_eq(l_v, t35, t36, t37);
-        vdup(vow_s[1467]);
-        V t39 = vstr_append_n(vow_s[1467], 2, (V[]){t38, vow_s[143]});
+        vdup(vow_s[1478]);
+        V t39 = vstr_append_n(vow_s[1478], 2, (V[]){t38, vow_s[143]});
         V l_each = t39;
         vdrop(t38);
         V t40 = l_each;
         V t41 = l_at;
         V t42 = l_bt;
-        vdup(vow_s[1468]);
-        V t43 = vstr_append_n(vow_s[1468], 6, (V[]){t40, vow_s[1469], t41, vow_s[1449], t42, vow_s[1444]});
+        vdup(vow_s[1479]);
+        V t43 = vstr_append_n(vow_s[1479], 6, (V[]){t40, vow_s[1480], t41, vow_s[1460], t42, vow_s[1455]});
         vdrop(l_each);
         vdrop(l_bt);
         vdrop(l_at);
@@ -64317,9 +64519,9 @@ static V f_eq_body(V * l_v, V l_t) {
     V t47 = VP(t46)[0];
     if (t47 == 8) {
         V l_x = VP(t46)[1];
-        vdup(vow_s[724]);
+        vdup(vow_s[731]);
         vdrop(l_ename);
-        l_ename = vow_s[724];
+        l_ename = vow_s[731];
         goto done_t48;
     }
     {
@@ -64334,8 +64536,8 @@ static V f_eq_body(V * l_v, V l_t) {
     if (t54 == 1) {
         V l_vs = VP(t53)[1];
         V t56 = vlist_empty(1);
-        vdup(vow_s[1470]);
-        t56 = vlist_push(t56, vow_s[1470]);
+        vdup(vow_s[1481]);
+        t56 = vlist_push(t56, vow_s[1481]);
         V l_parts = t56;
         {
             V *p_vs = vlist_items(l_vs);
@@ -64367,10 +64569,10 @@ static V f_eq_body(V * l_v, V l_t) {
                     V t77 = VP(t76)[0];
                     V t78 = l_f;
                     vdup(vow_s[155]);
-                    V t79 = vstr_append_n(vow_s[155], 2, (V[]){t78, vow_s[1462]});
+                    V t79 = vstr_append_n(vow_s[155], 2, (V[]){t78, vow_s[1473]});
                     V t80 = l_f;
                     vdup(vow_s[155]);
-                    V t81 = vstr_append_n(vow_s[155], 2, (V[]){t80, vow_s[1463]});
+                    V t81 = vstr_append_n(vow_s[155], 2, (V[]){t80, vow_s[1474]});
                     V t82 = f_val_eq(l_v, t77, t79, t81);
                     V t83 = vlist_push(l_fs, t82);
                     l_fs = t83;
@@ -64387,8 +64589,8 @@ static V f_eq_body(V * l_v, V l_t) {
                     V t88 = vint_to_str(t87);
                     V t89 = l_fs;
                     V t90 = f_and_all(t89);
-                    vdup(vow_s[1471]);
-                    V t91 = vstr_append_n(vow_s[1471], 4, (V[]){t88, vow_s[325], t90, vow_s[143]});
+                    vdup(vow_s[1482]);
+                    V t91 = vstr_append_n(vow_s[1482], 4, (V[]){t88, vow_s[325], t90, vow_s[143]});
                     V t92 = vlist_push(l_parts, t91);
                     l_parts = t92;
                     vdrop(t90);
@@ -64742,7 +64944,7 @@ static V f_assigned(V l_stmts, V * l_out) {
 
 static V f_fresh(V * l_v, V l_sort) {
     V t1 = l_sort;
-    V t2 = (V)vstr_eq(t1, vow_s[1424]);
+    V t2 = (V)vstr_eq(t1, vow_s[1435]);
     if (t2) {
         V t3 = f_use_floats(l_v);
         (void)t3;
@@ -64756,14 +64958,14 @@ static V f_fresh(V * l_v, V l_sort) {
     V t8 = (*l_v);
     V t9 = VP(t8)[1];
     V t10 = vint_to_str(t9);
-    vdup(vow_s[1472]);
-    V t11 = vstr_append(vow_s[1472], t10);
+    vdup(vow_s[1483]);
+    V t11 = vstr_append(vow_s[1483], t10);
     V l_name = t11;
     vdrop(t10);
     V t12 = l_name;
     V t13 = l_sort;
-    vdup(vow_s[1473]);
-    V t14 = vstr_append_n(vow_s[1473], 4, (V[]){t12, vow_s[47], t13, vow_s[143]});
+    vdup(vow_s[1484]);
+    V t14 = vstr_append_n(vow_s[1484], 4, (V[]){t12, vow_s[47], t13, vow_s[143]});
     V t15 = vow_steal((*l_v), 2);
     V t16 = vlist_push(t15, t14);
     V t17 = vow_with((*l_v));
@@ -64784,8 +64986,8 @@ static V f_define(V * l_v, V l_sort, V l_term) {
     V l_c = t2;
     V t3 = l_c;
     V t4 = l_term;
-    vdup(vow_s[1474]);
-    V t5 = vstr_append_n(vow_s[1474], 4, (V[]){t3, vow_s[47], t4, vow_s[386]});
+    vdup(vow_s[1485]);
+    V t5 = vstr_append_n(vow_s[1485], 4, (V[]){t3, vow_s[47], t4, vow_s[386]});
     V t6 = f_add_def(l_v, t5);
     (void)t6;
     vdrop(t5);
@@ -64842,8 +65044,8 @@ static V f_global_fn(V * l_v, V l_name, V l_args, V l_sort) {
             V t14 = l_name;
             V t15 = l_was;
             V t16 = l_sig;
-            vdup(vow_s[1475]);
-            V t17 = vstr_append_n(vow_s[1475], 5, (V[]){t14, vow_s[1476], t15, vow_s[1477], t16});
+            vdup(vow_s[1486]);
+            V t17 = vstr_append_n(vow_s[1486], 5, (V[]){t14, vow_s[1487], t15, vow_s[1488], t16});
             vow_panic_at("compiler/verify.vow", 555, VS(t17)->data);
             (void)0;
             vdrop(t17);
@@ -64867,11 +65069,11 @@ static V f_global_fn(V * l_v, V l_name, V l_args, V l_sort) {
     done_t10: ;
     vdrop(t8);
     V t23 = l_sort;
-    V t24 = (V)vstr_eq(t23, vow_s[1424]);
+    V t24 = (V)vstr_eq(t23, vow_s[1435]);
     V t25 = t24;
     if (!t25) {
         V t26 = l_args;
-        V t27 = f_contains(t26, vow_s[1424]);
+        V t27 = f_contains(t26, vow_s[1435]);
         t25 = t27;
     }
     if (t25) {
@@ -64881,8 +65083,8 @@ static V f_global_fn(V * l_v, V l_name, V l_args, V l_sort) {
     V t29 = l_name;
     V t30 = l_args;
     V t31 = l_sort;
-    vdup(vow_s[1478]);
-    V t32 = vstr_append_n(vow_s[1478], 6, (V[]){t29, vow_s[95], t30, vow_s[325], t31, vow_s[143]});
+    vdup(vow_s[1489]);
+    V t32 = vstr_append_n(vow_s[1489], 6, (V[]){t29, vow_s[95], t30, vow_s[325], t31, vow_s[143]});
     V l_line = t32;
     V t33 = l_line;
     V t34 = vow_steal((*l_v), 6);
@@ -64919,11 +65121,11 @@ static V f_field_fn(V * l_v, V l_sname, V l_field, V l_t) {
             V t6 = l_sname;
             V t7 = f_mangle(t6);
             V t8 = l_field;
-            vdup(vow_s[1479]);
-            V t9 = vstr_append_n(vow_s[1479], 3, (V[]){t7, vow_s[282], t8});
+            vdup(vow_s[1490]);
+            V t9 = vstr_append_n(vow_s[1490], 3, (V[]){t7, vow_s[282], t8});
             V t10 = l_t;
             V t11 = f_sort_of(t10);
-            V t12 = f_global_fn(l_v, t9, vow_s[1425], t11);
+            V t12 = f_global_fn(l_v, t9, vow_s[1436], t11);
             vdrop(t11);
             vdrop(t9);
             vdrop(t7);
@@ -64931,11 +65133,11 @@ static V f_field_fn(V * l_v, V l_sname, V l_field, V l_t) {
         }
         V t13 = l_sname;
         V t14 = l_field;
-        vdup(vow_s[1480]);
-        V t15 = vstr_append_n(vow_s[1480], 3, (V[]){t13, vow_s[282], t14});
+        vdup(vow_s[1491]);
+        V t15 = vstr_append_n(vow_s[1491], 3, (V[]){t13, vow_s[282], t14});
         V t16 = l_t;
         V t17 = f_sort_of(t16);
-        V t18 = f_global_fn(l_v, t15, vow_s[1425], t17);
+        V t18 = f_global_fn(l_v, t15, vow_s[1436], t17);
         vdrop(t17);
         vdrop(t15);
         return t18;
@@ -64944,11 +65146,11 @@ static V f_field_fn(V * l_v, V l_sname, V l_field, V l_t) {
     V t20 = f_mangle(t19);
     V t21 = l_field;
     V t22 = f_mangle(t21);
-    vdup(vow_s[1481]);
-    V t23 = vstr_append_n(vow_s[1481], 3, (V[]){t20, vow_s[105], t22});
+    vdup(vow_s[1492]);
+    V t23 = vstr_append_n(vow_s[1492], 3, (V[]){t20, vow_s[105], t22});
     V t24 = l_t;
     V t25 = f_sort_of(t24);
-    V t26 = f_global_fn(l_v, t23, vow_s[1425], t25);
+    V t26 = f_global_fn(l_v, t23, vow_s[1436], t25);
     vdrop(t25);
     vdrop(t23);
     vdrop(t22);
@@ -64959,15 +65161,15 @@ static V f_field_fn(V * l_v, V l_sname, V l_field, V l_t) {
 
 static V f_vfield_fn(V * l_v, V l_ename, V l_vname, V l_field, V l_t) {
     V t1 = l_ename;
-    V t2 = (V)vstr_eq(t1, vow_s[724]);
+    V t2 = (V)vstr_eq(t1, vow_s[731]);
     if (t2) {
         V t3 = l_t;
         V t4 = f_sort_of(t3);
-        vdup(vow_s[1482]);
-        V t5 = vstr_append(vow_s[1482], t4);
+        vdup(vow_s[1493]);
+        V t5 = vstr_append(vow_s[1493], t4);
         V t6 = l_t;
         V t7 = f_sort_of(t6);
-        V t8 = f_global_fn(l_v, t5, vow_s[1425], t7);
+        V t8 = f_global_fn(l_v, t5, vow_s[1436], t7);
         vdrop(t7);
         vdrop(t5);
         vdrop(t4);
@@ -64984,11 +65186,11 @@ static V f_vfield_fn(V * l_v, V l_ename, V l_vname, V l_field, V l_t) {
             V t15 = f_mangle(t14);
             V t16 = l_vname;
             V t17 = l_field;
-            vdup(vow_s[1483]);
-            V t18 = vstr_append_n(vow_s[1483], 5, (V[]){t15, vow_s[282], t16, vow_s[282], t17});
+            vdup(vow_s[1494]);
+            V t18 = vstr_append_n(vow_s[1494], 5, (V[]){t15, vow_s[282], t16, vow_s[282], t17});
             V t19 = l_t;
             V t20 = f_sort_of(t19);
-            V t21 = f_global_fn(l_v, t18, vow_s[1425], t20);
+            V t21 = f_global_fn(l_v, t18, vow_s[1436], t20);
             vdrop(t20);
             vdrop(t18);
             vdrop(t15);
@@ -64997,11 +65199,11 @@ static V f_vfield_fn(V * l_v, V l_ename, V l_vname, V l_field, V l_t) {
         V t22 = l_ename;
         V t23 = l_vname;
         V t24 = l_field;
-        vdup(vow_s[1484]);
-        V t25 = vstr_append_n(vow_s[1484], 5, (V[]){t22, vow_s[282], t23, vow_s[282], t24});
+        vdup(vow_s[1495]);
+        V t25 = vstr_append_n(vow_s[1495], 5, (V[]){t22, vow_s[282], t23, vow_s[282], t24});
         V t26 = l_t;
         V t27 = f_sort_of(t26);
-        V t28 = f_global_fn(l_v, t25, vow_s[1425], t27);
+        V t28 = f_global_fn(l_v, t25, vow_s[1436], t27);
         vdrop(t27);
         vdrop(t25);
         return t28;
@@ -65012,11 +65214,11 @@ static V f_vfield_fn(V * l_v, V l_ename, V l_vname, V l_field, V l_t) {
     V t32 = f_mangle(t31);
     V t33 = l_field;
     V t34 = f_mangle(t33);
-    vdup(vow_s[1485]);
-    V t35 = vstr_append_n(vow_s[1485], 5, (V[]){t30, vow_s[105], t32, vow_s[105], t34});
+    vdup(vow_s[1496]);
+    V t35 = vstr_append_n(vow_s[1496], 5, (V[]){t30, vow_s[105], t32, vow_s[105], t34});
     V t36 = l_t;
     V t37 = f_sort_of(t36);
-    V t38 = f_global_fn(l_v, t35, vow_s[1425], t37);
+    V t38 = f_global_fn(l_v, t35, vow_s[1436], t37);
     vdrop(t37);
     vdrop(t35);
     vdrop(t34);
@@ -65068,8 +65270,8 @@ static V f_env_term(V l_st, V l_n) {
     }
     if (t6 == 0) {
         V t10 = l_n;
-        vdup(vow_s[1486]);
-        V t11 = vstr_append(vow_s[1486], t10);
+        vdup(vow_s[1497]);
+        V t11 = vstr_append(vow_s[1497], t10);
         vdrop(t5);
         return t11;
         goto done_t7;
@@ -65203,8 +65405,8 @@ static V f_obligation(V * l_v, V l_st, V l_pos, V l_what, V l_goal) {
             V t82 = (V)!vstr_eq(t79, t81);
             if (t82) {
                 V t83 = l_n;
-                vdup(vow_s[1487]);
-                V t84 = vstr_append_n(vow_s[1487], 2, (V[]){t83, vow_s[143]});
+                vdup(vow_s[1498]);
+                V t84 = vstr_append_n(vow_s[1498], 2, (V[]){t83, vow_s[143]});
                 V t85 = l_x;
                 V t86 = VP(t85)[1];
                 V t87 = l_entry;
@@ -65304,11 +65506,11 @@ static V f_show_var(V * l_show, V l_name, V l_ty, V l_term) {
     if (t13 == 5) {
         V l_e = VP(t12)[1];
         V t23 = l_name;
-        vdup(vow_s[1488]);
-        V t24 = vstr_append_n(vow_s[1488], 2, (V[]){t23, vow_s[143]});
+        vdup(vow_s[1499]);
+        V t24 = vstr_append_n(vow_s[1499], 2, (V[]){t23, vow_s[143]});
         V t25 = l_term;
-        vdup(vow_s[1489]);
-        V t26 = vstr_append_n(vow_s[1489], 2, (V[]){t25, vow_s[143]});
+        vdup(vow_s[1500]);
+        V t26 = vstr_append_n(vow_s[1500], 2, (V[]){t25, vow_s[143]});
         V t27 = vow_fields(2, UINT64_C(3));
         VP(t27)[0] = t24;
         VP(t27)[1] = t26;
@@ -65318,11 +65520,11 @@ static V f_show_var(V * l_show, V l_name, V l_ty, V l_term) {
     }
     if (t13 == 3) {
         V t29 = l_name;
-        vdup(vow_s[1488]);
-        V t30 = vstr_append_n(vow_s[1488], 2, (V[]){t29, vow_s[143]});
+        vdup(vow_s[1499]);
+        V t30 = vstr_append_n(vow_s[1499], 2, (V[]){t29, vow_s[143]});
         V t31 = l_term;
-        vdup(vow_s[1489]);
-        V t32 = vstr_append_n(vow_s[1489], 2, (V[]){t31, vow_s[143]});
+        vdup(vow_s[1500]);
+        V t32 = vstr_append_n(vow_s[1500], 2, (V[]){t31, vow_s[143]});
         V t33 = vow_fields(2, UINT64_C(3));
         VP(t33)[0] = t30;
         VP(t33)[1] = t32;
@@ -65334,11 +65536,11 @@ static V f_show_var(V * l_show, V l_name, V l_ty, V l_term) {
         V l_k = VP(t12)[1];
         V l_vv = VP(t12)[2];
         V t35 = l_name;
-        vdup(vow_s[1488]);
-        V t36 = vstr_append_n(vow_s[1488], 2, (V[]){t35, vow_s[143]});
+        vdup(vow_s[1499]);
+        V t36 = vstr_append_n(vow_s[1499], 2, (V[]){t35, vow_s[143]});
         V t37 = l_term;
-        vdup(vow_s[1489]);
-        V t38 = vstr_append_n(vow_s[1489], 2, (V[]){t37, vow_s[143]});
+        vdup(vow_s[1500]);
+        V t38 = vstr_append_n(vow_s[1500], 2, (V[]){t37, vow_s[143]});
         V t39 = vow_fields(2, UINT64_C(3));
         VP(t39)[0] = t36;
         VP(t39)[1] = t38;
@@ -65350,11 +65552,11 @@ static V f_show_var(V * l_show, V l_name, V l_ty, V l_term) {
         V l_k = VP(t12)[1];
         V l_vv = VP(t12)[2];
         V t41 = l_name;
-        vdup(vow_s[1488]);
-        V t42 = vstr_append_n(vow_s[1488], 2, (V[]){t41, vow_s[143]});
+        vdup(vow_s[1499]);
+        V t42 = vstr_append_n(vow_s[1499], 2, (V[]){t41, vow_s[143]});
         V t43 = l_term;
-        vdup(vow_s[1489]);
-        V t44 = vstr_append_n(vow_s[1489], 2, (V[]){t43, vow_s[143]});
+        vdup(vow_s[1500]);
+        V t44 = vstr_append_n(vow_s[1500], 2, (V[]){t43, vow_s[143]});
         V t45 = vow_fields(2, UINT64_C(3));
         VP(t45)[0] = t42;
         VP(t45)[1] = t44;
@@ -65389,14 +65591,14 @@ static V f_str_const(V * l_v, V l_s) {
     vow_panic("unreachable: corrupt enum tag");
     done_t7: ;
     vdrop(t5);
-    V t9 = f_fresh(l_v, vow_s[1425]);
+    V t9 = f_fresh(l_v, vow_s[1436]);
     V l_c = t9;
     V t10 = l_c;
     V t11 = l_s;
     V t12 = vstr_len(t11);
     V t13 = vint_to_str(t12);
-    vdup(vow_s[1490]);
-    V t14 = vstr_append_n(vow_s[1490], 4, (V[]){t10, vow_s[325], t13, vow_s[386]});
+    vdup(vow_s[1501]);
+    V t14 = vstr_append_n(vow_s[1501], 4, (V[]){t10, vow_s[325], t13, vow_s[386]});
     V t15 = f_add_def(l_v, t14);
     (void)t15;
     vdrop(t14);
@@ -65423,8 +65625,8 @@ static V f_str_const(V * l_v, V l_s) {
             V t29 = l_i;
             V t30 = vstr_byte(t28, t29);
             V t31 = vint_to_str(t30);
-            vdup(vow_s[1491]);
-            V t32 = vstr_append_n(vow_s[1491], 6, (V[]){t25, vow_s[47], t27, vow_s[325], t31, vow_s[386]});
+            vdup(vow_s[1502]);
+            V t32 = vstr_append_n(vow_s[1502], 6, (V[]){t25, vow_s[47], t27, vow_s[325], t31, vow_s[386]});
             V t33 = f_add_def(l_v, t32);
             (void)t33;
             vdrop(t32);
@@ -65444,7 +65646,7 @@ static V f_str_const(V * l_v, V l_s) {
     (*l_v) = t38;
     V t39 = (*l_v);
     V t40 = VP(t39)[18];
-    V t41 = f_contains_str(t40, vow_s[1452]);
+    V t41 = f_contains_str(t40, vow_s[1463]);
     if (t41) {
         V t42 = (*l_v);
         V t43 = VP(t42)[9];
@@ -65684,7 +65886,7 @@ static V f_verify_fn(V * l_v, V l_f) {
             V t99 = l_pr;
             V t100 = f_pretty_expr(t99);
             vdup(t98);
-            V t101 = vstr_append_n(t98, 2, (V[]){vow_s[1022], t100});
+            V t101 = vstr_append_n(t98, 2, (V[]){vow_s[1031], t100});
             V t102 = f_add_src(&l_st, t101);
             (void)t102;
             vdrop(t101);
@@ -65873,7 +66075,7 @@ static V f_verify_fn(V * l_v, V l_f) {
             V t217 = VP(t216)[3];
             V t218 = VP(t217)[0];
             V t219 = f_ty_show(t218);
-            V t220 = (V)vstr_eq(t219, vow_s[665]);
+            V t220 = (V)vstr_eq(t219, vow_s[671]);
             t215 = t220;
             vdrop(t219);
         }
@@ -65966,8 +66168,8 @@ static V f_check_post(V * l_v, V l_st, V l_pos, V l_val) {
         V t21 = VP(t20)[11];
         V t22 = l_p;
         V t23 = f_pretty_expr(t22);
-        vdup(vow_s[1492]);
-        V t24 = vstr_append_n(vow_s[1492], 3, (V[]){t21, vow_s[1493], t23});
+        vdup(vow_s[1503]);
+        V t24 = vstr_append_n(vow_s[1503], 3, (V[]){t21, vow_s[1504], t23});
         V t25 = l_g;
         V t26 = f_obligation(l_v, t18, t19, t24, t25);
         (void)t26;
@@ -65980,8 +66182,8 @@ static V f_check_post(V * l_v, V l_st, V l_pos, V l_val) {
     V t28 = l_pos;
     V t29 = vdup((*l_v));
     V t30 = VP(t29)[11];
-    vdup(vow_s[1494]);
-    V t31 = vstr_append_n(vow_s[1494], 2, (V[]){t30, vow_s[120]});
+    vdup(vow_s[1505]);
+    V t31 = vstr_append_n(vow_s[1505], 2, (V[]){t30, vow_s[120]});
     V t32 = l_ret;
     V t33 = l_val;
     V t34 = f_check_inner(l_v, t27, t28, t31, t32, t33);
@@ -66017,8 +66219,8 @@ static V f_check_post(V * l_v, V l_st, V l_pos, V l_val) {
         V t54 = VP(t53)[11];
         V t55 = l_e;
         V t56 = f_pretty_expr(t55);
-        vdup(vow_s[1495]);
-        V t57 = vstr_append_n(vow_s[1495], 3, (V[]){t54, vow_s[392], t56});
+        vdup(vow_s[1506]);
+        V t57 = vstr_append_n(vow_s[1506], 3, (V[]){t54, vow_s[392], t56});
         V t58 = l_g;
         V t59 = f_obligation(l_v, t51, t52, t57, t58);
         (void)t59;
@@ -66176,8 +66378,8 @@ static V f_with_hyps(V l_hyps, V l_goal) {
     V t5 = l_hyps;
     V t6 = f_and_all(t5);
     V t7 = l_goal;
-    vdup(vow_s[1496]);
-    V t8 = vstr_append_n(vow_s[1496], 4, (V[]){t6, vow_s[47], t7, vow_s[143]});
+    vdup(vow_s[1507]);
+    V t8 = vstr_append_n(vow_s[1507], 4, (V[]){t6, vow_s[47], t7, vow_s[143]});
     vdrop(t6);
     return t8;
     return 0;
@@ -66281,8 +66483,8 @@ static V f_named_values(V l_v, V l_e, V l_sp, V * l_out) {
                 V t28 = VP(t27)[0];
                 V t29 = l_ci;
                 V t30 = VP(t29)[1];
-                vdup(vow_s[1487]);
-                V t31 = vstr_append_n(vow_s[1487], 2, (V[]){t30, vow_s[143]});
+                vdup(vow_s[1498]);
+                V t31 = vstr_append_n(vow_s[1498], 2, (V[]){t30, vow_s[143]});
                 V t32 = f_bind_of(t28, t31);
                 vdrop(l_term);
                 l_term = t32;
@@ -66587,8 +66789,8 @@ static V f_struct_facts(V * l_v, V l_t, V l_term, V l_depth, V * l_out) {
             V t44 = f_sort_of(t43);
             V t45 = l_term;
             V t46 = l_k;
-            vdup(vow_s[1464]);
-            V t47 = vstr_append_n(vow_s[1464], 6, (V[]){t44, vow_s[47], t45, vow_s[47], t46, vow_s[143]});
+            vdup(vow_s[1475]);
+            V t47 = vstr_append_n(vow_s[1475], 6, (V[]){t44, vow_s[47], t45, vow_s[47], t46, vow_s[143]});
             V l_el = t47;
             vdrop(t44);
             V t48 = vlist_empty(1);
@@ -66606,16 +66808,16 @@ static V f_struct_facts(V * l_v, V l_t, V l_term, V l_depth, V * l_out) {
                 V t57 = l_k;
                 V t58 = l_k;
                 V t59 = l_term;
-                vdup(vow_s[1497]);
-                V t60 = vstr_append_n(vow_s[1497], 6, (V[]){t57, vow_s[1498], t58, vow_s[1499], t59, vow_s[1460]});
+                vdup(vow_s[1508]);
+                V t60 = vstr_append_n(vow_s[1508], 6, (V[]){t57, vow_s[1509], t58, vow_s[1510], t59, vow_s[1471]});
                 V l_range = t60;
                 V t61 = l_k;
                 V t62 = l_range;
                 V t63 = l_inner;
                 V t64 = f_and_all(t63);
                 V t65 = l_el;
-                vdup(vow_s[1500]);
-                V t66 = vstr_append_n(vow_s[1500], 8, (V[]){t61, vow_s[1501], t62, vow_s[47], t64, vow_s[1449], t65, vow_s[1460]});
+                vdup(vow_s[1511]);
+                V t66 = vstr_append_n(vow_s[1511], 8, (V[]){t61, vow_s[1512], t62, vow_s[47], t64, vow_s[1460], t65, vow_s[1471]});
                 V t67 = vlist_push((*l_out), t66);
                 (*l_out) = t67;
                 vdrop(t64);
@@ -66678,8 +66880,8 @@ static V f_spec_binds(V l_v, V l_st) {
                 l_binds = t29;
             }
             V t30 = l_k;
-            vdup(vow_s[1487]);
-            V t31 = vstr_append_n(vow_s[1487], 2, (V[]){t30, vow_s[143]});
+            vdup(vow_s[1498]);
+            V t31 = vstr_append_n(vow_s[1498], 2, (V[]){t30, vow_s[143]});
             V t32 = l_t;
             vdup(t32);
             V t33 = vmap_insert(l_binds, t31, t32, 7);
@@ -66776,8 +66978,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
         }
         if (t17 == 0) {
             V t20 = l_n;
-            vdup(vow_s[1486]);
-            V t21 = vstr_append(vow_s[1486], t20);
+            vdup(vow_s[1497]);
+            V t21 = vstr_append(vow_s[1497], t20);
             vdrop(t16);
             return t21;
             goto done_t18;
@@ -66841,8 +67043,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
             V t40 = VP(t39)[0];
             V t41 = l_ci;
             V t42 = VP(t41)[1];
-            vdup(vow_s[1487]);
-            V t43 = vstr_append_n(vow_s[1487], 2, (V[]){t42, vow_s[143]});
+            vdup(vow_s[1498]);
+            V t43 = vstr_append_n(vow_s[1498], 2, (V[]){t42, vow_s[143]});
             V t44 = f_bind_of(t40, t43);
             vdrop(t43);
             vdrop(l_ci);
@@ -66903,8 +67105,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
             V t76 = (V)vstr_eq(t75, vow_s[228]);
             if (t76) {
                 V t77 = l_a0;
-                vdup(vow_s[1489]);
-                V t78 = vstr_append_n(vow_s[1489], 2, (V[]){t77, vow_s[143]});
+                vdup(vow_s[1500]);
+                V t78 = vstr_append_n(vow_s[1500], 2, (V[]){t77, vow_s[143]});
                 vdrop(l_a0);
                 vdrop(l_p);
                 vdrop(l_ci);
@@ -66916,8 +67118,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
             V t81 = (V)vstr_eq(t80, vow_s[508]);
             if (t81) {
                 V t82 = l_a0;
-                vdup(vow_s[1502]);
-                V t83 = vstr_append_n(vow_s[1502], 2, (V[]){t82, vow_s[1503]});
+                vdup(vow_s[1513]);
+                V t83 = vstr_append_n(vow_s[1513], 2, (V[]){t82, vow_s[1514]});
                 vdrop(l_a0);
                 vdrop(l_p);
                 vdrop(l_ci);
@@ -66929,8 +67131,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
             V t86 = (V)vstr_eq(t85, vow_s[509]);
             if (t86) {
                 V t87 = l_a0;
-                vdup(vow_s[1502]);
-                V t88 = vstr_append_n(vow_s[1502], 2, (V[]){t87, vow_s[1504]});
+                vdup(vow_s[1513]);
+                V t88 = vstr_append_n(vow_s[1513], 2, (V[]){t87, vow_s[1515]});
                 vdrop(l_a0);
                 vdrop(l_p);
                 vdrop(l_ci);
@@ -66939,12 +67141,12 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
             }
             V t89 = l_ci;
             V t90 = VP(t89)[1];
-            V t91 = (V)vstr_eq(t90, vow_s[587]);
+            V t91 = (V)vstr_eq(t90, vow_s[593]);
             V t92 = t91;
             if (!t92) {
                 V t93 = l_ci;
                 V t94 = VP(t93)[1];
-                V t95 = (V)vstr_eq(t94, vow_s[568]);
+                V t95 = (V)vstr_eq(t94, vow_s[574]);
                 t92 = t95;
             }
             if (t92) {
@@ -66973,8 +67175,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
         if (t103) {
             V t107 = l_e;
             V t108 = f_pretty_expr(t107);
-            vdup(vow_s[1505]);
-            V t109 = vstr_append_n(vow_s[1505], 2, (V[]){t108, vow_s[1506]});
+            vdup(vow_s[1516]);
+            V t109 = vstr_append_n(vow_s[1516], 2, (V[]){t108, vow_s[1517]});
             vow_panic_at("compiler/verify.vow", 1035, VS(t109)->data);
             (void)0;
             vdrop(t109);
@@ -66984,7 +67186,7 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
         V t111 = VP(t110)[0];
         V t112 = l_e;
         V t113 = f_type_of(t111, t112);
-        V t114 = f_vfield_fn(l_v, vow_s[724], vow_s[705], vow_s[276], t113);
+        V t114 = f_vfield_fn(l_v, vow_s[731], vow_s[712], vow_s[276], t113);
         V l_f = t114;
         vdrop(t113);
         vdrop(t110);
@@ -66993,8 +67195,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
         V t117 = l_a0;
         V t118 = l_p;
         V t119 = f_arg_str(t118, (V)INT64_C(1));
-        vdup(vow_s[1507]);
-        V t120 = vstr_append_n(vow_s[1507], 8, (V[]){t115, vow_s[1508], t116, vow_s[47], t117, vow_s[325], t119, vow_s[143]});
+        vdup(vow_s[1518]);
+        V t120 = vstr_append_n(vow_s[1518], 8, (V[]){t115, vow_s[1519], t116, vow_s[47], t117, vow_s[325], t119, vow_s[143]});
         vdrop(t119);
         vdrop(l_f);
         vdrop(l_a0);
@@ -67075,14 +67277,14 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
             V t152 = VP(t151)[0];
             V t153 = (V)vstr_eq(t152, vow_s[428]);
             if (t153) {
-                V t154 = f_fresh(l_v, vow_s[1425]);
+                V t154 = f_fresh(l_v, vow_s[1436]);
                 V l_r = t154;
                 V t155 = l_r;
                 V t156 = l_ci;
                 V t157 = VP(t156)[2];
                 V t158 = vint_to_str(t157);
-                vdup(vow_s[1509]);
-                V t159 = vstr_append_n(vow_s[1509], 4, (V[]){t155, vow_s[325], t158, vow_s[386]});
+                vdup(vow_s[1520]);
+                V t159 = vstr_append_n(vow_s[1520], 4, (V[]){t155, vow_s[325], t158, vow_s[386]});
                 V t160 = f_add_def(l_v, t159);
                 (void)t160;
                 vdrop(t159);
@@ -67172,8 +67374,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
         if (t195 == 3) {
             V t197 = l_ov;
             V t198 = l_iv;
-            vdup(vow_s[1510]);
-            V t199 = vstr_append_n(vow_s[1510], 4, (V[]){t197, vow_s[47], t198, vow_s[143]});
+            vdup(vow_s[1521]);
+            V t199 = vstr_append_n(vow_s[1521], 4, (V[]){t197, vow_s[47], t198, vow_s[143]});
             vdrop(l_iv);
             vdrop(l_ov);
             vdrop(l_ot);
@@ -67186,8 +67388,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
             V t201 = f_sort_of(t200);
             V t202 = l_ov;
             V t203 = l_iv;
-            vdup(vow_s[1464]);
-            V t204 = vstr_append_n(vow_s[1464], 6, (V[]){t201, vow_s[47], t202, vow_s[47], t203, vow_s[143]});
+            vdup(vow_s[1475]);
+            V t204 = vstr_append_n(vow_s[1475], 6, (V[]){t201, vow_s[47], t202, vow_s[47], t203, vow_s[143]});
             vdrop(t201);
             vdrop(l_iv);
             vdrop(l_ov);
@@ -67234,14 +67436,14 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
                 return t218;
             }
             V t219 = l_a;
-            vdup(vow_s[1428]);
-            V t220 = vstr_append_n(vow_s[1428], 2, (V[]){t219, vow_s[143]});
+            vdup(vow_s[1439]);
+            V t220 = vstr_append_n(vow_s[1439], 2, (V[]){t219, vow_s[143]});
             vdrop(l_a);
             return t220;
         }
         V t221 = l_a;
-        vdup(vow_s[1433]);
-        V t222 = vstr_append_n(vow_s[1433], 2, (V[]){t221, vow_s[143]});
+        vdup(vow_s[1444]);
+        V t222 = vstr_append_n(vow_s[1444], 2, (V[]){t221, vow_s[143]});
         vdrop(l_a);
         return t222;
         vdrop(l_a);
@@ -67365,8 +67567,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
         V t279 = l_ct;
         V t280 = l_xt;
         V t281 = l_yt;
-        vdup(vow_s[1511]);
-        V t282 = vstr_append_n(vow_s[1511], 6, (V[]){t279, vow_s[47], t280, vow_s[47], t281, vow_s[143]});
+        vdup(vow_s[1522]);
+        V t282 = vstr_append_n(vow_s[1522], 6, (V[]){t279, vow_s[47], t280, vow_s[47], t281, vow_s[143]});
         vdrop(l_yt);
         vdrop(l_xt);
         vdrop(l_ct);
@@ -67468,8 +67670,8 @@ static V f_sexpr(V * l_v, V l_e, V l_sp) {
                 V t338 = l_g;
                 V t339 = l_a;
                 V t340 = l_t;
-                vdup(vow_s[1511]);
-                V t341 = vstr_append_n(vow_s[1511], 6, (V[]){t338, vow_s[47], t339, vow_s[47], t340, vow_s[143]});
+                vdup(vow_s[1522]);
+                V t341 = vstr_append_n(vow_s[1522], 6, (V[]){t338, vow_s[47], t339, vow_s[47], t340, vow_s[143]});
                 vdrop(l_t);
                 l_t = t341;
                 vdrop(l_a);
@@ -67501,8 +67703,8 @@ static V f_enum_name(V l_t) {
     V t2 = VP(t1)[0];
     if (t2 == 8) {
         V l_x = VP(t1)[1];
-        vdup(vow_s[724]);
-        return vow_s[724];
+        vdup(vow_s[731]);
+        return vow_s[731];
         goto done_t3;
     }
     {
@@ -67522,8 +67724,8 @@ static V f_pat_guard(V * l_v, V l_pat, V l_sv, V l_stype) {
         V t4 = l_sv;
         V t5 = l_n;
         V t6 = f_int_lit(t5);
-        vdup(vow_s[1434]);
-        V t7 = vstr_append_n(vow_s[1434], 4, (V[]){t4, vow_s[47], t6, vow_s[143]});
+        vdup(vow_s[1445]);
+        V t7 = vstr_append_n(vow_s[1445], 4, (V[]){t4, vow_s[47], t6, vow_s[143]});
         vdrop(t6);
         return t7;
         goto done_t3;
@@ -67533,8 +67735,8 @@ static V f_pat_guard(V * l_v, V l_pat, V l_sv, V l_stype) {
         V t8 = l_sv;
         V t9 = l_x;
         V t10 = f_str_const(l_v, t9);
-        vdup(vow_s[1434]);
-        V t11 = vstr_append_n(vow_s[1434], 4, (V[]){t8, vow_s[47], t10, vow_s[143]});
+        vdup(vow_s[1445]);
+        V t11 = vstr_append_n(vow_s[1445], 4, (V[]){t8, vow_s[47], t10, vow_s[143]});
         vdrop(t10);
         return t11;
         goto done_t3;
@@ -67555,8 +67757,8 @@ static V f_pat_guard(V * l_v, V l_pat, V l_sv, V l_stype) {
             V t21 = l_name;
             V t22 = f_find_variant(t20, t21);
             V t23 = vint_to_str(t22);
-            vdup(vow_s[1502]);
-            V t24 = vstr_append_n(vow_s[1502], 4, (V[]){t19, vow_s[325], t23, vow_s[143]});
+            vdup(vow_s[1513]);
+            V t24 = vstr_append_n(vow_s[1513], 4, (V[]){t19, vow_s[325], t23, vow_s[143]});
             vdrop(t23);
             vdrop(t16);
             return t24;
@@ -67933,8 +68135,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
             V t135 = l_qv;
             V t136 = l_b;
             V t137 = l_w;
-            vdup(vow_s[1500]);
-            V t138 = vstr_append_n(vow_s[1500], 12, (V[]){t132, vow_s[1512], t133, vow_s[47], t134, vow_s[1498], t135, vow_s[47], t136, vow_s[351], t137, vow_s[386]});
+            vdup(vow_s[1511]);
+            V t138 = vstr_append_n(vow_s[1511], 12, (V[]){t132, vow_s[1523], t133, vow_s[47], t134, vow_s[1509], t135, vow_s[47], t136, vow_s[351], t137, vow_s[386]});
             vdrop(l_all);
             l_all = t138;
         }
@@ -68026,13 +68228,13 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
         vdup(t174);
         t173 = vlist_push(t173, t174);
         V t175 = l_iv;
-        vdup(vow_s[1513]);
-        V t176 = vstr_append_n(vow_s[1513], 2, (V[]){t175, vow_s[143]});
+        vdup(vow_s[1524]);
+        V t176 = vstr_append_n(vow_s[1524], 2, (V[]){t175, vow_s[143]});
         t173 = vlist_push(t173, t176);
         V t177 = l_iv;
         V t178 = l_ov;
-        vdup(vow_s[1514]);
-        V t179 = vstr_append_n(vow_s[1514], 4, (V[]){t177, vow_s[1499], t178, vow_s[386]});
+        vdup(vow_s[1525]);
+        V t179 = vstr_append_n(vow_s[1525], 4, (V[]){t177, vow_s[1510], t178, vow_s[386]});
         t173 = vlist_push(t173, t179);
         V t180 = f_wd_and(t173);
         vdrop(t173);
@@ -68089,8 +68291,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
             V t201 = l_sp;
             V t202 = f_sexpr(l_v, t200, t201);
             V t203 = l_wr;
-            vdup(vow_s[1496]);
-            V t204 = vstr_append_n(vow_s[1496], 4, (V[]){t202, vow_s[47], t203, vow_s[143]});
+            vdup(vow_s[1507]);
+            V t204 = vstr_append_n(vow_s[1507], 4, (V[]){t202, vow_s[47], t203, vow_s[143]});
             t198 = vlist_push(t198, t204);
             V t205 = f_wd_and(t198);
             vdrop(t202);
@@ -68116,8 +68318,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
             V t214 = l_sp;
             V t215 = f_sexpr(l_v, t213, t214);
             V t216 = l_wr;
-            vdup(vow_s[1515]);
-            V t217 = vstr_append_n(vow_s[1515], 4, (V[]){t215, vow_s[325], t216, vow_s[143]});
+            vdup(vow_s[1526]);
+            V t217 = vstr_append_n(vow_s[1526], 4, (V[]){t215, vow_s[325], t216, vow_s[143]});
             t211 = vlist_push(t211, t217);
             V t218 = f_wd_and(t211);
             vdrop(t215);
@@ -68157,8 +68359,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
             V t234 = l_r;
             V t235 = l_sp;
             V t236 = f_sexpr(l_v, t234, t235);
-            vdup(vow_s[1432]);
-            V t237 = vstr_append_n(vow_s[1432], 2, (V[]){t236, vow_s[1516]});
+            vdup(vow_s[1443]);
+            V t237 = vstr_append_n(vow_s[1443], 2, (V[]){t236, vow_s[1527]});
             t231 = vlist_push(t231, t237);
             V t238 = f_wd_and(t231);
             vdrop(t236);
@@ -68206,8 +68408,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
         if (t254) {
             V t255 = l_ct;
             V t256 = l_wx;
-            vdup(vow_s[1496]);
-            V t257 = vstr_append_n(vow_s[1496], 4, (V[]){t255, vow_s[47], t256, vow_s[143]});
+            vdup(vow_s[1507]);
+            V t257 = vstr_append_n(vow_s[1507], 4, (V[]){t255, vow_s[47], t256, vow_s[143]});
             V t258 = vlist_push(l_conds, t257);
             l_conds = t258;
         }
@@ -68220,8 +68422,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
         if (t263) {
             V t264 = l_ct;
             V t265 = l_wy;
-            vdup(vow_s[1515]);
-            V t266 = vstr_append_n(vow_s[1515], 4, (V[]){t264, vow_s[325], t265, vow_s[143]});
+            vdup(vow_s[1526]);
+            V t266 = vstr_append_n(vow_s[1526], 4, (V[]){t264, vow_s[325], t265, vow_s[143]});
             V t267 = vlist_push(l_conds, t266);
             l_conds = t267;
         }
@@ -68269,8 +68471,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
             V t288 = f_pat_guard(l_v, t285, t286, t287);
             V l_g = t288;
             V t289 = l_g;
-            vdup(vow_s[1433]);
-            V t290 = vstr_append_n(vow_s[1433], 2, (V[]){t289, vow_s[143]});
+            vdup(vow_s[1444]);
+            V t290 = vstr_append_n(vow_s[1444], 2, (V[]){t289, vow_s[143]});
             V t291 = vlist_push(l_others, t290);
             l_others = t291;
             V t292 = l_cs;
@@ -68290,8 +68492,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
             if (t303) {
                 V t304 = l_g;
                 V t305 = l_w;
-                vdup(vow_s[1496]);
-                V t306 = vstr_append_n(vow_s[1496], 4, (V[]){t304, vow_s[47], t305, vow_s[143]});
+                vdup(vow_s[1507]);
+                V t306 = vstr_append_n(vow_s[1507], 4, (V[]){t304, vow_s[47], t305, vow_s[143]});
                 V t307 = vlist_push(l_conds, t306);
                 l_conds = t307;
             }
@@ -68313,8 +68515,8 @@ static V f_swd(V * l_v, V l_e, V l_sp) {
                 V t316 = l_others;
                 V t317 = f_and_all(t316);
                 V t318 = l_w;
-                vdup(vow_s[1496]);
-                V t319 = vstr_append_n(vow_s[1496], 4, (V[]){t317, vow_s[47], t318, vow_s[143]});
+                vdup(vow_s[1507]);
+                V t319 = vstr_append_n(vow_s[1507], 4, (V[]){t317, vow_s[47], t318, vow_s[143]});
                 V t320 = vlist_push(l_conds, t319);
                 l_conds = t320;
                 vdrop(t317);
@@ -68400,7 +68602,7 @@ static V f_check_wd(V * l_v, V l_st, V l_pos, V l_e, V l_sp) {
     V t16 = l_e;
     V t17 = f_pretty_expr(t16);
     vdup(vow_s[120]);
-    V t18 = vstr_append_n(vow_s[120], 2, (V[]){t17, vow_s[1517]});
+    V t18 = vstr_append_n(vow_s[120], 2, (V[]){t17, vow_s[1528]});
     V t19 = l_g;
     V t20 = f_obligation(l_v, t14, t15, t18, t19);
     (void)t20;
@@ -68578,8 +68780,8 @@ static V f_layer_name(V l_name, V l_layer) {
     if (t2) {
         V t3 = l_name;
         V t4 = f_mangle(t3);
-        vdup(vow_s[1518]);
-        V t5 = vstr_append(vow_s[1518], t4);
+        vdup(vow_s[1529]);
+        V t5 = vstr_append(vow_s[1529], t4);
         vdrop(t4);
         return t5;
     }
@@ -68587,8 +68789,8 @@ static V f_layer_name(V l_name, V l_layer) {
     V t7 = vint_to_str(t6);
     V t8 = l_name;
     V t9 = f_mangle(t8);
-    vdup(vow_s[1519]);
-    V t10 = vstr_append_n(vow_s[1519], 3, (V[]){t7, vow_s[282], t9});
+    vdup(vow_s[1530]);
+    V t10 = vstr_append_n(vow_s[1530], 3, (V[]){t7, vow_s[282], t9});
     vdrop(t9);
     vdrop(t7);
     return t10;
@@ -68728,8 +68930,8 @@ static V f_tree_term(V * l_v, V l_stmts, V l_sp) {
                         V t59 = l_c;
                         V t60 = l_a;
                         V t61 = l_t;
-                        vdup(vow_s[1511]);
-                        V t62 = vstr_append_n(vow_s[1511], 6, (V[]){t59, vow_s[47], t60, vow_s[47], t61, vow_s[143]});
+                        vdup(vow_s[1522]);
+                        V t62 = vstr_append_n(vow_s[1522], 6, (V[]){t59, vow_s[47], t60, vow_s[47], t61, vow_s[143]});
                         vdrop(l_t);
                         l_t = t62;
                         vdrop(l_a);
@@ -68815,9 +69017,9 @@ static V f_match_term(V * l_v, V l_sc, V l_cases, V l_els, V l_rest, V l_sp) {
     V t20 = VP(t19)[0];
     if (t20 == 8) {
         V l_x = VP(t19)[1];
-        vdup(vow_s[724]);
+        vdup(vow_s[731]);
         vdrop(l_ename);
-        l_ename = vow_s[724];
+        l_ename = vow_s[731];
         goto done_t21;
     }
     {
@@ -68889,8 +69091,8 @@ static V f_match_term(V * l_v, V l_sc, V l_cases, V l_els, V l_rest, V l_sp) {
                 V t55 = l_sv;
                 V t56 = l_n;
                 V t57 = f_int_lit(t56);
-                vdup(vow_s[1434]);
-                V t58 = vstr_append_n(vow_s[1434], 4, (V[]){t55, vow_s[47], t57, vow_s[143]});
+                vdup(vow_s[1445]);
+                V t58 = vstr_append_n(vow_s[1445], 4, (V[]){t55, vow_s[47], t57, vow_s[143]});
                 vdrop(l_g);
                 l_g = t58;
                 vdrop(t57);
@@ -68901,8 +69103,8 @@ static V f_match_term(V * l_v, V l_sc, V l_cases, V l_els, V l_rest, V l_sp) {
                 V t59 = l_sv;
                 V t60 = l_x;
                 V t61 = f_str_const(l_v, t60);
-                vdup(vow_s[1434]);
-                V t62 = vstr_append_n(vow_s[1434], 4, (V[]){t59, vow_s[47], t61, vow_s[143]});
+                vdup(vow_s[1445]);
+                V t62 = vstr_append_n(vow_s[1445], 4, (V[]){t59, vow_s[47], t61, vow_s[143]});
                 vdrop(l_g);
                 l_g = t62;
                 vdrop(t61);
@@ -68916,8 +69118,8 @@ static V f_match_term(V * l_v, V l_sc, V l_cases, V l_els, V l_rest, V l_sp) {
                 V t65 = l_name;
                 V t66 = f_find_variant(t64, t65);
                 V t67 = vint_to_str(t66);
-                vdup(vow_s[1502]);
-                V t68 = vstr_append_n(vow_s[1502], 4, (V[]){t63, vow_s[325], t67, vow_s[143]});
+                vdup(vow_s[1513]);
+                V t68 = vstr_append_n(vow_s[1513], 4, (V[]){t63, vow_s[325], t67, vow_s[143]});
                 vdrop(l_g);
                 l_g = t68;
                 vdrop(t67);
@@ -68936,8 +69138,8 @@ static V f_match_term(V * l_v, V l_sc, V l_cases, V l_els, V l_rest, V l_sp) {
             V t76 = l_g;
             V t77 = l_a;
             V t78 = l_t;
-            vdup(vow_s[1511]);
-            V t79 = vstr_append_n(vow_s[1511], 6, (V[]){t76, vow_s[47], t77, vow_s[47], t78, vow_s[143]});
+            vdup(vow_s[1522]);
+            V t79 = vstr_append_n(vow_s[1522], 6, (V[]){t76, vow_s[47], t77, vow_s[47], t78, vow_s[143]});
             vdrop(l_t);
             l_t = t79;
             vdrop(l_a);
@@ -69072,8 +69274,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
         V l_s = t17;
         V t18 = l_i;
         V t19 = vint_to_str(t18);
-        vdup(vow_s[1520]);
-        V t20 = vstr_append(vow_s[1520], t19);
+        vdup(vow_s[1531]);
+        V t20 = vstr_append(vow_s[1531], t19);
         V l_x = t20;
         vdrop(t19);
         V t21 = l_s;
@@ -69202,8 +69404,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
             V t90 = l_top;
             V t91 = l_i;
             V t92 = vint_to_str(t91);
-            vdup(vow_s[1520]);
-            V t93 = vstr_append(vow_s[1520], t92);
+            vdup(vow_s[1531]);
+            V t93 = vstr_append(vow_s[1531], t92);
             vdup(t90);
             V t94 = vow_with(t90);
             vdrop(VP(t94)[1]);
@@ -69222,8 +69424,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
         V t101 = VP(t100)[1];
         V t102 = l_i;
         V t103 = vint_to_str(t102);
-        vdup(vow_s[1520]);
-        V t104 = vstr_append(vow_s[1520], t103);
+        vdup(vow_s[1531]);
+        V t104 = vstr_append(vow_s[1531], t103);
         V t105 = f_inner_facts(l_v, t101, t104);
         V t106 = vlist_cat(l_pre, t105);
         l_pre = t106;
@@ -69256,8 +69458,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
             V t124 = VP(t123)[0];
             V t125 = l_i;
             V t126 = vint_to_str(t125);
-            vdup(vow_s[1520]);
-            V t127 = vstr_append(vow_s[1520], t126);
+            vdup(vow_s[1531]);
+            V t127 = vstr_append(vow_s[1531], t126);
             V t128 = f_struct_facts(l_v, t124, t127, (V)INT64_C(3), &l_pre);
             (void)t128;
             vdrop(t127);
@@ -69272,8 +69474,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
     V l_args = t132;
     V t133 = l_decl;
     V t134 = vjoin(t133, vow_s[47]);
-    vdup(vow_s[1521]);
-    V t135 = vstr_append_n(vow_s[1521], 2, (V[]){t134, vow_s[1522]});
+    vdup(vow_s[1532]);
+    V t135 = vstr_append_n(vow_s[1532], 2, (V[]){t134, vow_s[1533]});
     V l_q = t135;
     vdrop(t134);
     V t136 = vlist_empty(0);
@@ -69308,8 +69510,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
         V t154 = l_app;
         V t155 = l_def;
         V t156 = l_app;
-        vdup(vow_s[1523]);
-        V t157 = vstr_append_n(vow_s[1523], 10, (V[]){t152, vow_s[1496], t153, vow_s[1524], t154, vow_s[47], t155, vow_s[1525], t156, vow_s[1444]});
+        vdup(vow_s[1534]);
+        V t157 = vstr_append_n(vow_s[1534], 10, (V[]){t152, vow_s[1507], t153, vow_s[1535], t154, vow_s[47], t155, vow_s[1536], t156, vow_s[1455]});
         V t158 = f_add_qdef(l_v, t157);
         (void)t158;
         vdrop(t157);
@@ -69327,8 +69529,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
         V t167 = l_app;
         V t168 = l_lower;
         V t169 = l_app;
-        vdup(vow_s[1523]);
-        V t170 = vstr_append_n(vow_s[1523], 8, (V[]){t166, vow_s[1434], t167, vow_s[47], t168, vow_s[1449], t169, vow_s[1444]});
+        vdup(vow_s[1534]);
+        V t170 = vstr_append_n(vow_s[1534], 8, (V[]){t166, vow_s[1445], t167, vow_s[47], t168, vow_s[1460], t169, vow_s[1455]});
         V t171 = f_add_qdef(l_v, t170);
         (void)t171;
         vdrop(t170);
@@ -69420,8 +69622,8 @@ static V f_spec_fn_axioms(V * l_v, V l_fi, V l_body) {
             V t220 = l_post;
             V t221 = f_and_all(t220);
             V t222 = l_app;
-            vdup(vow_s[1523]);
-            V t223 = vstr_append_n(vow_s[1523], 8, (V[]){t217, vow_s[1496], t219, vow_s[47], t221, vow_s[1449], t222, vow_s[1444]});
+            vdup(vow_s[1534]);
+            V t223 = vstr_append_n(vow_s[1534], 8, (V[]){t217, vow_s[1507], t219, vow_s[47], t221, vow_s[1460], t222, vow_s[1455]});
             V t224 = f_add_qdef(l_v, t223);
             (void)t224;
             vdrop(t223);
@@ -69450,16 +69652,16 @@ static V f_content_fn(V l_t) {
     V t1 = l_t;
     V t2 = VP(t1)[0];
     if (t2 == 3) {
-        vdup(vow_s[1526]);
-        return vow_s[1526];
+        vdup(vow_s[1537]);
+        return vow_s[1537];
         goto done_t3;
     }
     if (t2 == 5) {
         V l_e = VP(t1)[1];
         V t4 = l_e;
         V t5 = f_sort_of(t4);
-        vdup(vow_s[1527]);
-        V t6 = vstr_append(vow_s[1527], t5);
+        vdup(vow_s[1538]);
+        V t6 = vstr_append(vow_s[1538], t5);
         vdrop(t5);
         return t6;
         goto done_t3;
@@ -69482,8 +69684,8 @@ static V f_fresh_q(V * l_v) {
     V t5 = (*l_v);
     V t6 = VP(t5)[1];
     V t7 = vint_to_str(t6);
-    vdup(vow_s[1528]);
-    V t8 = vstr_append(vow_s[1528], t7);
+    vdup(vow_s[1539]);
+    V t8 = vstr_append(vow_s[1539], t7);
     vdrop(t7);
     return t8;
     return 0;
@@ -69499,8 +69701,8 @@ static V f_quant_term(V l_q, V l_v, V l_lo, V l_hi, V l_body) {
         V t6 = l_v;
         V t7 = l_hi;
         V t8 = l_body;
-        vdup(vow_s[1500]);
-        V t9 = vstr_append_n(vow_s[1500], 12, (V[]){t3, vow_s[1512], t4, vow_s[47], t5, vow_s[1498], t6, vow_s[47], t7, vow_s[351], t8, vow_s[386]});
+        vdup(vow_s[1511]);
+        V t9 = vstr_append_n(vow_s[1511], 12, (V[]){t3, vow_s[1523], t4, vow_s[47], t5, vow_s[1509], t6, vow_s[47], t7, vow_s[351], t8, vow_s[386]});
         return t9;
     }
     V t10 = l_v;
@@ -69509,8 +69711,8 @@ static V f_quant_term(V l_q, V l_v, V l_lo, V l_hi, V l_body) {
     V t13 = l_v;
     V t14 = l_hi;
     V t15 = l_body;
-    vdup(vow_s[1529]);
-    V t16 = vstr_append_n(vow_s[1529], 12, (V[]){t10, vow_s[1530], t11, vow_s[47], t12, vow_s[1498], t13, vow_s[47], t14, vow_s[325], t15, vow_s[386]});
+    vdup(vow_s[1540]);
+    V t16 = vstr_append_n(vow_s[1540], 12, (V[]){t10, vow_s[1541], t11, vow_s[47], t12, vow_s[1509], t13, vow_s[47], t14, vow_s[325], t15, vow_s[386]});
     return t16;
     return 0;
 }
@@ -69906,7 +70108,7 @@ static V f_assume_preds(V * l_v, V * l_st, V l_name, V l_preds, V l_term) {
         V t10 = l_p;
         V t11 = f_pretty_expr(t10);
         vdup(t9);
-        V t12 = vstr_append_n(t9, 2, (V[]){vow_s[1022], t11});
+        V t12 = vstr_append_n(t9, 2, (V[]){vow_s[1031], t11});
         V t13 = f_add_src(l_st, t12);
         (void)t13;
         vdrop(t12);
@@ -69942,7 +70144,7 @@ static V f_check_preds(V * l_v, V l_st, V l_pos, V l_name, V l_preds, V l_term) 
         V t18 = l_p;
         V t19 = f_pretty_expr(t18);
         vdup(vow_s[120]);
-        V t20 = vstr_append_n(vow_s[120], 3, (V[]){t17, vow_s[1493], t19});
+        V t20 = vstr_append_n(vow_s[120], 3, (V[]){t17, vow_s[1504], t19});
         V t21 = l_g;
         V t22 = f_obligation(l_v, t15, t16, t20, t21);
         (void)t22;
@@ -69977,8 +70179,8 @@ static V f_inner_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
         V t14 = f_sort_of(t13);
         V t15 = l_term;
         V t16 = l_k;
-        vdup(vow_s[1464]);
-        V t17 = vstr_append_n(vow_s[1464], 6, (V[]){t14, vow_s[47], t15, vow_s[47], t16, vow_s[143]});
+        vdup(vow_s[1475]);
+        V t17 = vstr_append_n(vow_s[1475], 6, (V[]){t14, vow_s[47], t15, vow_s[47], t16, vow_s[143]});
         V l_el = t17;
         vdrop(t14);
         V t18 = vlist_empty(1);
@@ -69986,8 +70188,8 @@ static V f_inner_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
         V t19 = l_a;
         V t20 = l_el;
         V t21 = l_name;
-        vdup(vow_s[1531]);
-        V t22 = vstr_append(vow_s[1531], t21);
+        vdup(vow_s[1542]);
+        V t22 = vstr_append(vow_s[1542], t21);
         V t23 = l_defined;
         V t24 = f_value_refs(l_v, t19, t20, t22, t23, &l_sub);
         (void)t24;
@@ -69995,8 +70197,8 @@ static V f_inner_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
         V t25 = l_k;
         V t26 = l_k;
         V t27 = l_term;
-        vdup(vow_s[1497]);
-        V t28 = vstr_append_n(vow_s[1497], 6, (V[]){t25, vow_s[1498], t26, vow_s[1499], t27, vow_s[1460]});
+        vdup(vow_s[1508]);
+        V t28 = vstr_append_n(vow_s[1508], 6, (V[]){t25, vow_s[1509], t26, vow_s[1510], t27, vow_s[1471]});
         V l_range = t28;
         V t29 = l_sub;
         vdup(t29);
@@ -70008,8 +70210,8 @@ static V f_inner_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
             V t34 = l_x;
             V t35 = VP(t34)[0];
             V t36 = l_el;
-            vdup(vow_s[1500]);
-            V t37 = vstr_append_n(vow_s[1500], 8, (V[]){t32, vow_s[1501], t33, vow_s[47], t35, vow_s[1449], t36, vow_s[1460]});
+            vdup(vow_s[1511]);
+            V t37 = vstr_append_n(vow_s[1511], 8, (V[]){t32, vow_s[1512], t33, vow_s[47], t35, vow_s[1460], t36, vow_s[1471]});
             V t38 = l_x;
             V t39 = VP(t38)[1];
             vdup(t39);
@@ -70029,7 +70231,7 @@ static V f_inner_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
     if (t10 == 8) {
         V l_ot = VP(t9)[1];
         V t42 = l_ot;
-        V t43 = f_vfield_fn(l_v, vow_s[724], vow_s[705], vow_s[276], t42);
+        V t43 = f_vfield_fn(l_v, vow_s[731], vow_s[712], vow_s[276], t42);
         V l_f = t43;
         V t44 = vlist_empty(1);
         V l_sub = t44;
@@ -70054,8 +70256,8 @@ static V f_inner_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
             V t56 = l_term;
             V t57 = l_x;
             V t58 = VP(t57)[0];
-            vdup(vow_s[1532]);
-            V t59 = vstr_append_n(vow_s[1532], 4, (V[]){t56, vow_s[1533], t58, vow_s[143]});
+            vdup(vow_s[1543]);
+            V t59 = vstr_append_n(vow_s[1543], 4, (V[]){t56, vow_s[1544], t58, vow_s[143]});
             V t60 = l_x;
             V t61 = VP(t60)[1];
             vdup(t61);
@@ -70239,8 +70441,8 @@ static V f_inner_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
                                     V t179 = vint_to_str(t178);
                                     V t180 = l_x;
                                     V t181 = VP(t180)[0];
-                                    vdup(vow_s[1532]);
-                                    V t182 = vstr_append_n(vow_s[1532], 6, (V[]){t177, vow_s[325], t179, vow_s[325], t181, vow_s[143]});
+                                    vdup(vow_s[1543]);
+                                    V t182 = vstr_append_n(vow_s[1543], 6, (V[]){t177, vow_s[325], t179, vow_s[325], t181, vow_s[143]});
                                     V t183 = l_x;
                                     V t184 = VP(t183)[1];
                                     vdup(t184);
@@ -70310,8 +70512,8 @@ static V f_value_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
             if (t15) {
                 V t16 = l_w;
                 V t17 = l_f;
-                vdup(vow_s[1426]);
-                V t18 = vstr_append_n(vow_s[1426], 4, (V[]){t16, vow_s[47], t17, vow_s[143]});
+                vdup(vow_s[1437]);
+                V t18 = vstr_append_n(vow_s[1437], 4, (V[]){t16, vow_s[47], t17, vow_s[143]});
                 vdrop(l_f);
                 l_f = t18;
             }
@@ -70322,7 +70524,7 @@ static V f_value_refs(V * l_v, V l_r, V l_term, V l_name, V l_defined, V * l_out
         V t21 = l_p;
         V t22 = f_pretty_expr(t21);
         vdup(t20);
-        V t23 = vstr_append_n(t20, 2, (V[]){vow_s[1534], t22});
+        V t23 = vstr_append_n(t20, 2, (V[]){vow_s[1545], t22});
         vdup(t19);
         V t24 = vow_fields(2, UINT64_C(3));
         VP(t24)[0] = t19;
@@ -70536,12 +70738,12 @@ static V f_te_covers(V l_info, V l_te, V l_x, V l_visiting) {
     }
     V t10 = l_te;
     V t11 = VP(t10)[0];
-    V t12 = (V)vstr_eq(t11, vow_s[723]);
+    V t12 = (V)vstr_eq(t11, vow_s[730]);
     V t13 = t12;
     if (!t13) {
         V t14 = l_te;
         V t15 = VP(t14)[0];
-        V t16 = (V)vstr_eq(t15, vow_s[724]);
+        V t16 = (V)vstr_eq(t15, vow_s[731]);
         t13 = t16;
     }
     if (t13) {
@@ -71193,7 +71395,7 @@ static V f_closed_expr(V l_info, V l_e, V l_bound) {
             V t40 = t39;
             if (!t40) {
                 V t41 = l_en;
-                V t42 = (V)vstr_eq(t41, vow_s[724]);
+                V t42 = (V)vstr_eq(t41, vow_s[731]);
                 t40 = t42;
             }
             if (t40) {
@@ -71746,7 +71948,7 @@ static V f_generic_facts(V * l_v, V * l_st, V l_gd, V l_fi, V l_pe, V l_p, V l_p
                                 V t133 = l_gd;
                                 V t134 = VP(t133)[0];
                                 vdup(vow_s[120]);
-                                V t135 = vstr_append_n(vow_s[120], 4, (V[]){t132, vow_s[1535], t134, vow_s[120]});
+                                V t135 = vstr_append_n(vow_s[120], 4, (V[]){t132, vow_s[1546], t134, vow_s[120]});
                                 V t136 = f_value_refs(l_v, t126, t127, t135, 0, &l_concl);
                                 (void)t136;
                                 vdrop(t135);
@@ -71779,8 +71981,8 @@ static V f_generic_facts(V * l_v, V * l_st, V l_gd, V l_fi, V l_pe, V l_p, V l_p
                             V t155 = l_res;
                             V t156 = l_gd;
                             V t157 = VP(t156)[0];
-                            vdup(vow_s[1536]);
-                            V t158 = vstr_append_n(vow_s[1536], 2, (V[]){t157, vow_s[120]});
+                            vdup(vow_s[1547]);
+                            V t158 = vstr_append_n(vow_s[1547], 2, (V[]){t157, vow_s[120]});
                             V t159 = f_value_refs(l_v, t154, t155, t158, 0, &l_concl);
                             (void)t159;
                             vdrop(t158);
@@ -71797,8 +71999,8 @@ static V f_generic_facts(V * l_v, V * l_st, V l_gd, V l_fi, V l_pe, V l_p, V l_p
                     V t161 = vlist_len(t160);
                     V t162 = (V)(VI(t161) > VI((V)INT64_C(0)));
                     if (t162) {
-                        vdup(vow_s[1537]);
-                        V l_a = vow_s[1537];
+                        vdup(vow_s[1548]);
+                        V l_a = vow_s[1548];
                         V t163 = l_ante;
                         vdup(t163);
                         V t164 = t163;
@@ -71820,8 +72022,8 @@ static V f_generic_facts(V * l_v, V * l_st, V l_gd, V l_fi, V l_pe, V l_p, V l_p
                             V t173 = l_a;
                             V t174 = l_c;
                             V t175 = VP(t174)[0];
-                            vdup(vow_s[1496]);
-                            V t176 = vstr_append_n(vow_s[1496], 4, (V[]){t173, vow_s[47], t175, vow_s[143]});
+                            vdup(vow_s[1507]);
+                            V t176 = vstr_append_n(vow_s[1507], 4, (V[]){t173, vow_s[47], t175, vow_s[143]});
                             V t177 = f_add_fact(l_st, t176);
                             (void)t177;
                             vdrop(t176);
@@ -71829,7 +72031,7 @@ static V f_generic_facts(V * l_v, V * l_st, V l_gd, V l_fi, V l_pe, V l_p, V l_p
                             V t179 = VP(t178)[1];
                             V t180 = l_x;
                             vdup(t179);
-                            V t181 = vstr_append_n(t179, 3, (V[]){vow_s[1538], t180, vow_s[1033]});
+                            V t181 = vstr_append_n(t179, 3, (V[]){vow_s[1549], t180, vow_s[1042]});
                             V t182 = f_add_src(l_st, t181);
                             (void)t182;
                             vdrop(t181);
@@ -71875,8 +72077,8 @@ static V f_check_entry(V * l_v, V l_st, V l_invs) {
         V t16 = VP(t15)[1];
         V t17 = l_i;
         V t18 = f_pretty_expr(t17);
-        vdup(vow_s[1539]);
-        V t19 = vstr_append(vow_s[1539], t18);
+        vdup(vow_s[1550]);
+        V t19 = vstr_append(vow_s[1550], t18);
         V t20 = l_g;
         V t21 = f_obligation(l_v, t14, t16, t19, t20);
         (void)t21;
@@ -71912,8 +72114,8 @@ static V f_check_invs(V * l_v, V l_st, V l_invs, V l_what) {
         V t17 = l_what;
         V t18 = l_i;
         V t19 = f_pretty_expr(t18);
-        vdup(vow_s[1540]);
-        V t20 = vstr_append_n(vow_s[1540], 3, (V[]){t17, vow_s[332], t19});
+        vdup(vow_s[1551]);
+        V t20 = vstr_append_n(vow_s[1551], 3, (V[]){t17, vow_s[332], t19});
         V t21 = l_g;
         V t22 = f_obligation(l_v, t14, t16, t20, t21);
         (void)t22;
@@ -71963,26 +72165,26 @@ static V f_use_floats(V * l_v) {
     VP(t3)[20] = 1;
     (*l_v) = t3;
     V t4 = vlist_empty(1);
-    vdup(vow_s[1541]);
-    t4 = vlist_push(t4, vow_s[1541]);
-    vdup(vow_s[1542]);
-    t4 = vlist_push(t4, vow_s[1542]);
-    vdup(vow_s[1543]);
-    t4 = vlist_push(t4, vow_s[1543]);
-    vdup(vow_s[1544]);
-    t4 = vlist_push(t4, vow_s[1544]);
-    vdup(vow_s[1545]);
-    t4 = vlist_push(t4, vow_s[1545]);
-    vdup(vow_s[1546]);
-    t4 = vlist_push(t4, vow_s[1546]);
-    vdup(vow_s[1547]);
-    t4 = vlist_push(t4, vow_s[1547]);
-    vdup(vow_s[1548]);
-    t4 = vlist_push(t4, vow_s[1548]);
-    vdup(vow_s[1549]);
-    t4 = vlist_push(t4, vow_s[1549]);
-    vdup(vow_s[1550]);
-    t4 = vlist_push(t4, vow_s[1550]);
+    vdup(vow_s[1552]);
+    t4 = vlist_push(t4, vow_s[1552]);
+    vdup(vow_s[1553]);
+    t4 = vlist_push(t4, vow_s[1553]);
+    vdup(vow_s[1554]);
+    t4 = vlist_push(t4, vow_s[1554]);
+    vdup(vow_s[1555]);
+    t4 = vlist_push(t4, vow_s[1555]);
+    vdup(vow_s[1556]);
+    t4 = vlist_push(t4, vow_s[1556]);
+    vdup(vow_s[1557]);
+    t4 = vlist_push(t4, vow_s[1557]);
+    vdup(vow_s[1558]);
+    t4 = vlist_push(t4, vow_s[1558]);
+    vdup(vow_s[1559]);
+    t4 = vlist_push(t4, vow_s[1559]);
+    vdup(vow_s[1560]);
+    t4 = vlist_push(t4, vow_s[1560]);
+    vdup(vow_s[1561]);
+    t4 = vlist_push(t4, vow_s[1561]);
     V t5 = t4;
     for (int64_t t6 = 0; t6 < VL(t5)->len; t6++) {
         V l_d = VB(VL(t5)->buf)->items[t6];
@@ -72013,65 +72215,65 @@ static V f_float_axiom(V * l_v, V l_f) {
     if (t4) {
         return 0;
     }
-    vdup(vow_s[1551]);
-    V l_n = vow_s[1551];
+    vdup(vow_s[1562]);
+    V l_n = vow_s[1562];
     vdup(vow_s[27]);
     V l_a = vow_s[27];
     {
         V t6 = l_f;
-        V t7 = (V)vstr_eq(t6, vow_s[1552]);
+        V t7 = (V)vstr_eq(t6, vow_s[1563]);
         if (t7) {
             V t8 = l_n;
-            vdup(vow_s[1553]);
-            V t9 = vstr_append_n(vow_s[1553], 2, (V[]){t8, vow_s[1554]});
+            vdup(vow_s[1564]);
+            V t9 = vstr_append_n(vow_s[1564], 2, (V[]){t8, vow_s[1565]});
             vdrop(l_a);
             l_a = t9;
             goto done_t5;
         }
         V t10 = l_f;
-        V t11 = (V)vstr_eq(t10, vow_s[1555]);
+        V t11 = (V)vstr_eq(t10, vow_s[1566]);
         if (t11) {
-            vdup(vow_s[1556]);
+            vdup(vow_s[1567]);
             vdrop(l_a);
-            l_a = vow_s[1556];
+            l_a = vow_s[1567];
             goto done_t5;
         }
         V t12 = l_f;
-        V t13 = (V)vstr_eq(t12, vow_s[1557]);
+        V t13 = (V)vstr_eq(t12, vow_s[1568]);
         if (t13) {
             V t14 = l_n;
-            vdup(vow_s[1558]);
-            V t15 = vstr_append_n(vow_s[1558], 2, (V[]){t14, vow_s[1559]});
+            vdup(vow_s[1569]);
+            V t15 = vstr_append_n(vow_s[1569], 2, (V[]){t14, vow_s[1570]});
             vdrop(l_a);
             l_a = t15;
             goto done_t5;
         }
         V t16 = l_f;
-        V t17 = (V)vstr_eq(t16, vow_s[1560]);
+        V t17 = (V)vstr_eq(t16, vow_s[1571]);
         if (t17) {
             V t18 = l_n;
-            vdup(vow_s[1561]);
-            V t19 = vstr_append_n(vow_s[1561], 2, (V[]){t18, vow_s[1562]});
+            vdup(vow_s[1572]);
+            V t19 = vstr_append_n(vow_s[1572], 2, (V[]){t18, vow_s[1573]});
             vdrop(l_a);
             l_a = t19;
             goto done_t5;
         }
         V t20 = l_f;
-        V t21 = (V)vstr_eq(t20, vow_s[1563]);
+        V t21 = (V)vstr_eq(t20, vow_s[1574]);
         if (t21) {
             V t22 = l_n;
-            vdup(vow_s[1564]);
-            V t23 = vstr_append_n(vow_s[1564], 2, (V[]){t22, vow_s[1565]});
+            vdup(vow_s[1575]);
+            V t23 = vstr_append_n(vow_s[1575], 2, (V[]){t22, vow_s[1576]});
             vdrop(l_a);
             l_a = t23;
             goto done_t5;
         }
         V t24 = l_f;
-        V t25 = (V)vstr_eq(t24, vow_s[1566]);
+        V t25 = (V)vstr_eq(t24, vow_s[1577]);
         if (t25) {
             V t26 = l_n;
-            vdup(vow_s[1567]);
-            V t27 = vstr_append_n(vow_s[1567], 2, (V[]){t26, vow_s[1568]});
+            vdup(vow_s[1578]);
+            V t27 = vstr_append_n(vow_s[1578], 2, (V[]){t26, vow_s[1579]});
             vdrop(l_a);
             l_a = t27;
             goto done_t5;
@@ -72090,8 +72292,8 @@ static V f_float_axiom(V * l_v, V l_f) {
     VP(t31)[21] = t30;
     (*l_v) = t31;
     V t32 = l_a;
-    vdup(vow_s[1523]);
-    V t33 = vstr_append_n(vow_s[1523], 2, (V[]){t32, vow_s[143]});
+    vdup(vow_s[1534]);
+    V t33 = vstr_append_n(vow_s[1534], 2, (V[]){t32, vow_s[143]});
     V t34 = f_add_qdef(l_v, t33);
     (void)t34;
     vdrop(t33);
@@ -72104,49 +72306,49 @@ static V f_float_builtin(V * l_v, V l_name, V l_a) {
     vdup(vow_s[27]);
     V l_f = vow_s[27];
     V t1 = l_name;
-    if (vstr_eq(t1, vow_s[568])) {
-        vdup(vow_s[1555]);
-        vdrop(l_f);
-        l_f = vow_s[1555];
-        goto done_t2;
-    }
-    if (vstr_eq(t1, vow_s[587])) {
-        vdup(vow_s[1569]);
-        vdrop(l_f);
-        l_f = vow_s[1569];
-        goto done_t2;
-    }
-    if (vstr_eq(t1, vow_s[585])) {
-        vdup(vow_s[1557]);
-        vdrop(l_f);
-        l_f = vow_s[1557];
-        goto done_t2;
-    }
-    if (vstr_eq(t1, vow_s[577])) {
-        vdup(vow_s[1560]);
-        vdrop(l_f);
-        l_f = vow_s[1560];
-        goto done_t2;
-    }
-    if (vstr_eq(t1, vow_s[579])) {
-        vdup(vow_s[1563]);
-        vdrop(l_f);
-        l_f = vow_s[1563];
-        goto done_t2;
-    }
-    if (vstr_eq(t1, vow_s[583])) {
+    if (vstr_eq(t1, vow_s[574])) {
         vdup(vow_s[1566]);
         vdrop(l_f);
         l_f = vow_s[1566];
         goto done_t2;
     }
-    if (vstr_eq(t1, vow_s[581])) {
-        V t3 = f_global_fn(l_v, vow_s[1570], vow_s[1424], vow_s[1424]);
+    if (vstr_eq(t1, vow_s[593])) {
+        vdup(vow_s[1580]);
+        vdrop(l_f);
+        l_f = vow_s[1580];
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[591])) {
+        vdup(vow_s[1568]);
+        vdrop(l_f);
+        l_f = vow_s[1568];
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[583])) {
+        vdup(vow_s[1571]);
+        vdrop(l_f);
+        l_f = vow_s[1571];
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[585])) {
+        vdup(vow_s[1574]);
+        vdrop(l_f);
+        l_f = vow_s[1574];
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[589])) {
+        vdup(vow_s[1577]);
+        vdrop(l_f);
+        l_f = vow_s[1577];
+        goto done_t2;
+    }
+    if (vstr_eq(t1, vow_s[587])) {
+        V t3 = f_global_fn(l_v, vow_s[1581], vow_s[1435], vow_s[1435]);
         (void)t3;
         vdrop(t3);
-        vdup(vow_s[1570]);
+        vdup(vow_s[1581]);
         vdrop(l_f);
-        l_f = vow_s[1570];
+        l_f = vow_s[1581];
         goto done_t2;
     }
     {
@@ -72173,11 +72375,11 @@ static V f_float_builtin(V * l_v, V l_name, V l_a) {
 static V f_float_neg(V * l_v, V l_a) {
     V t1 = f_use_floats(l_v);
     (void)t1;
-    V t2 = f_float_axiom(l_v, vow_s[1552]);
+    V t2 = f_float_axiom(l_v, vow_s[1563]);
     (void)t2;
     V t3 = l_a;
-    vdup(vow_s[1571]);
-    V t4 = vstr_append_n(vow_s[1571], 2, (V[]){t3, vow_s[143]});
+    vdup(vow_s[1582]);
+    V t4 = vstr_append_n(vow_s[1582], 2, (V[]){t3, vow_s[143]});
     return t4;
     return 0;
 }
@@ -72187,20 +72389,20 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
     (void)t1;
     V t2 = l_a;
     V t3 = l_b;
-    vdup(vow_s[1572]);
-    V t4 = vstr_append_n(vow_s[1572], 4, (V[]){t2, vow_s[1573], t3, vow_s[386]});
+    vdup(vow_s[1583]);
+    V t4 = vstr_append_n(vow_s[1583], 4, (V[]){t2, vow_s[1584], t3, vow_s[386]});
     V l_ok = t4;
     V t5 = l_a;
-    vdup(vow_s[1574]);
-    V t6 = vstr_append_n(vow_s[1574], 2, (V[]){t5, vow_s[143]});
+    vdup(vow_s[1585]);
+    V t6 = vstr_append_n(vow_s[1585], 2, (V[]){t5, vow_s[143]});
     V l_ka = t6;
     V t7 = l_b;
-    vdup(vow_s[1574]);
-    V t8 = vstr_append_n(vow_s[1574], 2, (V[]){t7, vow_s[143]});
+    vdup(vow_s[1585]);
+    V t8 = vstr_append_n(vow_s[1585], 2, (V[]){t7, vow_s[143]});
     V l_kb = t8;
     V t9 = l_op;
     if (vstr_eq(t9, vow_s[333])) {
-        V t11 = f_global_fn(l_v, vow_s[1575], vow_s[1576], vow_s[1424]);
+        V t11 = f_global_fn(l_v, vow_s[1586], vow_s[1587], vow_s[1435]);
         V t12 = l_a;
         V t13 = l_b;
         vdup(vow_s[155]);
@@ -72213,7 +72415,7 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         goto done_t10;
     }
     if (vstr_eq(t9, vow_s[334])) {
-        V t15 = f_global_fn(l_v, vow_s[1577], vow_s[1576], vow_s[1424]);
+        V t15 = f_global_fn(l_v, vow_s[1588], vow_s[1587], vow_s[1435]);
         V t16 = l_a;
         V t17 = l_b;
         vdup(vow_s[155]);
@@ -72226,7 +72428,7 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         goto done_t10;
     }
     if (vstr_eq(t9, vow_s[335])) {
-        V t19 = f_global_fn(l_v, vow_s[1578], vow_s[1576], vow_s[1424]);
+        V t19 = f_global_fn(l_v, vow_s[1589], vow_s[1587], vow_s[1435]);
         V t20 = l_a;
         V t21 = l_b;
         vdup(vow_s[155]);
@@ -72239,7 +72441,7 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         goto done_t10;
     }
     if (vstr_eq(t9, vow_s[263])) {
-        V t23 = f_global_fn(l_v, vow_s[1579], vow_s[1576], vow_s[1424]);
+        V t23 = f_global_fn(l_v, vow_s[1590], vow_s[1587], vow_s[1435]);
         V t24 = l_a;
         V t25 = l_b;
         vdup(vow_s[155]);
@@ -72255,8 +72457,8 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         V t27 = l_ok;
         V t28 = l_ka;
         V t29 = l_kb;
-        vdup(vow_s[1426]);
-        V t30 = vstr_append_n(vow_s[1426], 6, (V[]){t27, vow_s[1524], t28, vow_s[47], t29, vow_s[386]});
+        vdup(vow_s[1437]);
+        V t30 = vstr_append_n(vow_s[1437], 6, (V[]){t27, vow_s[1535], t28, vow_s[47], t29, vow_s[386]});
         vdrop(l_kb);
         vdrop(l_ka);
         vdrop(l_ok);
@@ -72267,8 +72469,8 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         V t31 = l_ok;
         V t32 = l_ka;
         V t33 = l_kb;
-        vdup(vow_s[1580]);
-        V t34 = vstr_append_n(vow_s[1580], 6, (V[]){t31, vow_s[1524], t32, vow_s[47], t33, vow_s[1460]});
+        vdup(vow_s[1591]);
+        V t34 = vstr_append_n(vow_s[1591], 6, (V[]){t31, vow_s[1535], t32, vow_s[47], t33, vow_s[1471]});
         vdrop(l_kb);
         vdrop(l_ka);
         vdrop(l_ok);
@@ -72279,8 +72481,8 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         V t35 = l_ok;
         V t36 = l_ka;
         V t37 = l_kb;
-        vdup(vow_s[1426]);
-        V t38 = vstr_append_n(vow_s[1426], 6, (V[]){t35, vow_s[1581], t36, vow_s[47], t37, vow_s[386]});
+        vdup(vow_s[1437]);
+        V t38 = vstr_append_n(vow_s[1437], 6, (V[]){t35, vow_s[1592], t36, vow_s[47], t37, vow_s[386]});
         vdrop(l_kb);
         vdrop(l_ka);
         vdrop(l_ok);
@@ -72291,8 +72493,8 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         V t39 = l_ok;
         V t40 = l_ka;
         V t41 = l_kb;
-        vdup(vow_s[1426]);
-        V t42 = vstr_append_n(vow_s[1426], 6, (V[]){t39, vow_s[1582], t40, vow_s[47], t41, vow_s[386]});
+        vdup(vow_s[1437]);
+        V t42 = vstr_append_n(vow_s[1437], 6, (V[]){t39, vow_s[1593], t40, vow_s[47], t41, vow_s[386]});
         vdrop(l_kb);
         vdrop(l_ka);
         vdrop(l_ok);
@@ -72303,8 +72505,8 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         V t43 = l_ok;
         V t44 = l_ka;
         V t45 = l_kb;
-        vdup(vow_s[1426]);
-        V t46 = vstr_append_n(vow_s[1426], 6, (V[]){t43, vow_s[1583], t44, vow_s[47], t45, vow_s[386]});
+        vdup(vow_s[1437]);
+        V t46 = vstr_append_n(vow_s[1437], 6, (V[]){t43, vow_s[1594], t44, vow_s[47], t45, vow_s[386]});
         vdrop(l_kb);
         vdrop(l_ka);
         vdrop(l_ok);
@@ -72315,8 +72517,8 @@ static V f_float_op(V * l_v, V l_op, V l_a, V l_b) {
         V t47 = l_ok;
         V t48 = l_ka;
         V t49 = l_kb;
-        vdup(vow_s[1426]);
-        V t50 = vstr_append_n(vow_s[1426], 6, (V[]){t47, vow_s[1584], t48, vow_s[47], t49, vow_s[386]});
+        vdup(vow_s[1437]);
+        V t50 = vstr_append_n(vow_s[1437], 6, (V[]){t47, vow_s[1595], t48, vow_s[47], t49, vow_s[386]});
         vdrop(l_kb);
         vdrop(l_ka);
         vdrop(l_ok);
@@ -72349,7 +72551,7 @@ static V f_float_lit(V * l_v, V l_text) {
     V t7 = VP(t6)[1];
     V t8 = vint_to_str(t7);
     vdup(t5);
-    V t9 = vstr_append_n(t5, 2, (V[]){vow_s[1585], t8});
+    V t9 = vstr_append_n(t5, 2, (V[]){vow_s[1596], t8});
     V l_key = t9;
     vdrop(t8);
     V t10 = (*l_v);
@@ -72373,11 +72575,11 @@ static V f_float_lit(V * l_v, V l_text) {
         }
     }
     vdrop(t12);
-    V t20 = f_fresh(l_v, vow_s[1424]);
+    V t20 = f_fresh(l_v, vow_s[1435]);
     V l_c = t20;
     V t21 = l_c;
-    vdup(vow_s[1586]);
-    V t22 = vstr_append_n(vow_s[1586], 2, (V[]){t21, vow_s[1460]});
+    vdup(vow_s[1597]);
+    V t22 = vstr_append_n(vow_s[1597], 2, (V[]){t21, vow_s[1471]});
     V t23 = f_add_def(l_v, t22);
     (void)t23;
     vdrop(t22);
@@ -72388,8 +72590,8 @@ static V f_float_lit(V * l_v, V l_text) {
         V t28 = (V)(t27 == (V)INT64_C(0));
         if (t28) {
             V t29 = l_c;
-            vdup(vow_s[1587]);
-            V t30 = vstr_append_n(vow_s[1587], 2, (V[]){t29, vow_s[1588]});
+            vdup(vow_s[1598]);
+            V t30 = vstr_append_n(vow_s[1598], 2, (V[]){t29, vow_s[1599]});
             V t31 = f_add_def(l_v, t30);
             (void)t31;
             vdrop(t30);
@@ -72416,8 +72618,8 @@ static V f_float_lit(V * l_v, V l_text) {
             V t46 = l_d;
             V t47 = VP(t46)[1];
             V t48 = f_repeat(vow_s[220], t47);
-            vdup(vow_s[1587]);
-            V t49 = vstr_append_n(vow_s[1587], 5, (V[]){t43, vow_s[325], t45, t48, vow_s[1589]});
+            vdup(vow_s[1598]);
+            V t49 = vstr_append_n(vow_s[1598], 5, (V[]){t43, vow_s[325], t45, t48, vow_s[1600]});
             V t50 = f_add_def(l_v, t49);
             (void)t50;
             vdrop(t49);
@@ -72461,8 +72663,8 @@ static V f_float_lit(V * l_v, V l_text) {
                 V t69 = l_c;
                 V t70 = l_f;
                 V t71 = VP(t70)[1];
-                vdup(vow_s[1590]);
-                V t72 = vstr_append_n(vow_s[1590], 6, (V[]){t68, vow_s[1591], t69, vow_s[1592], t71, vow_s[1460]});
+                vdup(vow_s[1601]);
+                V t72 = vstr_append_n(vow_s[1601], 6, (V[]){t68, vow_s[1602], t69, vow_s[1603], t71, vow_s[1471]});
                 V t73 = f_add_def(l_v, t72);
                 (void)t73;
                 vdrop(t72);
@@ -72475,8 +72677,8 @@ static V f_float_lit(V * l_v, V l_text) {
                 V t77 = l_f;
                 V t78 = VP(t77)[1];
                 V t79 = l_c;
-                vdup(vow_s[1590]);
-                V t80 = vstr_append_n(vow_s[1590], 6, (V[]){t76, vow_s[1591], t78, vow_s[1592], t79, vow_s[1460]});
+                vdup(vow_s[1601]);
+                V t80 = vstr_append_n(vow_s[1601], 6, (V[]){t76, vow_s[1602], t78, vow_s[1603], t79, vow_s[1471]});
                 V t81 = f_add_def(l_v, t80);
                 (void)t81;
                 vdrop(t80);
@@ -72695,12 +72897,12 @@ static V f_as_measure(V * l_v, V l_d, V l_t) {
     V t8 = f_rank_axioms(l_v);
     (void)t8;
     V t9 = l_t;
-    vdup(vow_s[1593]);
-    V t10 = vstr_append_n(vow_s[1593], 2, (V[]){t9, vow_s[143]});
+    vdup(vow_s[1604]);
+    V t10 = vstr_append_n(vow_s[1604], 2, (V[]){t9, vow_s[143]});
     V l_r = t10;
     V t11 = l_r;
-    vdup(vow_s[1594]);
-    V t12 = vstr_append_n(vow_s[1594], 2, (V[]){t11, vow_s[1516]});
+    vdup(vow_s[1605]);
+    V t12 = vstr_append_n(vow_s[1605], 2, (V[]){t11, vow_s[1527]});
     V t13 = f_add_def(l_v, t12);
     (void)t13;
     vdrop(t12);
@@ -72713,7 +72915,7 @@ static V f_as_measure(V * l_v, V l_d, V l_t) {
 }
 
 static V f_rank_axioms(V * l_v) {
-    V t1 = f_global_fn(l_v, vow_s[1595], vow_s[1425], vow_s[337]);
+    V t1 = f_global_fn(l_v, vow_s[1606], vow_s[1436], vow_s[337]);
     (void)t1;
     vdrop(t1);
     return 0;
@@ -72728,7 +72930,7 @@ static V f_rank_part(V * l_v, V l_t, V l_part, V l_whole, V l_strict) {
     if (!t5) {
         V t6 = l_t;
         V t7 = f_sort_of(t6);
-        V t8 = (V)!vstr_eq(t7, vow_s[1425]);
+        V t8 = (V)!vstr_eq(t7, vow_s[1436]);
         t5 = t8;
         vdrop(t7);
     }
@@ -72750,7 +72952,7 @@ static V f_rank_part(V * l_v, V l_t, V l_part, V l_whole, V l_strict) {
     V t12 = l_part;
     V t13 = l_whole;
     vdup(vow_s[155]);
-    V t14 = vstr_append_n(vow_s[155], 6, (V[]){t11, vow_s[1596], t12, vow_s[1597], t13, vow_s[386]});
+    V t14 = vstr_append_n(vow_s[155], 6, (V[]){t11, vow_s[1607], t12, vow_s[1608], t13, vow_s[386]});
     vdrop(l_op);
     return t14;
     vdrop(l_op);
@@ -72861,15 +73063,15 @@ static V f_check_loop_measure(V * l_v, V l_st, V l_l) {
         V t45 = VP(t44)[1];
         V t46 = l_d;
         V t47 = f_pretty_expr(t46);
-        vdup(vow_s[1598]);
-        V t48 = vstr_append(vow_s[1598], t47);
+        vdup(vow_s[1609]);
+        V t48 = vstr_append(vow_s[1609], t47);
         V t49 = l_nows;
         V t50 = vlist_get(t49, (V)INT64_C(0));
         V t51 = l_l;
         V t52 = VP(t51)[4];
         V t53 = vlist_get(t52, (V)INT64_C(0));
-        vdup(vow_s[1514]);
-        V t54 = vstr_append_n(vow_s[1514], 4, (V[]){t50, vow_s[47], t53, vow_s[143]});
+        vdup(vow_s[1525]);
+        V t54 = vstr_append_n(vow_s[1525], 4, (V[]){t50, vow_s[47], t53, vow_s[143]});
         V t55 = f_obligation(l_v, t43, t45, t48, t54);
         (void)t55;
         vdrop(t54);
@@ -72879,8 +73081,8 @@ static V f_check_loop_measure(V * l_v, V l_st, V l_l) {
         V t56 = l_l;
         V t57 = VP(t56)[3];
         V t58 = f_pretty_measure(t57);
-        vdup(vow_s[1598]);
-        V t59 = vstr_append(vow_s[1598], t58);
+        vdup(vow_s[1609]);
+        V t59 = vstr_append(vow_s[1609], t58);
         V l_what = t59;
         vdrop(t58);
         V t60 = l_st;
@@ -72932,8 +73134,8 @@ static V f_lex_less(V l_now, V l_entry) {
     V t19 = l_entry;
     V t20 = l_i;
     V t21 = vlist_get(t19, t20);
-    vdup(vow_s[1599]);
-    V t22 = vstr_append_n(vow_s[1599], 6, (V[]){t15, vow_s[1600], t18, vow_s[47], t21, vow_s[386]});
+    vdup(vow_s[1610]);
+    V t22 = vstr_append_n(vow_s[1610], 6, (V[]){t15, vow_s[1611], t18, vow_s[47], t21, vow_s[386]});
     V l_acc = t22;
     {
         V *p_entry = vlist_items(l_entry);
@@ -72951,8 +73153,8 @@ static V f_lex_less(V l_now, V l_entry) {
             V t30 = p_now[VI(t29)];
             V t31 = l_i;
             V t32 = p_entry[VI(t31)];
-            vdup(vow_s[1599]);
-            V t33 = vstr_append_n(vow_s[1599], 6, (V[]){t28, vow_s[1600], t30, vow_s[47], t32, vow_s[386]});
+            vdup(vow_s[1610]);
+            V t33 = vstr_append_n(vow_s[1610], 6, (V[]){t28, vow_s[1611], t30, vow_s[47], t32, vow_s[386]});
             V l_part = t33;
             V t34 = l_part;
             V t35 = l_i;
@@ -72960,8 +73162,8 @@ static V f_lex_less(V l_now, V l_entry) {
             V t37 = l_i;
             V t38 = p_entry[VI(t37)];
             V t39 = l_acc;
-            vdup(vow_s[1601]);
-            V t40 = vstr_append_n(vow_s[1601], 8, (V[]){t34, vow_s[1602], t36, vow_s[47], t38, vow_s[325], t39, vow_s[386]});
+            vdup(vow_s[1612]);
+            V t40 = vstr_append_n(vow_s[1612], 8, (V[]){t34, vow_s[1613], t36, vow_s[47], t38, vow_s[325], t39, vow_s[386]});
             vdrop(l_acc);
             l_acc = t40;
             vdrop(l_part);
@@ -73020,8 +73222,8 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
     }
     if (t12) {
         V t17 = vlist_empty(1);
-        vdup(vow_s[1603]);
-        t17 = vlist_push(t17, vow_s[1603]);
+        vdup(vow_s[1614]);
+        t17 = vlist_push(t17, vow_s[1614]);
         V l_facts = t17;
         V t18 = (*l_st);
         V t19 = VP(t18)[2];
@@ -73344,23 +73546,23 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
             l_results = t178;
             vdrop(t174);
             V t179 = l_ct;
-            vdup(vow_s[1433]);
-            V t180 = vstr_append_n(vow_s[1433], 2, (V[]){t179, vow_s[143]});
+            vdup(vow_s[1444]);
+            V t180 = vstr_append_n(vow_s[1444], 2, (V[]){t179, vow_s[143]});
             V t181 = f_add_fact(&l_cur, t180);
             (void)t181;
             vdrop(t180);
             V t182 = l_a;
             V t183 = VP(t182)[0];
             V t184 = f_pretty_expr(t183);
-            vdup(vow_s[1604]);
-            V t185 = vstr_append_n(vow_s[1604], 2, (V[]){t184, vow_s[143]});
+            vdup(vow_s[1615]);
+            V t185 = vstr_append_n(vow_s[1615], 2, (V[]){t184, vow_s[143]});
             V t186 = f_add_src(&l_cur, t185);
             (void)t186;
             vdrop(t185);
             vdrop(t184);
             V t187 = l_ct;
-            vdup(vow_s[1433]);
-            V t188 = vstr_append_n(vow_s[1433], 2, (V[]){t187, vow_s[143]});
+            vdup(vow_s[1444]);
+            V t188 = vstr_append_n(vow_s[1444], 2, (V[]){t187, vow_s[143]});
             V t189 = vlist_push(l_negs, t188);
             l_negs = t189;
             vdrop(l_arm);
@@ -73478,11 +73680,11 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
                 V t248 = VP(t247)[1];
                 V t249 = l_d;
                 V t250 = f_pretty_expr(t249);
-                vdup(vow_s[1605]);
-                V t251 = vstr_append(vow_s[1605], t250);
+                vdup(vow_s[1616]);
+                V t251 = vstr_append(vow_s[1616], t250);
                 V t252 = l_d0;
-                vdup(vow_s[1606]);
-                V t253 = vstr_append_n(vow_s[1606], 2, (V[]){t252, vow_s[459]});
+                vdup(vow_s[1617]);
+                V t253 = vstr_append_n(vow_s[1617], 2, (V[]){t252, vow_s[459]});
                 V t254 = f_obligation(l_v, t246, t248, t251, t253);
                 (void)t254;
                 vdrop(t253);
@@ -73517,7 +73719,7 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         (void)t264;
         V t265 = l_inner;
         V t266 = l_invs;
-        V t267 = f_check_invs(l_v, t265, t266, vow_s[1607]);
+        V t267 = f_check_invs(l_v, t265, t266, vow_s[1618]);
         (void)t267;
         V t268 = l_inner;
         V t269 = l_lc;
@@ -73531,15 +73733,15 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t274 = (V)!t273;
         if (t274) {
             V t275 = l_c;
-            vdup(vow_s[1433]);
-            V t276 = vstr_append_n(vow_s[1433], 2, (V[]){t275, vow_s[143]});
+            vdup(vow_s[1444]);
+            V t276 = vstr_append_n(vow_s[1444], 2, (V[]){t275, vow_s[143]});
             V t277 = f_add_fact(&l_after, t276);
             (void)t277;
             vdrop(t276);
             V t278 = l_cond;
             V t279 = f_pretty_expr(t278);
-            vdup(vow_s[1604]);
-            V t280 = vstr_append_n(vow_s[1604], 2, (V[]){t279, vow_s[143]});
+            vdup(vow_s[1615]);
+            V t280 = vstr_append_n(vow_s[1615], 2, (V[]){t279, vow_s[143]});
             V t281 = f_add_src(&l_after, t280);
             (void)t281;
             vdrop(t280);
@@ -73606,8 +73808,8 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V l_iv = t306;
         V t307 = l_a;
         V t308 = l_iv;
-        vdup(vow_s[1608]);
-        V t309 = vstr_append_n(vow_s[1608], 4, (V[]){t307, vow_s[47], t308, vow_s[143]});
+        vdup(vow_s[1619]);
+        V t309 = vstr_append_n(vow_s[1619], 4, (V[]){t307, vow_s[47], t308, vow_s[143]});
         V t310 = f_add_fact(&l_head, t309);
         (void)t310;
         vdrop(t309);
@@ -73615,8 +73817,8 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t312 = l_b;
         V t313 = l_iv;
         V t314 = l_a;
-        vdup(vow_s[1609]);
-        V t315 = vstr_append_n(vow_s[1609], 8, (V[]){t311, vow_s[47], t312, vow_s[1610], t313, vow_s[47], t314, vow_s[386]});
+        vdup(vow_s[1620]);
+        V t315 = vstr_append_n(vow_s[1620], 8, (V[]){t311, vow_s[47], t312, vow_s[1621], t313, vow_s[47], t314, vow_s[386]});
         V t316 = f_add_fact(&l_head, t315);
         (void)t316;
         vdrop(t315);
@@ -73660,15 +73862,15 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V l_inner = t336;
         V t337 = l_iv;
         V t338 = l_b;
-        vdup(vow_s[1514]);
-        V t339 = vstr_append_n(vow_s[1514], 4, (V[]){t337, vow_s[47], t338, vow_s[143]});
+        vdup(vow_s[1525]);
+        V t339 = vstr_append_n(vow_s[1525], 4, (V[]){t337, vow_s[47], t338, vow_s[143]});
         V t340 = f_add_fact(&l_inner, t339);
         (void)t340;
         vdrop(t339);
         V t341 = l_lo;
         V t342 = f_pretty_expr(t341);
         V t343 = l_var_name;
-        V t344 = vstr_append_n(t342, 2, (V[]){vow_s[1611], t343});
+        V t344 = vstr_append_n(t342, 2, (V[]){vow_s[1622], t343});
         V t345 = f_add_src(&l_inner, t344);
         (void)t345;
         vdrop(t344);
@@ -73682,8 +73884,8 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         vdrop(t349);
         vdrop(t348);
         V t351 = l_iv;
-        vdup(vow_s[1612]);
-        V t352 = vstr_append_n(vow_s[1612], 2, (V[]){t351, vow_s[1613]});
+        vdup(vow_s[1623]);
+        V t352 = vstr_append_n(vow_s[1623], 2, (V[]){t351, vow_s[1624]});
         V t353 = f_define(l_v, vow_s[337], t352);
         V l_next = t353;
         vdrop(t352);
@@ -73714,7 +73916,7 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t366 = l_next;
         V t367 = f_set_term(t364, t365, t366);
         V t368 = l_invs;
-        V t369 = f_check_invs(l_v, t367, t368, vow_s[1607]);
+        V t369 = f_check_invs(l_v, t367, t368, vow_s[1618]);
         (void)t369;
         vdrop(t367);
         V t370 = l_head;
@@ -73726,8 +73928,8 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         if (t373) {
             V t374 = l_b;
             V t375 = l_iv;
-            vdup(vow_s[1608]);
-            V t376 = vstr_append_n(vow_s[1608], 4, (V[]){t374, vow_s[47], t375, vow_s[143]});
+            vdup(vow_s[1619]);
+            V t376 = vstr_append_n(vow_s[1619], 4, (V[]){t374, vow_s[47], t375, vow_s[143]});
             V t377 = f_add_fact(&l_after, t376);
             (void)t377;
             vdrop(t376);
@@ -73797,15 +73999,15 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t403 = f_fresh(l_v, vow_s[337]);
         V l_k = t403;
         V t404 = l_k;
-        vdup(vow_s[1513]);
-        V t405 = vstr_append_n(vow_s[1513], 2, (V[]){t404, vow_s[143]});
+        vdup(vow_s[1524]);
+        V t405 = vstr_append_n(vow_s[1524], 2, (V[]){t404, vow_s[143]});
         V t406 = f_add_fact(&l_inner, t405);
         (void)t406;
         vdrop(t405);
         V t407 = l_k;
         V t408 = l_lt;
-        vdup(vow_s[1514]);
-        V t409 = vstr_append_n(vow_s[1514], 4, (V[]){t407, vow_s[1499], t408, vow_s[386]});
+        vdup(vow_s[1525]);
+        V t409 = vstr_append_n(vow_s[1525], 4, (V[]){t407, vow_s[1510], t408, vow_s[386]});
         V t410 = f_add_fact(&l_inner, t409);
         (void)t410;
         vdrop(t409);
@@ -73815,8 +74017,8 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t414 = f_sort_of(t413);
         V t415 = l_lt;
         V t416 = l_k;
-        vdup(vow_s[1464]);
-        V t417 = vstr_append_n(vow_s[1464], 6, (V[]){t414, vow_s[47], t415, vow_s[47], t416, vow_s[143]});
+        vdup(vow_s[1475]);
+        V t417 = vstr_append_n(vow_s[1475], 6, (V[]){t414, vow_s[47], t415, vow_s[47], t416, vow_s[143]});
         V t418 = f_define(l_v, t412, t417);
         V l_x = t418;
         vdrop(t417);
@@ -73882,7 +74084,7 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t453 = l_l;
         V t454 = f_pretty_expr(t453);
         vdup(t452);
-        V t455 = vstr_append_n(t452, 2, (V[]){vow_s[1614], t454});
+        V t455 = vstr_append_n(t452, 2, (V[]){vow_s[1625], t454});
         V t456 = f_add_src(&l_inner, t455);
         (void)t456;
         vdrop(t455);
@@ -73899,7 +74101,7 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         (void)t462;
         V t463 = l_inner;
         V t464 = l_invs;
-        V t465 = f_check_invs(l_v, t463, t464, vow_s[1607]);
+        V t465 = f_check_invs(l_v, t463, t464, vow_s[1618]);
         (void)t465;
         V t466 = l_head;
         vdup(t466);
@@ -74022,7 +74224,7 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t521 = (*l_st);
         V t522 = l_lc;
         V t523 = VP(t522)[0];
-        V t524 = f_check_invs(l_v, t521, t523, vow_s[1615]);
+        V t524 = f_check_invs(l_v, t521, t523, vow_s[1626]);
         (void)t524;
         V t525 = vow_with((*l_st));
         VP(t525)[3] = 1;
@@ -74071,7 +74273,7 @@ static V f_vstmt(V * l_v, V l_s, V * l_st) {
         V t549 = l_at;
         V t550 = l_lc;
         V t551 = VP(t550)[0];
-        V t552 = f_check_invs(l_v, t549, t551, vow_s[1616]);
+        V t552 = f_check_invs(l_v, t549, t551, vow_s[1627]);
         (void)t552;
         V t553 = (*l_st);
         V t554 = l_lc;
@@ -74146,9 +74348,9 @@ static V f_vmatch(V * l_v, V l_scrut, V l_cases, V l_els, V * l_st) {
     V t18 = VP(t17)[0];
     if (t18 == 8) {
         V l_x = VP(t17)[1];
-        vdup(vow_s[724]);
+        vdup(vow_s[731]);
         vdrop(l_ename);
-        l_ename = vow_s[724];
+        l_ename = vow_s[731];
         goto done_t19;
     }
     if (t18 == 10) {
@@ -74184,8 +74386,8 @@ static V f_vmatch(V * l_v, V l_scrut, V l_cases, V l_els, V * l_st) {
                 V t30 = l_sv;
                 V t31 = l_n;
                 V t32 = f_int_lit(t31);
-                vdup(vow_s[1434]);
-                V t33 = vstr_append_n(vow_s[1434], 4, (V[]){t30, vow_s[47], t32, vow_s[143]});
+                vdup(vow_s[1445]);
+                V t33 = vstr_append_n(vow_s[1445], 4, (V[]){t30, vow_s[47], t32, vow_s[143]});
                 vdrop(l_g);
                 l_g = t33;
                 vdrop(t32);
@@ -74198,8 +74400,8 @@ static V f_vmatch(V * l_v, V l_scrut, V l_cases, V l_els, V * l_st) {
                 V l_k = t35;
                 V t36 = l_sv;
                 V t37 = l_k;
-                vdup(vow_s[1434]);
-                V t38 = vstr_append_n(vow_s[1434], 4, (V[]){t36, vow_s[47], t37, vow_s[143]});
+                vdup(vow_s[1445]);
+                V t38 = vstr_append_n(vow_s[1445], 4, (V[]){t36, vow_s[47], t37, vow_s[143]});
                 vdrop(l_g);
                 l_g = t38;
                 vdrop(l_k);
@@ -74248,7 +74450,7 @@ static V f_vmatch(V * l_v, V l_scrut, V l_cases, V l_els, V * l_st) {
                     V t63 = l_scrut;
                     V t64 = f_pretty_expr(t63);
                     V t65 = l_name;
-                    V t66 = vstr_append_n(t64, 2, (V[]){vow_s[1617], t65});
+                    V t66 = vstr_append_n(t64, 2, (V[]){vow_s[1628], t65});
                     V t67 = f_add_src(&l_arm, t66);
                     (void)t67;
                     vdrop(t66);
@@ -74359,8 +74561,8 @@ static V f_vmatch(V * l_v, V l_scrut, V l_cases, V l_els, V * l_st) {
                     V t127 = l_sv;
                     V t128 = l_vi;
                     V t129 = vint_to_str(t128);
-                    vdup(vow_s[1502]);
-                    V t130 = vstr_append_n(vow_s[1502], 4, (V[]){t127, vow_s[325], t129, vow_s[143]});
+                    vdup(vow_s[1513]);
+                    V t130 = vstr_append_n(vow_s[1513], 4, (V[]){t127, vow_s[325], t129, vow_s[143]});
                     vdrop(l_g);
                     l_g = t130;
                     vdrop(t129);
@@ -74403,8 +74605,8 @@ static V f_vmatch(V * l_v, V l_scrut, V l_cases, V l_els, V * l_st) {
     for (int64_t t145 = 0; t145 < VL(t144)->len; t145++) {
         V l_g = VB(VL(t144)->buf)->items[t145];
         V t146 = l_g;
-        vdup(vow_s[1433]);
-        V t147 = vstr_append_n(vow_s[1433], 2, (V[]){t146, vow_s[143]});
+        vdup(vow_s[1444]);
+        V t147 = vstr_append_n(vow_s[1444], 2, (V[]){t146, vow_s[143]});
         V t148 = vlist_push(l_all_neg, t147);
         l_all_neg = t148;
     }
@@ -74449,8 +74651,8 @@ static V f_vmatch(V * l_v, V l_scrut, V l_cases, V l_els, V * l_st) {
             V t168 = l_variants;
             V t169 = vlist_len(t168);
             V t170 = vint_to_str(t169);
-            vdup(vow_s[1618]);
-            V t171 = vstr_append_n(vow_s[1618], 6, (V[]){t166, vow_s[1619], t167, vow_s[325], t170, vow_s[386]});
+            vdup(vow_s[1629]);
+            V t171 = vstr_append_n(vow_s[1629], 6, (V[]){t166, vow_s[1630], t167, vow_s[325], t170, vow_s[386]});
             V l_range = t171;
             vdrop(t170);
             V t172 = vlist_empty(1);
@@ -74820,8 +75022,8 @@ static V f_merge(V * l_v, V l_base, V l_results) {
     } else {
         V t32 = l_guards;
         V t33 = vjoin(t32, vow_s[47]);
-        vdup(vow_s[1601]);
-        V t34 = vstr_append_n(vow_s[1601], 2, (V[]){t33, vow_s[143]});
+        vdup(vow_s[1612]);
+        V t34 = vstr_append_n(vow_s[1612], 2, (V[]){t33, vow_s[143]});
         V t35 = f_add_fact(&l_out, t34);
         (void)t35;
         vdrop(t34);
@@ -74857,8 +75059,8 @@ static V f_merge(V * l_v, V l_base, V l_results) {
                 V t55 = VP(t54)[0];
                 V t56 = l_fresh_facts;
                 V t57 = f_and_all(t56);
-                vdup(vow_s[1496]);
-                V t58 = vstr_append_n(vow_s[1496], 4, (V[]){t55, vow_s[47], t57, vow_s[143]});
+                vdup(vow_s[1507]);
+                V t58 = vstr_append_n(vow_s[1507], 4, (V[]){t55, vow_s[47], t57, vow_s[143]});
                 V t59 = f_add_fact(&l_out, t58);
                 (void)t59;
                 vdrop(t58);
@@ -74993,8 +75195,8 @@ static V f_merge(V * l_v, V l_base, V l_results) {
                                 V t128 = l_i;
                                 V t129 = p_terms[VI(t128)];
                                 V t130 = l_t;
-                                vdup(vow_s[1511]);
-                                V t131 = vstr_append_n(vow_s[1511], 6, (V[]){t127, vow_s[47], t129, vow_s[47], t130, vow_s[143]});
+                                vdup(vow_s[1522]);
+                                V t131 = vstr_append_n(vow_s[1522], 6, (V[]){t127, vow_s[47], t129, vow_s[47], t130, vow_s[143]});
                                 vdrop(l_t);
                                 l_t = t131;
                             }
@@ -75106,8 +75308,8 @@ static V f_bind_of(V l_binds, V l_n) {
     }
     if (t5 == 0) {
         V t8 = l_n;
-        vdup(vow_s[1486]);
-        V t9 = vstr_append(vow_s[1486], t8);
+        vdup(vow_s[1497]);
+        V t9 = vstr_append(vow_s[1497], t8);
         vdrop(t4);
         return t9;
         goto done_t6;
@@ -75270,14 +75472,14 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         }
         done_t61: ;
         vdrop(t59);
-        V t63 = f_fresh(l_v, vow_s[1425]);
+        V t63 = f_fresh(l_v, vow_s[1436]);
         V l_r = t63;
         V t64 = l_r;
         V t65 = l_vals;
         V t66 = vlist_len(t65);
         V t67 = vint_to_str(t66);
-        vdup(vow_s[1490]);
-        V t68 = vstr_append_n(vow_s[1490], 4, (V[]){t64, vow_s[325], t67, vow_s[386]});
+        vdup(vow_s[1501]);
+        V t68 = vstr_append_n(vow_s[1501], 4, (V[]){t64, vow_s[325], t67, vow_s[386]});
         V t69 = f_add_def(l_v, t68);
         (void)t69;
         vdrop(t68);
@@ -75294,8 +75496,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
                 V t76 = vint_to_str(t75);
                 V t77 = l_i;
                 V t78 = p_vals[VI(t77)];
-                vdup(vow_s[1620]);
-                V t79 = vstr_append_n(vow_s[1620], 8, (V[]){t73, vow_s[47], t74, vow_s[47], t76, vow_s[325], t78, vow_s[386]});
+                vdup(vow_s[1631]);
+                V t79 = vstr_append_n(vow_s[1631], 8, (V[]){t73, vow_s[47], t74, vow_s[47], t76, vow_s[325], t78, vow_s[386]});
                 V t80 = f_add_def(l_v, t79);
                 (void)t80;
                 vdrop(t79);
@@ -75315,11 +75517,11 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         goto done_t4;
     }
     if (t3 == 10) {
-        V t82 = f_fresh(l_v, vow_s[1425]);
+        V t82 = f_fresh(l_v, vow_s[1436]);
         V l_r = t82;
         V t83 = l_r;
-        vdup(vow_s[1490]);
-        V t84 = vstr_append_n(vow_s[1490], 2, (V[]){t83, vow_s[1621]});
+        vdup(vow_s[1501]);
+        V t84 = vstr_append_n(vow_s[1501], 2, (V[]){t83, vow_s[1632]});
         V t85 = f_add_def(l_v, t84);
         (void)t85;
         vdrop(t84);
@@ -75342,15 +75544,15 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V t91 = l_iv;
         V t92 = l_iv;
         V t93 = l_ov;
-        vdup(vow_s[1497]);
-        V t94 = vstr_append_n(vow_s[1497], 6, (V[]){t91, vow_s[1498], t92, vow_s[1499], t93, vow_s[1460]});
+        vdup(vow_s[1508]);
+        V t94 = vstr_append_n(vow_s[1508], 6, (V[]){t91, vow_s[1509], t92, vow_s[1510], t93, vow_s[1471]});
         V l_goal = t94;
         V t95 = l_i;
         V t96 = f_pretty_expr(t95);
         V t97 = l_o;
         V t98 = f_pretty_expr(t97);
-        vdup(vow_s[1622]);
-        V t99 = vstr_append_n(vow_s[1622], 4, (V[]){t96, vow_s[1623], t98, vow_s[143]});
+        vdup(vow_s[1633]);
+        V t99 = vstr_append_n(vow_s[1633], 4, (V[]){t96, vow_s[1634], t98, vow_s[143]});
         V l_what = t99;
         vdrop(t98);
         vdrop(t96);
@@ -75370,8 +75572,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         if (t111 == 3) {
             V t113 = l_ov;
             V t114 = l_iv;
-            vdup(vow_s[1510]);
-            V t115 = vstr_append_n(vow_s[1510], 4, (V[]){t113, vow_s[47], t114, vow_s[143]});
+            vdup(vow_s[1521]);
+            V t115 = vstr_append_n(vow_s[1521], 4, (V[]){t113, vow_s[47], t114, vow_s[143]});
             vdrop(t110);
             vdrop(l_what);
             vdrop(l_goal);
@@ -75386,8 +75588,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t117 = f_sort_of(t116);
             V t118 = l_ov;
             V t119 = l_iv;
-            vdup(vow_s[1464]);
-            V t120 = vstr_append_n(vow_s[1464], 6, (V[]){t117, vow_s[47], t118, vow_s[47], t119, vow_s[143]});
+            vdup(vow_s[1475]);
+            V t120 = vstr_append_n(vow_s[1475], 6, (V[]){t117, vow_s[47], t118, vow_s[47], t119, vow_s[143]});
             V l_el = t120;
             vdrop(t117);
             V t121 = l_t;
@@ -75401,8 +75603,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             if (t127) {
                 V t128 = l_goal;
                 V t129 = l_rk;
-                vdup(vow_s[1496]);
-                V t130 = vstr_append_n(vow_s[1496], 4, (V[]){t128, vow_s[47], t129, vow_s[143]});
+                vdup(vow_s[1507]);
+                V t130 = vstr_append_n(vow_s[1507], 4, (V[]){t128, vow_s[47], t129, vow_s[143]});
                 V t131 = f_add_fact(l_st, t130);
                 (void)t131;
                 vdrop(t130);
@@ -75422,7 +75624,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             goto done_t112;
         }
         {
-            V t133 = f_fresh(l_v, vow_s[1425]);
+            V t133 = f_fresh(l_v, vow_s[1436]);
             vdrop(t110);
             vdrop(l_what);
             vdrop(l_goal);
@@ -75453,14 +75655,14 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t142 = VP(t141)[0];
             V t143 = (V)vstr_eq(t142, vow_s[428]);
             if (t143) {
-                V t144 = f_fresh(l_v, vow_s[1425]);
+                V t144 = f_fresh(l_v, vow_s[1436]);
                 V l_r = t144;
                 V t145 = l_r;
                 V t146 = l_ci;
                 V t147 = VP(t146)[2];
                 V t148 = vint_to_str(t147);
-                vdup(vow_s[1509]);
-                V t149 = vstr_append_n(vow_s[1509], 4, (V[]){t145, vow_s[325], t148, vow_s[386]});
+                vdup(vow_s[1520]);
+                V t149 = vstr_append_n(vow_s[1520], 4, (V[]){t145, vow_s[325], t148, vow_s[386]});
                 V t150 = f_add_def(l_v, t149);
                 (void)t150;
                 vdrop(t149);
@@ -75500,7 +75702,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             goto done_t160;
         }
         {
-            V t162 = f_fresh(l_v, vow_s[1425]);
+            V t162 = f_fresh(l_v, vow_s[1436]);
             vdrop(t158);
             vdrop(l_sn);
             vdrop(l_ov);
@@ -75702,7 +75904,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V t269 = vstr_len(t268);
         V t270 = (V)(t269 == (V)INT64_C(0));
         if (t270) {
-            V t271 = f_fresh(l_v, vow_s[1425]);
+            V t271 = f_fresh(l_v, vow_s[1436]);
             vdrop(l_vals);
             vdrop(l_fields);
             vdrop(l_sn);
@@ -75796,21 +75998,21 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
                 V t314 = f_float_neg(l_v, t313);
                 V l_nt = t314;
                 V t315 = l_nt;
-                V t316 = f_define(l_v, vow_s[1424], t315);
+                V t316 = f_define(l_v, vow_s[1435], t315);
                 vdrop(l_nt);
                 vdrop(l_a);
                 return t316;
                 vdrop(l_nt);
             }
             V t317 = l_a;
-            vdup(vow_s[1428]);
-            V t318 = vstr_append_n(vow_s[1428], 2, (V[]){t317, vow_s[143]});
+            vdup(vow_s[1439]);
+            V t318 = vstr_append_n(vow_s[1439], 2, (V[]){t317, vow_s[143]});
             vdrop(l_a);
             return t318;
         }
         V t319 = l_a;
-        vdup(vow_s[1433]);
-        V t320 = vstr_append_n(vow_s[1433], 2, (V[]){t319, vow_s[143]});
+        vdup(vow_s[1444]);
+        V t320 = vstr_append_n(vow_s[1444], 2, (V[]){t319, vow_s[143]});
         vdrop(l_a);
         return t320;
         vdrop(l_a);
@@ -75835,15 +76037,15 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V l_iv = t326;
         V t327 = l_a;
         V t328 = l_iv;
-        vdup(vow_s[1608]);
-        V t329 = vstr_append_n(vow_s[1608], 4, (V[]){t327, vow_s[47], t328, vow_s[143]});
+        vdup(vow_s[1619]);
+        V t329 = vstr_append_n(vow_s[1619], 4, (V[]){t327, vow_s[47], t328, vow_s[143]});
         V t330 = f_add_fact(&l_sub, t329);
         (void)t330;
         vdrop(t329);
         V t331 = l_iv;
         V t332 = l_b;
-        vdup(vow_s[1514]);
-        V t333 = vstr_append_n(vow_s[1514], 4, (V[]){t331, vow_s[47], t332, vow_s[143]});
+        vdup(vow_s[1525]);
+        V t333 = vstr_append_n(vow_s[1525], 4, (V[]){t331, vow_s[47], t332, vow_s[143]});
         V t334 = f_add_fact(&l_sub, t333);
         (void)t334;
         vdrop(t333);
@@ -75874,7 +76076,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V t348 = f_translatable(t346, t347);
         V t349 = (V)!t348;
         if (t349) {
-            V t350 = f_fresh(l_v, vow_s[664]);
+            V t350 = f_fresh(l_v, vow_s[670]);
             vdrop(l_iv);
             vdrop(l_sub);
             vdrop(l_b);
@@ -75927,7 +76129,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V t373 = l_b;
         V t374 = l_bt;
         V t375 = f_quant_term(t370, t371, t372, t373, t374);
-        V t376 = f_define(l_v, vow_s[664], t375);
+        V t376 = f_define(l_v, vow_s[670], t375);
         vdrop(t375);
         vdrop(l_bt);
         vdrop(l_qv);
@@ -75975,8 +76177,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t389 = (V)vstr_eq(t388, vow_s[447]);
             if (t389) {
                 V t390 = l_a;
-                vdup(vow_s[1433]);
-                V t391 = vstr_append_n(vow_s[1433], 2, (V[]){t390, vow_s[143]});
+                vdup(vow_s[1444]);
+                V t391 = vstr_append_n(vow_s[1444], 2, (V[]){t390, vow_s[143]});
                 vdrop(l_guard);
                 l_guard = t391;
             }
@@ -76016,8 +76218,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
                     V t416 = l_guard;
                     V t417 = l_fresh_facts;
                     V t418 = f_and_all(t417);
-                    vdup(vow_s[1496]);
-                    V t419 = vstr_append_n(vow_s[1496], 4, (V[]){t416, vow_s[47], t418, vow_s[143]});
+                    vdup(vow_s[1507]);
+                    V t419 = vstr_append_n(vow_s[1507], 4, (V[]){t416, vow_s[47], t418, vow_s[143]});
                     V t420 = f_add_fact(l_st, t419);
                     (void)t420;
                     vdrop(t419);
@@ -76057,8 +76259,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
                         V t445 = l_guard;
                         V t446 = l_after;
                         V t447 = l_before;
-                        vdup(vow_s[1511]);
-                        V t448 = vstr_append_n(vow_s[1511], 6, (V[]){t445, vow_s[47], t446, vow_s[47], t447, vow_s[143]});
+                        vdup(vow_s[1522]);
+                        V t448 = vstr_append_n(vow_s[1522], 6, (V[]){t445, vow_s[47], t446, vow_s[47], t447, vow_s[143]});
                         V t449 = f_define(l_v, t444, t448);
                         V l_d = t449;
                         vdrop(t448);
@@ -76096,7 +76298,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t458 = l_a;
             V t459 = l_b;
             V t460 = f_binop_term(t457, t458, t459);
-            V t461 = f_define(l_v, vow_s[664], t460);
+            V t461 = f_define(l_v, vow_s[670], t460);
             vdrop(t460);
             vdrop(l_b);
             vdrop(l_sub);
@@ -76123,8 +76325,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         vdrop(t470);
         vdrop(t469);
         if (t471) {
-            vdup(vow_s[1424]);
-            V l_fsort = vow_s[1424];
+            vdup(vow_s[1435]);
+            V l_fsort = vow_s[1435];
             V t472 = vlist_empty(1);
             vdup(vow_s[354]);
             t472 = vlist_push(t472, vow_s[354]);
@@ -76142,9 +76344,9 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t474 = f_contains_str(t472, t473);
             vdrop(t472);
             if (t474) {
-                vdup(vow_s[664]);
+                vdup(vow_s[670]);
                 vdrop(l_fsort);
-                l_fsort = vow_s[664];
+                l_fsort = vow_s[670];
             }
             V t475 = l_op;
             V t476 = l_a;
@@ -76176,11 +76378,11 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t489 = VP(t488)[1];
             V t490 = l_r;
             V t491 = f_pretty_expr(t490);
-            vdup(vow_s[1624]);
-            V t492 = vstr_append(vow_s[1624], t491);
+            vdup(vow_s[1635]);
+            V t492 = vstr_append(vow_s[1635], t491);
             V t493 = l_b;
-            vdup(vow_s[1432]);
-            V t494 = vstr_append_n(vow_s[1432], 2, (V[]){t493, vow_s[1516]});
+            vdup(vow_s[1443]);
+            V t494 = vstr_append_n(vow_s[1443], 2, (V[]){t493, vow_s[1527]});
             V t495 = f_obligation(l_v, t487, t489, t492, t494);
             (void)t495;
             vdrop(t494);
@@ -76199,13 +76401,13 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V t501 = l_op;
         V t502 = (V)vstr_eq(t501, vow_s[215]);
         if (t502) {
-            V t503 = f_fresh(l_v, vow_s[1425]);
+            V t503 = f_fresh(l_v, vow_s[1436]);
             V l_res = t503;
             V t504 = l_res;
             V t505 = l_a;
             V t506 = l_b;
-            vdup(vow_s[1490]);
-            V t507 = vstr_append_n(vow_s[1490], 6, (V[]){t504, vow_s[1625], t505, vow_s[1626], t506, vow_s[1444]});
+            vdup(vow_s[1501]);
+            V t507 = vstr_append_n(vow_s[1501], 6, (V[]){t504, vow_s[1636], t505, vow_s[1637], t506, vow_s[1455]});
             V t508 = f_add_def(l_v, t507);
             (void)t508;
             vdrop(t507);
@@ -76237,8 +76439,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
                 V t528 = l_b;
                 V t529 = l_q;
                 V t530 = l_a;
-                vdup(vow_s[1627]);
-                V t531 = vstr_append_n(vow_s[1627], 18, (V[]){t522, vow_s[1499], t523, vow_s[1628], t524, vow_s[47], t525, vow_s[47], t526, vow_s[1436], t527, vow_s[47], t528, vow_s[1629], t529, vow_s[1499], t530, vow_s[1444]});
+                vdup(vow_s[1638]);
+                V t531 = vstr_append_n(vow_s[1638], 18, (V[]){t522, vow_s[1510], t523, vow_s[1639], t524, vow_s[47], t525, vow_s[47], t526, vow_s[1447], t527, vow_s[47], t528, vow_s[1640], t529, vow_s[1510], t530, vow_s[1455]});
                 V l_pick = t531;
                 V t532 = l_q;
                 V t533 = l_q;
@@ -76247,8 +76449,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
                 V t536 = l_at_r;
                 V t537 = l_pick;
                 V t538 = l_at_r;
-                vdup(vow_s[1630]);
-                V t539 = vstr_append_n(vow_s[1630], 14, (V[]){t532, vow_s[1631], t533, vow_s[1498], t534, vow_s[1499], t535, vow_s[1632], t536, vow_s[47], t537, vow_s[1525], t538, vow_s[1444]});
+                vdup(vow_s[1641]);
+                V t539 = vstr_append_n(vow_s[1641], 14, (V[]){t532, vow_s[1642], t533, vow_s[1509], t534, vow_s[1510], t535, vow_s[1643], t536, vow_s[47], t537, vow_s[1536], t538, vow_s[1455]});
                 V t540 = f_add_qdef(l_v, t539);
                 (void)t540;
                 vdrop(t539);
@@ -76287,7 +76489,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             vdrop(t551);
             vdrop(t548);
             V t555 = l_eq;
-            V t556 = f_define(l_v, vow_s[664], t555);
+            V t556 = f_define(l_v, vow_s[670], t555);
             vdrop(l_eq);
             vdrop(l_b);
             vdrop(l_a);
@@ -76322,7 +76524,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t569 = (V)!vstr_eq(t568, vow_s[27]);
             if (t569) {
                 V t570 = l_ot;
-                V t571 = f_define(l_v, vow_s[664], t570);
+                V t571 = f_define(l_v, vow_s[670], t570);
                 vdrop(l_ot);
                 vdrop(l_b);
                 vdrop(l_a);
@@ -76332,7 +76534,7 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
             V t573 = l_a;
             V t574 = l_b;
             V t575 = f_binop_term(t572, t573, t574);
-            V t576 = f_define(l_v, vow_s[664], t575);
+            V t576 = f_define(l_v, vow_s[670], t575);
             vdrop(t575);
             vdrop(l_ot);
             vdrop(l_b);
@@ -76377,8 +76579,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         vdup(t592);
         V l_no = t592;
         V t593 = l_ct;
-        vdup(vow_s[1433]);
-        V t594 = vstr_append_n(vow_s[1433], 2, (V[]){t593, vow_s[143]});
+        vdup(vow_s[1444]);
+        V t594 = vstr_append_n(vow_s[1444], 2, (V[]){t593, vow_s[143]});
         V t595 = f_add_fact(&l_no, t594);
         (void)t595;
         vdrop(t594);
@@ -76387,8 +76589,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V l_yt = t597;
         V t598 = l_no;
         V t599 = l_ct;
-        vdup(vow_s[1433]);
-        V t600 = vstr_append_n(vow_s[1433], 2, (V[]){t599, vow_s[143]});
+        vdup(vow_s[1444]);
+        V t600 = vstr_append_n(vow_s[1444], 2, (V[]){t599, vow_s[143]});
         V t601 = f_learn(l_st, t598, t600);
         (void)t601;
         vdrop(t600);
@@ -76400,8 +76602,8 @@ static V f_vexpr(V * l_v, V l_e, V * l_st) {
         V t607 = l_ct;
         V t608 = l_xt;
         V t609 = l_yt;
-        vdup(vow_s[1511]);
-        V t610 = vstr_append_n(vow_s[1511], 6, (V[]){t607, vow_s[47], t608, vow_s[47], t609, vow_s[143]});
+        vdup(vow_s[1522]);
+        V t610 = vstr_append_n(vow_s[1522], 6, (V[]){t607, vow_s[47], t608, vow_s[47], t609, vow_s[143]});
         V t611 = f_define(l_v, t606, t610);
         vdrop(t610);
         vdrop(t606);
@@ -76459,8 +76661,8 @@ static V f_learn(V * l_st, V l_arm, V l_guard) {
         vdup(t12);
         V t17 = vlist_cut(t12, t13, t16);
         V t18 = f_and_all(t17);
-        vdup(vow_s[1496]);
-        V t19 = vstr_append_n(vow_s[1496], 4, (V[]){t10, vow_s[47], t18, vow_s[143]});
+        vdup(vow_s[1507]);
+        V t19 = vstr_append_n(vow_s[1507], 4, (V[]){t10, vow_s[47], t18, vow_s[143]});
         V t20 = f_add_fact(l_st, t19);
         (void)t20;
         vdrop(t19);
@@ -76510,8 +76712,8 @@ static V f_vmatch_expr(V * l_v, V l_e, V l_scrut, V l_cases, V l_els, V * l_st) 
         V t19 = l_variants;
         V t20 = vlist_len(t19);
         V t21 = vint_to_str(t20);
-        vdup(vow_s[1618]);
-        V t22 = vstr_append_n(vow_s[1618], 6, (V[]){t17, vow_s[1619], t18, vow_s[325], t21, vow_s[386]});
+        vdup(vow_s[1629]);
+        V t22 = vstr_append_n(vow_s[1629], 6, (V[]){t17, vow_s[1630], t18, vow_s[325], t21, vow_s[386]});
         V t23 = f_add_fact(l_st, t22);
         (void)t23;
         vdrop(t22);
@@ -76587,7 +76789,7 @@ static V f_vmatch_expr(V * l_v, V l_e, V l_scrut, V l_cases, V l_els, V * l_st) 
                     V t66 = l_scrut;
                     V t67 = f_pretty_expr(t66);
                     V t68 = l_name;
-                    V t69 = vstr_append_n(t67, 2, (V[]){vow_s[1617], t68});
+                    V t69 = vstr_append_n(t67, 2, (V[]){vow_s[1628], t68});
                     V t70 = f_add_src(&l_arm, t69);
                     (void)t70;
                     vdrop(t69);
@@ -76724,8 +76926,8 @@ static V f_vmatch_expr(V * l_v, V l_e, V l_scrut, V l_cases, V l_els, V * l_st) 
         for (int64_t t144 = 0; t144 < VL(t143)->len; t144++) {
             V l_g = VB(VL(t143)->buf)->items[t144];
             V t145 = l_g;
-            vdup(vow_s[1433]);
-            V t146 = vstr_append_n(vow_s[1433], 2, (V[]){t145, vow_s[143]});
+            vdup(vow_s[1444]);
+            V t146 = vstr_append_n(vow_s[1444], 2, (V[]){t145, vow_s[143]});
             V t147 = vlist_push(l_negs, t146);
             l_negs = t147;
         }
@@ -76790,8 +76992,8 @@ static V f_vmatch_expr(V * l_v, V l_e, V l_scrut, V l_cases, V l_els, V * l_st) 
                 V t175 = l_k;
                 V t176 = p_terms[VI(t175)];
                 V t177 = l_out;
-                vdup(vow_s[1511]);
-                V t178 = vstr_append_n(vow_s[1511], 6, (V[]){t174, vow_s[47], t176, vow_s[47], t177, vow_s[143]});
+                vdup(vow_s[1522]);
+                V t178 = vstr_append_n(vow_s[1522], 6, (V[]){t174, vow_s[47], t176, vow_s[47], t177, vow_s[143]});
                 vdrop(l_out);
                 l_out = t178;
             }
@@ -76874,7 +77076,7 @@ static V f_construct_struct(V * l_v, V * l_st, V l_pos, V l_sn, V l_binds) {
             V t32 = l_p;
             V t33 = f_pretty_expr(t32);
             vdup(vow_s[366]);
-            V t34 = vstr_append_n(vow_s[366], 5, (V[]){t30, vow_s[367], t31, vow_s[1534], t33});
+            V t34 = vstr_append_n(vow_s[366], 5, (V[]){t30, vow_s[367], t31, vow_s[1545], t33});
             V l_what = t34;
             vdrop(t33);
             V t35 = (*l_st);
@@ -76904,7 +77106,7 @@ static V f_construct_struct(V * l_v, V * l_st, V l_pos, V l_sn, V l_binds) {
         vdrop(t51);
         vdrop(t45);
     }
-    V t53 = f_fresh(l_v, vow_s[1425]);
+    V t53 = f_fresh(l_v, vow_s[1436]);
     V l_r = t53;
     V t54 = l_fields;
     for (int64_t t55 = 0; t55 < VL(t54)->len; t55++) {
@@ -76923,8 +77125,8 @@ static V f_construct_struct(V * l_v, V * l_st, V l_pos, V l_sn, V l_binds) {
         V t66 = l_fl;
         V t67 = VP(t66)[0];
         V t68 = f_bind_of(t65, t67);
-        vdup(vow_s[1633]);
-        V t69 = vstr_append_n(vow_s[1633], 6, (V[]){t63, vow_s[47], t64, vow_s[325], t68, vow_s[143]});
+        vdup(vow_s[1644]);
+        V t69 = vstr_append_n(vow_s[1644], 6, (V[]){t63, vow_s[47], t64, vow_s[325], t68, vow_s[143]});
         V t70 = f_construct_fact(l_v, l_st, t69);
         (void)t70;
         vdrop(t69);
@@ -76950,8 +77152,8 @@ static V f_construct_fact(V * l_v, V * l_st, V l_f) {
         (void)t4;
     } else {
         V t5 = l_f;
-        vdup(vow_s[1523]);
-        V t6 = vstr_append_n(vow_s[1523], 2, (V[]){t5, vow_s[143]});
+        vdup(vow_s[1534]);
+        V t6 = vstr_append_n(vow_s[1534], 2, (V[]){t5, vow_s[143]});
         V t7 = f_add_def(l_v, t6);
         (void)t7;
         vdrop(t6);
@@ -77243,7 +77445,7 @@ static V f_vcall(V * l_v, V l_e, V l_args, V * l_st) {
                 V t155 = l_pr;
                 V t156 = f_pretty_expr(t155);
                 vdup(vow_s[366]);
-                V t157 = vstr_append_n(vow_s[366], 7, (V[]){t150, vow_s[367], t152, vow_s[105], t154, vow_s[1534], t156});
+                V t157 = vstr_append_n(vow_s[366], 7, (V[]){t150, vow_s[367], t152, vow_s[105], t154, vow_s[1545], t156});
                 V l_what = t157;
                 vdrop(t156);
                 V t158 = (*l_st);
@@ -77279,14 +77481,14 @@ static V f_vcall(V * l_v, V l_e, V l_args, V * l_st) {
             vdrop(t173);
         }
         vdrop(t124);
-        V t181 = f_fresh(l_v, vow_s[1425]);
+        V t181 = f_fresh(l_v, vow_s[1436]);
         V l_r = t181;
         V t182 = l_r;
         V t183 = l_ci;
         V t184 = VP(t183)[2];
         V t185 = vint_to_str(t184);
-        vdup(vow_s[1509]);
-        V t186 = vstr_append_n(vow_s[1509], 4, (V[]){t182, vow_s[325], t185, vow_s[386]});
+        vdup(vow_s[1520]);
+        V t186 = vstr_append_n(vow_s[1520], 4, (V[]){t182, vow_s[325], t185, vow_s[386]});
         V t187 = f_add_def(l_v, t186);
         (void)t187;
         vdrop(t186);
@@ -77314,8 +77516,8 @@ static V f_vcall(V * l_v, V l_e, V l_args, V * l_st) {
             V t205 = l_fl;
             V t206 = VP(t205)[0];
             V t207 = f_bind_of(t204, t206);
-            vdup(vow_s[1633]);
-            V t208 = vstr_append_n(vow_s[1633], 6, (V[]){t202, vow_s[47], t203, vow_s[325], t207, vow_s[143]});
+            vdup(vow_s[1644]);
+            V t208 = vstr_append_n(vow_s[1644], 6, (V[]){t202, vow_s[47], t203, vow_s[325], t207, vow_s[143]});
             V t209 = f_construct_fact(l_v, l_st, t208);
             (void)t209;
             vdrop(t208);
@@ -77452,8 +77654,8 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
                     V t50 = l_name;
                     V t51 = l_pr;
                     V t52 = f_pretty_expr(t51);
-                    vdup(vow_s[867]);
-                    V t53 = vstr_append_n(vow_s[867], 5, (V[]){t49, vow_s[1634], t50, vow_s[1493], t52});
+                    vdup(vow_s[874]);
+                    V t53 = vstr_append_n(vow_s[874], 5, (V[]){t49, vow_s[1645], t50, vow_s[1504], t52});
                     V l_what = t53;
                     vdrop(t52);
                     V t54 = (*l_st);
@@ -77474,8 +77676,8 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
                 V t65 = l_fp;
                 V t66 = VP(t65)[0];
                 V t67 = l_name;
-                vdup(vow_s[867]);
-                V t68 = vstr_append_n(vow_s[867], 4, (V[]){t66, vow_s[1634], t67, vow_s[120]});
+                vdup(vow_s[874]);
+                V t68 = vstr_append_n(vow_s[874], 4, (V[]){t66, vow_s[1645], t67, vow_s[120]});
                 V t69 = l_fp;
                 V t70 = VP(t69)[1];
                 V t71 = l_i;
@@ -77511,8 +77713,8 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t89 = l_name;
         V t90 = l_r;
         V t91 = f_pretty_expr(t90);
-        vdup(vow_s[1635]);
-        V t92 = vstr_append_n(vow_s[1635], 3, (V[]){t89, vow_s[392], t91});
+        vdup(vow_s[1646]);
+        V t92 = vstr_append_n(vow_s[1646], 3, (V[]){t89, vow_s[392], t91});
         V t93 = l_g;
         V t94 = f_obligation(l_v, t86, t88, t92, t93);
         (void)t94;
@@ -77634,7 +77836,7 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t167 = VP(t166)[14];
         V t168 = f_pretty_measure(t167);
         vdup(vow_s[388]);
-        V t169 = vstr_append_n(vow_s[388], 3, (V[]){t165, vow_s[1636], t168});
+        V t169 = vstr_append_n(vow_s[388], 3, (V[]){t165, vow_s[1647], t168});
         V l_what = t169;
         vdrop(t168);
         V t170 = l_same;
@@ -77648,7 +77850,7 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t177 = l_mine;
             V t178 = f_measure_text(t177);
             vdup(vow_s[390]);
-            V t179 = vstr_append_n(vow_s[390], 7, (V[]){t172, vow_s[1637], t174, vow_s[392], t176, vow_s[385], t178});
+            V t179 = vstr_append_n(vow_s[390], 7, (V[]){t172, vow_s[1648], t174, vow_s[392], t176, vow_s[385], t178});
             vdrop(l_what);
             l_what = t179;
             vdrop(t178);
@@ -77719,8 +77921,8 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
                 vdrop(t215);
                 V t217 = l_fp;
                 V t218 = VP(t217)[0];
-                vdup(vow_s[1487]);
-                V t219 = vstr_append_n(vow_s[1487], 2, (V[]){t218, vow_s[143]});
+                vdup(vow_s[1498]);
+                V t219 = vstr_append_n(vow_s[1498], 2, (V[]){t218, vow_s[143]});
                 V t220 = l_binds;
                 V t221 = l_fp;
                 V t222 = VP(t221)[0];
@@ -77857,8 +78059,8 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(t293);
         V t295 = l_res;
         V t296 = l_t;
-        vdup(vow_s[1434]);
-        V t297 = vstr_append_n(vow_s[1434], 4, (V[]){t295, vow_s[47], t296, vow_s[143]});
+        vdup(vow_s[1445]);
+        V t297 = vstr_append_n(vow_s[1445], 4, (V[]){t295, vow_s[47], t296, vow_s[143]});
         V t298 = f_add_fact(l_st, t297);
         (void)t298;
         vdrop(t297);
@@ -78050,6 +78252,51 @@ static V f_vcall_user(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
     return 0;
 }
 
+static V f_checked_term(V * l_v, V l_exact) {
+    V t1 = l_exact;
+    V t2 = f_define(l_v, vow_s[337], t1);
+    V l_n = t2;
+    V t3 = l_n;
+    V t4 = l_n;
+    vdup(vow_s[1649]);
+    V t5 = vstr_append_n(vow_s[1649], 4, (V[]){t3, vow_s[1650], t4, vow_s[1651]});
+    V l_fits = t5;
+    V t6 = f_fresh(l_v, vow_s[1436]);
+    V l_r = t6;
+    V t7 = vow_variant0(0);
+    V t8 = f_vfield_fn(l_v, vow_s[731], vow_s[712], vow_s[276], t7);
+    V l_f = t8;
+    vdrop(t7);
+    V t9 = l_r;
+    V t10 = l_fits;
+    vdup(vow_s[1520]);
+    V t11 = vstr_append_n(vow_s[1520], 4, (V[]){t9, vow_s[1652], t10, vow_s[1653]});
+    V t12 = f_add_def(l_v, t11);
+    (void)t12;
+    vdrop(t11);
+    V t13 = l_fits;
+    V t14 = l_f;
+    V t15 = l_r;
+    V t16 = l_n;
+    vdup(vow_s[1654]);
+    V t17 = vstr_append_n(vow_s[1654], 8, (V[]){t13, vow_s[1452], t14, vow_s[47], t15, vow_s[325], t16, vow_s[1471]});
+    V t18 = f_add_def(l_v, t17);
+    (void)t18;
+    vdrop(t17);
+    V t19 = l_r;
+    vdup(t19);
+    vdrop(l_f);
+    vdrop(l_r);
+    vdrop(l_fits);
+    vdrop(l_n);
+    return t19;
+    vdrop(l_f);
+    vdrop(l_r);
+    vdrop(l_fits);
+    vdrop(l_n);
+    return 0;
+}
+
 static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
     V t1 = (*l_v);
     V t2 = VP(t1)[0];
@@ -78088,8 +78335,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
     V t21 = l_name;
     if (vstr_eq(t21, vow_s[228])) {
         V t23 = l_a0;
-        vdup(vow_s[1489]);
-        V t24 = vstr_append_n(vow_s[1489], 2, (V[]){t23, vow_s[143]});
+        vdup(vow_s[1500]);
+        V t24 = vstr_append_n(vow_s[1500], 2, (V[]){t23, vow_s[143]});
         V t25 = f_define(l_v, vow_s[337], t24);
         vdrop(t24);
         vdrop(l_ft);
@@ -78116,12 +78363,12 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         {
         }
         done_t29: ;
-        V t31 = f_fresh(l_v, vow_s[1425]);
+        V t31 = f_fresh(l_v, vow_s[1436]);
         V l_r = t31;
         V t32 = l_r;
         V t33 = l_a0;
-        vdup(vow_s[1490]);
-        V t34 = vstr_append_n(vow_s[1490], 4, (V[]){t32, vow_s[1625], t33, vow_s[1638]});
+        vdup(vow_s[1501]);
+        V t34 = vstr_append_n(vow_s[1501], 4, (V[]){t32, vow_s[1636], t33, vow_s[1655]});
         V t35 = f_add_def(l_v, t34);
         (void)t35;
         vdrop(t34);
@@ -78130,8 +78377,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t38 = l_r;
         V t39 = l_a0;
         V t40 = l_a1;
-        vdup(vow_s[1620]);
-        V t41 = vstr_append_n(vow_s[1620], 8, (V[]){t37, vow_s[47], t38, vow_s[1499], t39, vow_s[351], t40, vow_s[386]});
+        vdup(vow_s[1631]);
+        V t41 = vstr_append_n(vow_s[1631], 8, (V[]){t37, vow_s[47], t38, vow_s[1510], t39, vow_s[351], t40, vow_s[386]});
         V t42 = f_add_def(l_v, t41);
         (void)t42;
         vdrop(t41);
@@ -78144,8 +78391,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t46 = l_s;
         V t47 = l_r;
         V t48 = l_q;
-        vdup(vow_s[1464]);
-        V t49 = vstr_append_n(vow_s[1464], 6, (V[]){t46, vow_s[47], t47, vow_s[47], t48, vow_s[143]});
+        vdup(vow_s[1475]);
+        V t49 = vstr_append_n(vow_s[1475], 6, (V[]){t46, vow_s[47], t47, vow_s[47], t48, vow_s[143]});
         V l_at_r = t49;
         V t50 = l_q;
         V t51 = l_q;
@@ -78156,8 +78403,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t56 = l_a0;
         V t57 = l_q;
         V t58 = l_at_r;
-        vdup(vow_s[1630]);
-        V t59 = vstr_append_n(vow_s[1630], 18, (V[]){t50, vow_s[1631], t51, vow_s[1498], t52, vow_s[1499], t53, vow_s[1632], t54, vow_s[1639], t55, vow_s[47], t56, vow_s[47], t57, vow_s[1640], t58, vow_s[1444]});
+        vdup(vow_s[1641]);
+        V t59 = vstr_append_n(vow_s[1641], 18, (V[]){t50, vow_s[1642], t51, vow_s[1509], t52, vow_s[1510], t53, vow_s[1643], t54, vow_s[1656], t55, vow_s[47], t56, vow_s[47], t57, vow_s[1657], t58, vow_s[1455]});
         V t60 = f_add_qdef(l_v, t59);
         (void)t60;
         vdrop(t59);
@@ -78185,11 +78432,11 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t62 = l_a1;
         V t63 = l_a1;
         V t64 = l_a0;
-        vdup(vow_s[1497]);
-        V t65 = vstr_append_n(vow_s[1497], 6, (V[]){t62, vow_s[1498], t63, vow_s[1499], t64, vow_s[1460]});
+        vdup(vow_s[1508]);
+        V t65 = vstr_append_n(vow_s[1508], 6, (V[]){t62, vow_s[1509], t63, vow_s[1510], t64, vow_s[1471]});
         V l_goal = t65;
-        vdup(vow_s[1641]);
-        V l_op = vow_s[1641];
+        vdup(vow_s[1658]);
+        V l_op = vow_s[1658];
         V t66 = l_e;
         V t67 = VP(t66)[2];
         V t68 = VP(t67)[0];
@@ -78202,7 +78449,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             if (t72 == 4) {
                 V l_fname = VP(t71)[1];
                 V t74 = l_fname;
-                V t75 = (V)vstr_eq(t74, vow_s[931]);
+                V t75 = (V)vstr_eq(t74, vow_s[938]);
                 if (t75) {
                     vdup(vow_s[230]);
                     vdrop(l_op);
@@ -78220,7 +78467,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         done_t69: ;
         V t76 = l_op;
         vdup(t76);
-        V t77 = vstr_append(t76, vow_s[1642]);
+        V t77 = vstr_append(t76, vow_s[1659]);
         V l_what = t77;
         V t78 = l_pe;
         V t79 = vlist_len(t78);
@@ -78234,7 +78481,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t86 = vlist_get(t85, (V)INT64_C(0));
             V t87 = f_pretty_expr(t86);
             vdup(t81);
-            V t88 = vstr_append_n(t81, 5, (V[]){vow_s[1643], t84, vow_s[1623], t87, vow_s[143]});
+            V t88 = vstr_append_n(t81, 5, (V[]){vow_s[1660], t84, vow_s[1634], t87, vow_s[143]});
             vdrop(l_what);
             l_what = t88;
             vdrop(t87);
@@ -78265,12 +78512,12 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t100 = l_et;
         V t101 = f_sort_of(t100);
         V l_s = t101;
-        V t102 = f_fresh(l_v, vow_s[1425]);
+        V t102 = f_fresh(l_v, vow_s[1436]);
         V l_r = t102;
         V t103 = l_r;
         V t104 = l_a0;
-        vdup(vow_s[1490]);
-        V t105 = vstr_append_n(vow_s[1490], 4, (V[]){t103, vow_s[1626], t104, vow_s[1460]});
+        vdup(vow_s[1501]);
+        V t105 = vstr_append_n(vow_s[1501], 4, (V[]){t103, vow_s[1637], t104, vow_s[1471]});
         V t106 = f_add_def(l_v, t105);
         (void)t106;
         vdrop(t105);
@@ -78278,8 +78525,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t108 = l_r;
         V t109 = l_a1;
         V t110 = l_a2;
-        vdup(vow_s[1620]);
-        V t111 = vstr_append_n(vow_s[1620], 8, (V[]){t107, vow_s[47], t108, vow_s[47], t109, vow_s[325], t110, vow_s[386]});
+        vdup(vow_s[1631]);
+        V t111 = vstr_append_n(vow_s[1631], 8, (V[]){t107, vow_s[47], t108, vow_s[47], t109, vow_s[325], t110, vow_s[386]});
         V t112 = f_add_def(l_v, t111);
         (void)t112;
         vdrop(t111);
@@ -78288,8 +78535,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t114 = l_s;
         V t115 = l_r;
         V t116 = l_q;
-        vdup(vow_s[1464]);
-        V t117 = vstr_append_n(vow_s[1464], 6, (V[]){t114, vow_s[47], t115, vow_s[47], t116, vow_s[143]});
+        vdup(vow_s[1475]);
+        V t117 = vstr_append_n(vow_s[1475], 6, (V[]){t114, vow_s[47], t115, vow_s[47], t116, vow_s[143]});
         V l_at_r = t117;
         V t118 = l_q;
         V t119 = l_q;
@@ -78302,8 +78549,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t126 = l_a0;
         V t127 = l_q;
         V t128 = l_at_r;
-        vdup(vow_s[1630]);
-        V t129 = vstr_append_n(vow_s[1630], 22, (V[]){t118, vow_s[1631], t119, vow_s[1498], t120, vow_s[1499], t121, vow_s[1644], t122, vow_s[47], t123, vow_s[1632], t124, vow_s[1639], t125, vow_s[47], t126, vow_s[47], t127, vow_s[1640], t128, vow_s[1444]});
+        vdup(vow_s[1641]);
+        V t129 = vstr_append_n(vow_s[1641], 22, (V[]){t118, vow_s[1642], t119, vow_s[1509], t120, vow_s[1510], t121, vow_s[1661], t122, vow_s[47], t123, vow_s[1643], t124, vow_s[1656], t125, vow_s[47], t126, vow_s[47], t127, vow_s[1657], t128, vow_s[1455]});
         V t130 = f_add_qdef(l_v, t129);
         (void)t130;
         vdrop(t129);
@@ -78339,11 +78586,11 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t134 = l_a2;
         V t135 = l_a2;
         V t136 = l_a0;
-        vdup(vow_s[1497]);
-        V t137 = vstr_append_n(vow_s[1497], 10, (V[]){t132, vow_s[1645], t133, vow_s[47], t134, vow_s[1645], t135, vow_s[1499], t136, vow_s[1460]});
+        vdup(vow_s[1508]);
+        V t137 = vstr_append_n(vow_s[1508], 10, (V[]){t132, vow_s[1650], t133, vow_s[47], t134, vow_s[1650], t135, vow_s[1510], t136, vow_s[1471]});
         V l_goal = t137;
-        vdup(vow_s[1646]);
-        V l_what = vow_s[1646];
+        vdup(vow_s[1662]);
+        V l_what = vow_s[1662];
         V t138 = l_pe;
         V t139 = vlist_len(t138);
         V t140 = (V)(VI(t139) >= VI((V)INT64_C(3)));
@@ -78357,8 +78604,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t147 = l_pe;
             V t148 = vlist_get(t147, (V)INT64_C(0));
             V t149 = f_pretty_expr(t148);
-            vdup(vow_s[1647]);
-            V t150 = vstr_append_n(vow_s[1647], 6, (V[]){t143, vow_s[1611], t146, vow_s[1648], t149, vow_s[143]});
+            vdup(vow_s[1663]);
+            V t150 = vstr_append_n(vow_s[1663], 6, (V[]){t143, vow_s[1622], t146, vow_s[1664], t149, vow_s[143]});
             vdrop(l_what);
             l_what = t150;
             vdrop(t149);
@@ -78372,13 +78619,13 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t155 = l_goal;
         V t156 = f_obligation(l_v, t151, t153, t154, t155);
         (void)t156;
-        V t157 = f_fresh(l_v, vow_s[1425]);
+        V t157 = f_fresh(l_v, vow_s[1436]);
         V l_r = t157;
         V t158 = l_r;
         V t159 = l_a2;
         V t160 = l_a1;
-        vdup(vow_s[1649]);
-        V t161 = vstr_append_n(vow_s[1649], 6, (V[]){t158, vow_s[1650], t159, vow_s[47], t160, vow_s[386]});
+        vdup(vow_s[1665]);
+        V t161 = vstr_append_n(vow_s[1665], 6, (V[]){t158, vow_s[1666], t159, vow_s[47], t160, vow_s[386]});
         V t162 = f_add_fact(l_st, t161);
         (void)t162;
         vdrop(t161);
@@ -78408,8 +78655,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t181 = l_a1;
             V t182 = l_q;
             V t183 = l_at_r;
-            vdup(vow_s[1500]);
-            V t184 = vstr_append_n(vow_s[1500], 22, (V[]){t173, vow_s[1631], t174, vow_s[1498], t175, vow_s[1629], t176, vow_s[47], t177, vow_s[1632], t178, vow_s[95], t179, vow_s[47], t180, vow_s[1651], t181, vow_s[47], t182, vow_s[1652], t183, vow_s[1460]});
+            vdup(vow_s[1511]);
+            V t184 = vstr_append_n(vow_s[1511], 22, (V[]){t173, vow_s[1642], t174, vow_s[1509], t175, vow_s[1640], t176, vow_s[47], t177, vow_s[1643], t178, vow_s[95], t179, vow_s[47], t180, vow_s[1667], t181, vow_s[47], t182, vow_s[1668], t183, vow_s[1471]});
             V t185 = f_add_fact(l_st, t184);
             (void)t185;
             vdrop(t184);
@@ -78437,11 +78684,11 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
     if (vstr_eq(t21, vow_s[218])) {
         V t187 = l_a0;
         V t188 = l_a0;
-        vdup(vow_s[1497]);
-        V t189 = vstr_append_n(vow_s[1497], 4, (V[]){t187, vow_s[1498], t188, vow_s[1653]});
+        vdup(vow_s[1508]);
+        V t189 = vstr_append_n(vow_s[1508], 4, (V[]){t187, vow_s[1509], t188, vow_s[1669]});
         V l_goal = t189;
-        vdup(vow_s[1654]);
-        V l_what = vow_s[1654];
+        vdup(vow_s[1670]);
+        V l_what = vow_s[1670];
         V t190 = l_pe;
         V t191 = vlist_len(t190);
         V t192 = (V)(VI(t191) >= VI((V)INT64_C(1)));
@@ -78449,8 +78696,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t193 = l_pe;
             V t194 = vlist_get(t193, (V)INT64_C(0));
             V t195 = f_pretty_expr(t194);
-            vdup(vow_s[1655]);
-            V t196 = vstr_append_n(vow_s[1655], 2, (V[]){t195, vow_s[1656]});
+            vdup(vow_s[1671]);
+            V t196 = vstr_append_n(vow_s[1671], 2, (V[]){t195, vow_s[1672]});
             vdrop(l_what);
             l_what = t196;
             vdrop(t195);
@@ -78462,18 +78709,18 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t201 = l_goal;
         V t202 = f_obligation(l_v, t197, t199, t200, t201);
         (void)t202;
-        V t203 = f_fresh(l_v, vow_s[1425]);
+        V t203 = f_fresh(l_v, vow_s[1436]);
         V l_r = t203;
         V t204 = l_r;
-        vdup(vow_s[1490]);
-        V t205 = vstr_append_n(vow_s[1490], 2, (V[]){t204, vow_s[1657]});
+        vdup(vow_s[1501]);
+        V t205 = vstr_append_n(vow_s[1501], 2, (V[]){t204, vow_s[1673]});
         V t206 = f_add_def(l_v, t205);
         (void)t206;
         vdrop(t205);
         V t207 = l_r;
         V t208 = l_a0;
-        vdup(vow_s[1658]);
-        V t209 = vstr_append_n(vow_s[1658], 4, (V[]){t207, vow_s[1659], t208, vow_s[143]});
+        vdup(vow_s[1674]);
+        V t209 = vstr_append_n(vow_s[1674], 4, (V[]){t207, vow_s[1675], t208, vow_s[143]});
         V t210 = f_add_fact(l_st, t209);
         (void)t210;
         vdrop(t209);
@@ -78494,11 +78741,11 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         goto done_t22;
     }
     if (vstr_eq(t21, vow_s[528])) {
-        V t212 = f_fresh(l_v, vow_s[1425]);
+        V t212 = f_fresh(l_v, vow_s[1436]);
         V l_r = t212;
         V t213 = l_r;
-        vdup(vow_s[1660]);
-        V t214 = vstr_append_n(vow_s[1660], 2, (V[]){t213, vow_s[1657]});
+        vdup(vow_s[1676]);
+        V t214 = vstr_append_n(vow_s[1676], 2, (V[]){t213, vow_s[1673]});
         V t215 = f_add_def(l_v, t214);
         (void)t215;
         vdrop(t214);
@@ -78547,12 +78794,12 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             goto done_t229;
         }
         if (t228 == 2) {
-            V t231 = f_fresh(l_v, vow_s[1425]);
+            V t231 = f_fresh(l_v, vow_s[1436]);
             V l_r = t231;
             V t232 = l_r;
             V t233 = l_a0;
-            vdup(vow_s[1490]);
-            V t234 = vstr_append_n(vow_s[1490], 4, (V[]){t232, vow_s[1661], t233, vow_s[1662]});
+            vdup(vow_s[1501]);
+            V t234 = vstr_append_n(vow_s[1501], 4, (V[]){t232, vow_s[1652], t233, vow_s[1677]});
             V t235 = f_add_def(l_v, t234);
             (void)t235;
             vdrop(t234);
@@ -78571,11 +78818,11 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             goto done_t229;
         }
         if (t228 == 0) {
-            V t237 = f_fresh(l_v, vow_s[1425]);
+            V t237 = f_fresh(l_v, vow_s[1436]);
             V l_r = t237;
             V t238 = l_r;
-            vdup(vow_s[1660]);
-            V t239 = vstr_append_n(vow_s[1660], 2, (V[]){t238, vow_s[1657]});
+            vdup(vow_s[1676]);
+            V t239 = vstr_append_n(vow_s[1676], 2, (V[]){t238, vow_s[1673]});
             V t240 = f_add_def(l_v, t239);
             (void)t240;
             vdrop(t239);
@@ -78594,7 +78841,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             goto done_t229;
         }
         {
-            V t242 = f_fresh(l_v, vow_s[1425]);
+            V t242 = f_fresh(l_v, vow_s[1436]);
             vdrop(t227);
             vdrop(l_at);
             vdrop(l_ft);
@@ -78610,11 +78857,11 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         goto done_t22;
     }
     if (vstr_eq(t21, vow_s[6])) {
-        V t243 = f_fresh(l_v, vow_s[1425]);
+        V t243 = f_fresh(l_v, vow_s[1436]);
         V l_r = t243;
         V t244 = l_r;
-        vdup(vow_s[1490]);
-        V t245 = vstr_append_n(vow_s[1490], 2, (V[]){t244, vow_s[1663]});
+        vdup(vow_s[1501]);
+        V t245 = vstr_append_n(vow_s[1501], 2, (V[]){t244, vow_s[1678]});
         V t246 = f_add_def(l_v, t245);
         (void)t246;
         vdrop(t245);
@@ -78630,13 +78877,13 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_r);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[543])) {
-        V t248 = f_fresh(l_v, vow_s[1425]);
+    if (vstr_eq(t21, vow_s[549])) {
+        V t248 = f_fresh(l_v, vow_s[1436]);
         V l_r = t248;
         V t249 = l_r;
         V t250 = l_a0;
-        vdup(vow_s[1490]);
-        V t251 = vstr_append_n(vow_s[1490], 4, (V[]){t249, vow_s[1626], t250, vow_s[1460]});
+        vdup(vow_s[1501]);
+        V t251 = vstr_append_n(vow_s[1501], 4, (V[]){t249, vow_s[1637], t250, vow_s[1471]});
         V t252 = f_add_def(l_v, t251);
         (void)t252;
         vdrop(t251);
@@ -78652,9 +78899,9 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_r);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[605])) {
-        vdup(vow_s[1664]);
-        V l_what = vow_s[1664];
+    if (vstr_eq(t21, vow_s[611])) {
+        vdup(vow_s[1679]);
+        V l_what = vow_s[1679];
         V t254 = l_pe;
         V t255 = vlist_len(t254);
         V t256 = (V)(VI(t255) >= VI((V)INT64_C(1)));
@@ -78662,8 +78909,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t257 = l_pe;
             V t258 = vlist_get(t257, (V)INT64_C(0));
             V t259 = f_pretty_expr(t258);
-            vdup(vow_s[1665]);
-            V t260 = vstr_append_n(vow_s[1665], 2, (V[]){t259, vow_s[1666]});
+            vdup(vow_s[1680]);
+            V t260 = vstr_append_n(vow_s[1680], 2, (V[]){t259, vow_s[1681]});
             vdrop(l_what);
             l_what = t260;
             vdrop(t259);
@@ -78673,8 +78920,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t263 = VP(t262)[1];
         V t264 = l_what;
         V t265 = l_a0;
-        vdup(vow_s[1667]);
-        V t266 = vstr_append_n(vow_s[1667], 2, (V[]){t265, vow_s[459]});
+        vdup(vow_s[1682]);
+        V t266 = vstr_append_n(vow_s[1682], 2, (V[]){t265, vow_s[459]});
         V t267 = f_obligation(l_v, t261, t263, t264, t266);
         (void)t267;
         vdrop(t266);
@@ -78683,8 +78930,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t269 = l_r;
         V t270 = l_r;
         V t271 = l_a0;
-        vdup(vow_s[1497]);
-        V t272 = vstr_append_n(vow_s[1497], 6, (V[]){t269, vow_s[1498], t270, vow_s[47], t271, vow_s[386]});
+        vdup(vow_s[1508]);
+        V t272 = vstr_append_n(vow_s[1508], 6, (V[]){t269, vow_s[1509], t270, vow_s[47], t271, vow_s[386]});
         V t273 = f_add_fact(l_st, t272);
         (void)t273;
         vdrop(t272);
@@ -78702,9 +78949,9 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_what);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[655])) {
-        vdup(vow_s[1668]);
-        V l_what = vow_s[1668];
+    if (vstr_eq(t21, vow_s[661])) {
+        vdup(vow_s[1683]);
+        V l_what = vow_s[1683];
         V t275 = l_pe;
         V t276 = vlist_len(t275);
         V t277 = (V)(VI(t276) >= VI((V)INT64_C(1)));
@@ -78712,8 +78959,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t278 = l_pe;
             V t279 = vlist_get(t278, (V)INT64_C(0));
             V t280 = f_pretty_expr(t279);
-            vdup(vow_s[1669]);
-            V t281 = vstr_append_n(vow_s[1669], 2, (V[]){t280, vow_s[1670]});
+            vdup(vow_s[1684]);
+            V t281 = vstr_append_n(vow_s[1684], 2, (V[]){t280, vow_s[1685]});
             vdrop(l_what);
             l_what = t281;
             vdrop(t280);
@@ -78723,17 +78970,17 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t284 = VP(t283)[1];
         V t285 = l_what;
         V t286 = l_a0;
-        vdup(vow_s[1606]);
-        V t287 = vstr_append_n(vow_s[1606], 2, (V[]){t286, vow_s[459]});
+        vdup(vow_s[1617]);
+        V t287 = vstr_append_n(vow_s[1617], 2, (V[]){t286, vow_s[459]});
         V t288 = f_obligation(l_v, t282, t284, t285, t287);
         (void)t288;
         vdrop(t287);
-        V t289 = f_fresh(l_v, vow_s[1425]);
+        V t289 = f_fresh(l_v, vow_s[1436]);
         V l_r = t289;
         V t290 = l_r;
         V t291 = l_a0;
-        vdup(vow_s[1649]);
-        V t292 = vstr_append_n(vow_s[1649], 4, (V[]){t290, vow_s[325], t291, vow_s[143]});
+        vdup(vow_s[1665]);
+        V t292 = vstr_append_n(vow_s[1665], 4, (V[]){t290, vow_s[325], t291, vow_s[143]});
         V t293 = f_add_fact(l_st, t292);
         (void)t293;
         vdrop(t292);
@@ -78751,9 +78998,9 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_what);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[641])) {
-        vdup(vow_s[1671]);
-        V l_what = vow_s[1671];
+    if (vstr_eq(t21, vow_s[647])) {
+        vdup(vow_s[1686]);
+        V l_what = vow_s[1686];
         V t295 = l_pe;
         V t296 = vlist_len(t295);
         V t297 = (V)(VI(t296) >= VI((V)INT64_C(2)));
@@ -78761,8 +79008,8 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
             V t298 = l_pe;
             V t299 = vlist_get(t298, (V)INT64_C(1));
             V t300 = f_pretty_expr(t299);
-            vdup(vow_s[1672]);
-            V t301 = vstr_append_n(vow_s[1672], 2, (V[]){t300, vow_s[1666]});
+            vdup(vow_s[1687]);
+            V t301 = vstr_append_n(vow_s[1687], 2, (V[]){t300, vow_s[1681]});
             vdrop(l_what);
             l_what = t301;
             vdrop(t300);
@@ -78772,23 +79019,23 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         V t304 = VP(t303)[1];
         V t305 = l_what;
         V t306 = l_a1;
-        vdup(vow_s[1667]);
-        V t307 = vstr_append_n(vow_s[1667], 2, (V[]){t306, vow_s[459]});
+        vdup(vow_s[1682]);
+        V t307 = vstr_append_n(vow_s[1682], 2, (V[]){t306, vow_s[459]});
         V t308 = f_obligation(l_v, t302, t304, t305, t307);
         (void)t308;
         vdrop(t307);
-        V t309 = f_fresh(l_v, vow_s[1425]);
+        V t309 = f_fresh(l_v, vow_s[1436]);
         V l_r = t309;
         V t310 = vow_variant0(3);
-        V t311 = f_vfield_fn(l_v, vow_s[724], vow_s[705], vow_s[276], t310);
+        V t311 = f_vfield_fn(l_v, vow_s[731], vow_s[712], vow_s[276], t310);
         V l_f = t311;
         vdrop(t310);
         V t312 = l_r;
         V t313 = l_f;
         V t314 = l_r;
         V t315 = l_a1;
-        vdup(vow_s[1532]);
-        V t316 = vstr_append_n(vow_s[1532], 8, (V[]){t312, vow_s[1673], t313, vow_s[47], t314, vow_s[351], t315, vow_s[386]});
+        vdup(vow_s[1543]);
+        V t316 = vstr_append_n(vow_s[1543], 8, (V[]){t312, vow_s[1688], t313, vow_s[47], t314, vow_s[351], t315, vow_s[386]});
         V t317 = f_add_fact(l_st, t316);
         (void)t317;
         vdrop(t316);
@@ -78808,13 +79055,13 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_what);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[627])) {
+    if (vstr_eq(t21, vow_s[633])) {
         V t319 = f_fresh(l_v, vow_s[337]);
         V l_r = t319;
         V t320 = l_r;
         V t321 = l_r;
-        vdup(vow_s[1674]);
-        V t322 = vstr_append_n(vow_s[1674], 4, (V[]){t320, vow_s[1645], t321, vow_s[1675]});
+        vdup(vow_s[1689]);
+        V t322 = vstr_append_n(vow_s[1689], 4, (V[]){t320, vow_s[1650], t321, vow_s[1690]});
         V t323 = f_add_def(l_v, t322);
         (void)t323;
         vdrop(t322);
@@ -78830,12 +79077,12 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_r);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[649])) {
+    if (vstr_eq(t21, vow_s[655])) {
         V t325 = f_fresh(l_v, vow_s[337]);
         V l_r = t325;
         V t326 = l_r;
-        vdup(vow_s[1594]);
-        V t327 = vstr_append_n(vow_s[1594], 2, (V[]){t326, vow_s[1516]});
+        vdup(vow_s[1605]);
+        V t327 = vstr_append_n(vow_s[1605], 2, (V[]){t326, vow_s[1527]});
         V t328 = f_add_def(l_v, t327);
         (void)t328;
         vdrop(t327);
@@ -78851,18 +79098,18 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_r);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[651])) {
-        V t330 = f_fresh(l_v, vow_s[1425]);
+    if (vstr_eq(t21, vow_s[657])) {
+        V t330 = f_fresh(l_v, vow_s[1436]);
         V l_r = t330;
         V t331 = vow_variant0(0);
-        V t332 = f_vfield_fn(l_v, vow_s[724], vow_s[705], vow_s[276], t331);
+        V t332 = f_vfield_fn(l_v, vow_s[731], vow_s[712], vow_s[276], t331);
         V l_f = t332;
         vdrop(t331);
         V t333 = l_r;
         V t334 = l_f;
         V t335 = l_r;
-        vdup(vow_s[1676]);
-        V t336 = vstr_append_n(vow_s[1676], 6, (V[]){t333, vow_s[1677], t334, vow_s[47], t335, vow_s[1678]});
+        vdup(vow_s[1691]);
+        V t336 = vstr_append_n(vow_s[1691], 6, (V[]){t333, vow_s[1692], t334, vow_s[47], t335, vow_s[1693]});
         V t337 = f_add_def(l_v, t336);
         (void)t337;
         vdrop(t336);
@@ -78880,7 +79127,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_r);
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[545])) {
+    if (vstr_eq(t21, vow_s[551])) {
         vdup(vow_s[220]);
         vdrop(l_ft);
         vdrop(l_a2);
@@ -78890,7 +79137,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         return vow_s[220];
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[546])) {
+    if (vstr_eq(t21, vow_s[552])) {
         vdup(vow_s[220]);
         vdrop(l_ft);
         vdrop(l_a2);
@@ -78900,7 +79147,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         return vow_s[220];
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[548])) {
+    if (vstr_eq(t21, vow_s[554])) {
         vdup(vow_s[220]);
         vdrop(l_ft);
         vdrop(l_a2);
@@ -78910,7 +79157,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         return vow_s[220];
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[601])) {
+    if (vstr_eq(t21, vow_s[607])) {
         vdup(vow_s[220]);
         vdrop(l_ft);
         vdrop(l_a2);
@@ -78920,7 +79167,7 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         return vow_s[220];
         goto done_t22;
     }
-    if (vstr_eq(t21, vow_s[550])) {
+    if (vstr_eq(t21, vow_s[556])) {
         vdup(vow_s[220]);
         vdrop(l_ft);
         vdrop(l_a2);
@@ -78928,72 +79175,117 @@ static V f_vbuiltin(V * l_v, V l_e, V l_name, V l_p, V l_pe, V * l_st) {
         vdrop(l_a0);
         vdrop(l_rty);
         return vow_s[220];
+        goto done_t22;
+    }
+    if (vstr_eq(t21, vow_s[538])) {
+        V t339 = l_a0;
+        V t340 = l_a1;
+        vdup(vow_s[1623]);
+        V t341 = vstr_append_n(vow_s[1623], 4, (V[]){t339, vow_s[47], t340, vow_s[143]});
+        V t342 = f_checked_term(l_v, t341);
+        vdrop(t341);
+        vdrop(l_ft);
+        vdrop(l_a2);
+        vdrop(l_a1);
+        vdrop(l_a0);
+        vdrop(l_rty);
+        return t342;
+        goto done_t22;
+    }
+    if (vstr_eq(t21, vow_s[540])) {
+        V t343 = l_a0;
+        V t344 = l_a1;
+        vdup(vow_s[1439]);
+        V t345 = vstr_append_n(vow_s[1439], 4, (V[]){t343, vow_s[47], t344, vow_s[143]});
+        V t346 = f_checked_term(l_v, t345);
+        vdrop(t345);
+        vdrop(l_ft);
+        vdrop(l_a2);
+        vdrop(l_a1);
+        vdrop(l_a0);
+        vdrop(l_rty);
+        return t346;
+        goto done_t22;
+    }
+    if (vstr_eq(t21, vow_s[542])) {
+        V t347 = l_a0;
+        V t348 = l_a1;
+        vdup(vow_s[1694]);
+        V t349 = vstr_append_n(vow_s[1694], 4, (V[]){t347, vow_s[47], t348, vow_s[143]});
+        V t350 = f_checked_term(l_v, t349);
+        vdrop(t349);
+        vdrop(l_ft);
+        vdrop(l_a2);
+        vdrop(l_a1);
+        vdrop(l_a0);
+        vdrop(l_rty);
+        return t350;
         goto done_t22;
     }
     if (vstr_eq(t21, vow_s[508])) {
-        V t339 = l_a0;
-        vdup(vow_s[1502]);
-        V t340 = vstr_append_n(vow_s[1502], 2, (V[]){t339, vow_s[1503]});
-        V t341 = f_define(l_v, vow_s[664], t340);
-        vdrop(t340);
+        V t351 = l_a0;
+        vdup(vow_s[1513]);
+        V t352 = vstr_append_n(vow_s[1513], 2, (V[]){t351, vow_s[1514]});
+        V t353 = f_define(l_v, vow_s[670], t352);
+        vdrop(t352);
         vdrop(l_ft);
         vdrop(l_a2);
         vdrop(l_a1);
         vdrop(l_a0);
         vdrop(l_rty);
-        return t341;
+        return t353;
         goto done_t22;
     }
     if (vstr_eq(t21, vow_s[509])) {
-        V t342 = l_a0;
-        vdup(vow_s[1502]);
-        V t343 = vstr_append_n(vow_s[1502], 2, (V[]){t342, vow_s[1504]});
-        V t344 = f_define(l_v, vow_s[664], t343);
-        vdrop(t343);
+        V t354 = l_a0;
+        vdup(vow_s[1513]);
+        V t355 = vstr_append_n(vow_s[1513], 2, (V[]){t354, vow_s[1515]});
+        V t356 = f_define(l_v, vow_s[670], t355);
+        vdrop(t355);
         vdrop(l_ft);
         vdrop(l_a2);
         vdrop(l_a1);
         vdrop(l_a0);
         vdrop(l_rty);
-        return t344;
+        return t356;
         goto done_t22;
     }
     if (vstr_eq(t21, vow_s[507])) {
-        V t345 = l_rty;
-        V t346 = f_vfield_fn(l_v, vow_s[724], vow_s[705], vow_s[276], t345);
-        V l_f = t346;
-        V t347 = l_rty;
-        V t348 = f_sort_of(t347);
-        V t349 = l_a0;
-        V t350 = l_f;
-        V t351 = l_a0;
-        V t352 = l_a1;
-        vdup(vow_s[1507]);
-        V t353 = vstr_append_n(vow_s[1507], 8, (V[]){t349, vow_s[1508], t350, vow_s[47], t351, vow_s[325], t352, vow_s[143]});
-        V t354 = f_define(l_v, t348, t353);
-        vdrop(t353);
-        vdrop(t348);
+        V t357 = l_rty;
+        V t358 = f_vfield_fn(l_v, vow_s[731], vow_s[712], vow_s[276], t357);
+        V l_f = t358;
+        V t359 = l_rty;
+        V t360 = f_sort_of(t359);
+        V t361 = l_a0;
+        V t362 = l_f;
+        V t363 = l_a0;
+        V t364 = l_a1;
+        vdup(vow_s[1518]);
+        V t365 = vstr_append_n(vow_s[1518], 8, (V[]){t361, vow_s[1519], t362, vow_s[47], t363, vow_s[325], t364, vow_s[143]});
+        V t366 = f_define(l_v, t360, t365);
+        vdrop(t365);
+        vdrop(t360);
         vdrop(l_f);
         vdrop(l_ft);
         vdrop(l_a2);
         vdrop(l_a1);
         vdrop(l_a0);
         vdrop(l_rty);
-        return t354;
+        return t366;
         vdrop(l_f);
         goto done_t22;
     }
     {
-        V t355 = l_rty;
-        V t356 = f_sort_of(t355);
-        V t357 = f_fresh(l_v, t356);
-        vdrop(t356);
+        V t367 = l_rty;
+        V t368 = f_sort_of(t367);
+        V t369 = f_fresh(l_v, t368);
+        vdrop(t368);
         vdrop(l_ft);
         vdrop(l_a2);
         vdrop(l_a1);
         vdrop(l_a0);
         vdrop(l_rty);
-        return t357;
+        return t369;
     }
     done_t22: ;
     vdrop(l_ft);
@@ -79028,13 +79320,13 @@ static V f_arg_str(V l_p, V l_i) {
 }
 
 static V f_tested_z3_version(void) {
-    vdup(vow_s[1679]);
-    return vow_s[1679];
+    vdup(vow_s[1695]);
+    return vow_s[1695];
     return 0;
 }
 
 static V f_z3_path(void) {
-    V t1 = vgetenv(vow_s[1680]);
+    V t1 = vgetenv(vow_s[1696]);
     V t2 = t1;
     V t3 = VP(t2)[0];
     if (t3 == 1) {
@@ -79046,9 +79338,9 @@ static V f_z3_path(void) {
         goto done_t4;
     }
     if (t3 == 0) {
-        vdup(vow_s[1681]);
+        vdup(vow_s[1697]);
         vdrop(t2);
-        return vow_s[1681];
+        return vow_s[1697];
         goto done_t4;
     }
     vow_panic("unreachable: corrupt enum tag");
@@ -79061,15 +79353,15 @@ static V f_run_z3(V l_script, V l_queries) {
     V t1 = vlist_empty(1);
     V t2 = f_z3_path();
     t1 = vlist_push(t1, t2);
-    vdup(vow_s[1682]);
-    t1 = vlist_push(t1, vow_s[1682]);
-    vdup(vow_s[1683]);
-    t1 = vlist_push(t1, vow_s[1683]);
+    vdup(vow_s[1698]);
+    t1 = vlist_push(t1, vow_s[1698]);
+    vdup(vow_s[1699]);
+    t1 = vlist_push(t1, vow_s[1699]);
     V t3 = l_queries;
     V t4 = f_script_backstop(t3);
     V t5 = vint_to_str(t4);
-    vdup(vow_s[1684]);
-    V t6 = vstr_append(vow_s[1684], t5);
+    vdup(vow_s[1700]);
+    V t6 = vstr_append(vow_s[1700], t5);
     t1 = vlist_push(t1, t6);
     V t7 = l_script;
     V t8 = vrun(t1, t7);
@@ -79080,7 +79372,7 @@ static V f_run_z3(V l_script, V l_queries) {
 }
 
 static V f_z3_jobs(void) {
-    V t1 = vgetenv(vow_s[1685]);
+    V t1 = vgetenv(vow_s[1701]);
     V t2 = t1;
     V t3 = VP(t2)[0];
     if (t3 == 1) {
@@ -79127,8 +79419,8 @@ static V f_shell_word(V l_s) {
         V t6 = vstr_byte(t4, t5);
         V t7 = (V)(t6 == (V)INT64_C(39));
         if (t7) {
-            vdup(vow_s[1686]);
-            V t8 = vlist_push(l_parts, vow_s[1686]);
+            vdup(vow_s[1702]);
+            V t8 = vlist_push(l_parts, vow_s[1702]);
             l_parts = t8;
         } else {
             V t9 = l_s;
@@ -79169,51 +79461,51 @@ static V f_z3_shell(V l_count, V l_queries, V l_jobs) {
     V t9 = vjoin(t8, vow_s[47]);
     V l_all = t9;
     V t10 = vlist_empty(1);
-    vdup(vow_s[1687]);
-    t10 = vlist_push(t10, vow_s[1687]);
-    vdup(vow_s[1688]);
-    t10 = vlist_push(t10, vow_s[1688]);
-    vdup(vow_s[1689]);
-    t10 = vlist_push(t10, vow_s[1689]);
-    V t11 = l_z3;
-    vdup(vow_s[1690]);
-    V t12 = vstr_append_n(vow_s[1690], 2, (V[]){t11, vow_s[1691]});
-    t10 = vlist_push(t10, t12);
-    vdup(vow_s[1692]);
-    t10 = vlist_push(t10, vow_s[1692]);
-    vdup(vow_s[1693]);
-    t10 = vlist_push(t10, vow_s[1693]);
-    V t13 = l_jobs;
-    V t14 = vint_to_str(t13);
-    V t15 = l_jobs;
-    V t16 = vint_to_str(t15);
-    vdup(vow_s[1694]);
-    V t17 = vstr_append_n(vow_s[1694], 3, (V[]){t14, vow_s[1695], t16});
-    t10 = vlist_push(t10, t17);
-    vdup(vow_s[1696]);
-    t10 = vlist_push(t10, vow_s[1696]);
-    vdup(vow_s[1697]);
-    t10 = vlist_push(t10, vow_s[1697]);
-    V t18 = l_all;
-    vdup(vow_s[1698]);
-    V t19 = vstr_append_n(vow_s[1698], 2, (V[]){t18, vow_s[1699]});
-    t10 = vlist_push(t10, t19);
-    V t20 = l_z3;
-    V t21 = l_queries;
-    V t22 = f_script_backstop(t21);
-    V t23 = vint_to_str(t22);
-    vdup(vow_s[1700]);
-    V t24 = vstr_append_n(vow_s[1700], 4, (V[]){t20, vow_s[1701], t23, vow_s[1702]});
-    t10 = vlist_push(t10, t24);
     vdup(vow_s[1703]);
     t10 = vlist_push(t10, vow_s[1703]);
     vdup(vow_s[1704]);
     t10 = vlist_push(t10, vow_s[1704]);
     vdup(vow_s[1705]);
     t10 = vlist_push(t10, vow_s[1705]);
+    V t11 = l_z3;
+    vdup(vow_s[1706]);
+    V t12 = vstr_append_n(vow_s[1706], 2, (V[]){t11, vow_s[1707]});
+    t10 = vlist_push(t10, t12);
+    vdup(vow_s[1708]);
+    t10 = vlist_push(t10, vow_s[1708]);
+    vdup(vow_s[1709]);
+    t10 = vlist_push(t10, vow_s[1709]);
+    V t13 = l_jobs;
+    V t14 = vint_to_str(t13);
+    V t15 = l_jobs;
+    V t16 = vint_to_str(t15);
+    vdup(vow_s[1710]);
+    V t17 = vstr_append_n(vow_s[1710], 3, (V[]){t14, vow_s[1711], t16});
+    t10 = vlist_push(t10, t17);
+    vdup(vow_s[1712]);
+    t10 = vlist_push(t10, vow_s[1712]);
+    vdup(vow_s[1713]);
+    t10 = vlist_push(t10, vow_s[1713]);
+    V t18 = l_all;
+    vdup(vow_s[1714]);
+    V t19 = vstr_append_n(vow_s[1714], 2, (V[]){t18, vow_s[1715]});
+    t10 = vlist_push(t10, t19);
+    V t20 = l_z3;
+    V t21 = l_queries;
+    V t22 = f_script_backstop(t21);
+    V t23 = vint_to_str(t22);
+    vdup(vow_s[1716]);
+    V t24 = vstr_append_n(vow_s[1716], 4, (V[]){t20, vow_s[1717], t23, vow_s[1718]});
+    t10 = vlist_push(t10, t24);
+    vdup(vow_s[1719]);
+    t10 = vlist_push(t10, vow_s[1719]);
+    vdup(vow_s[1720]);
+    t10 = vlist_push(t10, vow_s[1720]);
+    vdup(vow_s[1721]);
+    t10 = vlist_push(t10, vow_s[1721]);
     V t25 = l_all;
-    vdup(vow_s[1698]);
-    V t26 = vstr_append_n(vow_s[1698], 2, (V[]){t25, vow_s[1706]});
+    vdup(vow_s[1714]);
+    V t26 = vstr_append_n(vow_s[1714], 2, (V[]){t25, vow_s[1722]});
     t10 = vlist_push(t10, t26);
     V l_s = t10;
     vdrop(t23);
@@ -79247,7 +79539,7 @@ static V f_shell_outputs(V l_text, V l_count) {
         V l_l = VB(VL(t5)->buf)->items[t6];
         {
             V t8 = l_l;
-            V t9 = (V)vstr_eq(t8, vow_s[1707]);
+            V t9 = (V)vstr_eq(t8, vow_s[1723]);
             if (t9) {
                 V t10 = l_open;
                 if (t10) {
@@ -79264,7 +79556,7 @@ static V f_shell_outputs(V l_text, V l_count) {
                 goto done_t7;
             }
             V t13 = l_l;
-            V t14 = f_starts_with(t13, vow_s[1708]);
+            V t14 = f_starts_with(t13, vow_s[1724]);
             if (t14) {
                 V t15 = l_open;
                 V t16 = (V)!t15;
@@ -79376,7 +79668,7 @@ static V f_run_z3_all(V l_scripts, V l_queries, V l_together) {
                     V t19 = l_k;
                     V t20 = vint_to_str(t19);
                     vdup(t18);
-                    V t21 = vstr_append_n(t18, 3, (V[]){vow_s[263], t20, vow_s[1709]});
+                    V t21 = vstr_append_n(t18, 3, (V[]){vow_s[263], t20, vow_s[1725]});
                     V t22 = l_k;
                     V t23 = p_scripts[VI(t22)];
                     V t24 = vwrite_file(t21, t23);
@@ -79481,8 +79773,8 @@ static V f_z3_version(void) {
     V t1 = vlist_empty(1);
     V t2 = f_z3_path();
     t1 = vlist_push(t1, t2);
-    vdup(vow_s[1710]);
-    t1 = vlist_push(t1, vow_s[1710]);
+    vdup(vow_s[1726]);
+    t1 = vlist_push(t1, vow_s[1726]);
     V t3 = vrun(t1, vow_s[27]);
     V l_o = t3;
     vdrop(t1);
@@ -79568,15 +79860,15 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
     V t1 = vlist_empty(1);
     V t2 = l_vc;
     V t3 = VP(t2)[0];
-    vdup(vow_s[1711]);
-    V t4 = vstr_append(vow_s[1711], t3);
+    vdup(vow_s[1727]);
+    V t4 = vstr_append(vow_s[1727], t3);
     t1 = vlist_push(t1, t4);
     V l_s = t1;
     V t5 = l_vc;
     V t6 = VP(t5)[5];
     if (t6) {
-        vdup(vow_s[1712]);
-        V t7 = vlist_push(l_s, vow_s[1712]);
+        vdup(vow_s[1728]);
+        V t7 = vlist_push(l_s, vow_s[1728]);
         l_s = t7;
     }
     V t8 = l_vc;
@@ -79618,17 +79910,17 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
         V l_quick = t23;
         V t27 = l_quick;
         if (t27) {
-            vdup(vow_s[1712]);
-            V t28 = vlist_push(l_s, vow_s[1712]);
+            vdup(vow_s[1728]);
+            V t28 = vlist_push(l_s, vow_s[1728]);
             l_s = t28;
         }
-        vdup(vow_s[1713]);
-        V t29 = vlist_push(l_s, vow_s[1713]);
+        vdup(vow_s[1729]);
+        V t29 = vlist_push(l_s, vow_s[1729]);
         l_s = t29;
         V t30 = l_quick;
         if (t30) {
-            vdup(vow_s[1714]);
-            V t31 = vlist_push(l_s, vow_s[1714]);
+            vdup(vow_s[1730]);
+            V t31 = vlist_push(l_s, vow_s[1730]);
             l_s = t31;
         }
         goto done_t18;
@@ -79651,27 +79943,27 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
         V t39 = t38;
         for (int64_t t40 = 0; t40 < VL(t39)->len; t40++) {
             V l_ob = VB(VL(t39)->buf)->items[t40];
-            vdup(vow_s[1715]);
-            V t41 = vlist_push(l_s, vow_s[1715]);
+            vdup(vow_s[1731]);
+            V t41 = vlist_push(l_s, vow_s[1731]);
             l_s = t41;
             V t42 = l_ob;
             V t43 = VP(t42)[2];
             for (int64_t t44 = 0; t44 < VL(t43)->len; t44++) {
                 V l_f = VB(VL(t43)->buf)->items[t44];
                 V t45 = l_f;
-                vdup(vow_s[1523]);
-                V t46 = vstr_append_n(vow_s[1523], 2, (V[]){t45, vow_s[143]});
+                vdup(vow_s[1534]);
+                V t46 = vstr_append_n(vow_s[1534], 2, (V[]){t45, vow_s[143]});
                 V t47 = vlist_push(l_s, t46);
                 l_s = t47;
             }
             V t48 = l_ob;
             V t49 = VP(t48)[3];
-            vdup(vow_s[1716]);
-            V t50 = vstr_append_n(vow_s[1716], 2, (V[]){t49, vow_s[386]});
+            vdup(vow_s[1732]);
+            V t50 = vstr_append_n(vow_s[1732], 2, (V[]){t49, vow_s[386]});
             V t51 = vlist_push(l_s, t50);
             l_s = t51;
-            vdup(vow_s[1713]);
-            V t52 = vlist_push(l_s, vow_s[1713]);
+            vdup(vow_s[1729]);
+            V t52 = vlist_push(l_s, vow_s[1729]);
             l_s = t52;
             V t53 = l_is_model;
             V t54 = t53;
@@ -79697,15 +79989,15 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
                 }
                 V t66 = l_terms;
                 V t67 = vjoin(t66, vow_s[47]);
-                vdup(vow_s[1717]);
-                V t68 = vstr_append_n(vow_s[1717], 2, (V[]){t67, vow_s[386]});
+                vdup(vow_s[1733]);
+                V t68 = vstr_append_n(vow_s[1733], 2, (V[]){t67, vow_s[386]});
                 V t69 = vlist_push(l_s, t68);
                 l_s = t69;
                 vdrop(t67);
                 vdrop(l_terms);
             }
-            vdup(vow_s[1718]);
-            V t70 = vlist_push(l_s, vow_s[1718]);
+            vdup(vow_s[1734]);
+            V t70 = vlist_push(l_s, vow_s[1734]);
             l_s = t70;
         }
         vdrop(t39);
@@ -79763,8 +80055,8 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
                     V t105 = vlist_cut(l_held, (V)INT64_C(0), t104);
                     l_held = t105;
                 }
-                vdup(vow_s[1718]);
-                V t106 = vlist_push(l_s, vow_s[1718]);
+                vdup(vow_s[1734]);
+                V t106 = vlist_push(l_s, vow_s[1734]);
                 l_s = t106;
             }
             V t107 = l_held;
@@ -79772,8 +80064,8 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
             V t109 = l_same;
             V t110 = (V)(VI(t108) < VI(t109));
             if (t110) {
-                vdup(vow_s[1715]);
-                V t111 = vlist_push(l_s, vow_s[1715]);
+                vdup(vow_s[1731]);
+                V t111 = vlist_push(l_s, vow_s[1731]);
                 l_s = t111;
                 V t112 = l_held;
                 V t113 = vlist_len(t112);
@@ -79787,8 +80079,8 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
                     V t119 = VP(t118)[2];
                     V t120 = l_i;
                     V t121 = vlist_get(t119, t120);
-                    vdup(vow_s[1523]);
-                    V t122 = vstr_append_n(vow_s[1523], 2, (V[]){t121, vow_s[143]});
+                    vdup(vow_s[1534]);
+                    V t122 = vstr_append_n(vow_s[1534], 2, (V[]){t121, vow_s[143]});
                     V t123 = vlist_push(l_s, t122);
                     l_s = t123;
                     V t124 = l_ob;
@@ -79807,8 +80099,8 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
             V t133 = vlist_len(t132);
             V t134 = (V)(VI(t130) < VI(t133));
             if (t134) {
-                vdup(vow_s[1715]);
-                V t135 = vlist_push(l_s, vow_s[1715]);
+                vdup(vow_s[1731]);
+                V t135 = vlist_push(l_s, vow_s[1731]);
                 l_s = t135;
                 V t136 = l_held;
                 V t137 = vlist_len(t136);
@@ -79824,8 +80116,8 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
                     V t145 = VP(t144)[2];
                     V t146 = l_i;
                     V t147 = vlist_get(t145, t146);
-                    vdup(vow_s[1523]);
-                    V t148 = vstr_append_n(vow_s[1523], 2, (V[]){t147, vow_s[143]});
+                    vdup(vow_s[1534]);
+                    V t148 = vstr_append_n(vow_s[1534], 2, (V[]){t147, vow_s[143]});
                     V t149 = vlist_push(l_s, t148);
                     l_s = t149;
                     V t150 = l_ob;
@@ -79837,27 +80129,27 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
                     l_held = t154;
                 }
             }
-            vdup(vow_s[1715]);
-            V t155 = vlist_push(l_s, vow_s[1715]);
+            vdup(vow_s[1731]);
+            V t155 = vlist_push(l_s, vow_s[1731]);
             l_s = t155;
             V t156 = l_ob;
             V t157 = VP(t156)[3];
-            vdup(vow_s[1716]);
-            V t158 = vstr_append_n(vow_s[1716], 2, (V[]){t157, vow_s[386]});
+            vdup(vow_s[1732]);
+            V t158 = vstr_append_n(vow_s[1732], 2, (V[]){t157, vow_s[386]});
             V t159 = vlist_push(l_s, t158);
             l_s = t159;
-            vdup(vow_s[1713]);
-            V t160 = vlist_push(l_s, vow_s[1713]);
+            vdup(vow_s[1729]);
+            V t160 = vlist_push(l_s, vow_s[1729]);
             l_s = t160;
             V t161 = l_vc;
             V t162 = VP(t161)[5];
             if (t162) {
-                vdup(vow_s[1719]);
-                V t163 = vlist_push(l_s, vow_s[1719]);
+                vdup(vow_s[1735]);
+                V t163 = vlist_push(l_s, vow_s[1735]);
                 l_s = t163;
             }
-            vdup(vow_s[1718]);
-            V t164 = vlist_push(l_s, vow_s[1718]);
+            vdup(vow_s[1734]);
+            V t164 = vlist_push(l_s, vow_s[1734]);
             l_s = t164;
         }
         vdrop(t74);
@@ -79866,22 +80158,22 @@ static V f_fn_block(V l_vc, V l_model, V l_legacy) {
         V t166 = t165;
         for (int64_t t167 = 0; t167 < VL(t166)->len; t167++) {
             V l_l = VB(VL(t166)->buf)->items[t167];
-            vdup(vow_s[1718]);
-            V t168 = vlist_push(l_s, vow_s[1718]);
+            vdup(vow_s[1734]);
+            V t168 = vlist_push(l_s, vow_s[1734]);
             l_s = t168;
         }
         vdrop(t166);
         vdrop(l_levels);
         vdrop(l_held);
     }
-    vdup(vow_s[1718]);
-    V t169 = vlist_push(l_s, vow_s[1718]);
+    vdup(vow_s[1734]);
+    V t169 = vlist_push(l_s, vow_s[1734]);
     l_s = t169;
     V t170 = l_vc;
     V t171 = VP(t170)[5];
     if (t171) {
-        vdup(vow_s[1714]);
-        V t172 = vlist_push(l_s, vow_s[1714]);
+        vdup(vow_s[1730]);
+        V t172 = vlist_push(l_s, vow_s[1730]);
         l_s = t172;
     }
     V t173 = l_s;
@@ -79923,10 +80215,10 @@ static V f_script_for(V l_pre, V l_vcs, V l_model, V l_legacy) {
     V t1 = l_legacy;
     if (t1) {
         V t2 = vlist_empty(1);
-        vdup(vow_s[1720]);
-        t2 = vlist_push(t2, vow_s[1720]);
-        vdup(vow_s[1721]);
-        t2 = vlist_push(t2, vow_s[1721]);
+        vdup(vow_s[1736]);
+        t2 = vlist_push(t2, vow_s[1736]);
+        vdup(vow_s[1737]);
+        t2 = vlist_push(t2, vow_s[1737]);
         V l_old = t2;
         V t3 = l_pre;
         V t4 = vlist_cat(l_old, t3);
@@ -79949,17 +80241,17 @@ static V f_script_for(V l_pre, V l_vcs, V l_model, V l_legacy) {
         vdrop(l_old);
     }
     V t14 = vlist_empty(1);
-    vdup(vow_s[1720]);
-    t14 = vlist_push(t14, vow_s[1720]);
+    vdup(vow_s[1736]);
+    t14 = vlist_push(t14, vow_s[1736]);
     V t15 = f_query_budget();
     V t16 = vint_to_str(t15);
-    vdup(vow_s[1722]);
-    V t17 = vstr_append_n(vow_s[1722], 2, (V[]){t16, vow_s[143]});
+    vdup(vow_s[1738]);
+    V t17 = vstr_append_n(vow_s[1738], 2, (V[]){t16, vow_s[143]});
     t14 = vlist_push(t14, t17);
     V t18 = f_query_backstop();
     V t19 = vint_to_str(t18);
-    vdup(vow_s[1723]);
-    V t20 = vstr_append_n(vow_s[1723], 2, (V[]){t19, vow_s[143]});
+    vdup(vow_s[1739]);
+    V t20 = vstr_append_n(vow_s[1739], 2, (V[]){t19, vow_s[143]});
     t14 = vlist_push(t14, t20);
     V l_options = t14;
     vdrop(t19);
@@ -79976,8 +80268,8 @@ static V f_script_for(V l_pre, V l_vcs, V l_model, V l_legacy) {
         if (t27) {
             continue;
         }
-        vdup(vow_s[1724]);
-        V t28 = vlist_push(l_s, vow_s[1724]);
+        vdup(vow_s[1740]);
+        V t28 = vlist_push(l_s, vow_s[1740]);
         l_s = t28;
         V t29 = l_options;
         V t30 = vlist_cat(l_s, t29);
@@ -79991,7 +80283,7 @@ static V f_script_for(V l_pre, V l_vcs, V l_model, V l_legacy) {
         for (int64_t t35 = 0; t35 < VL(t34)->len; t35++) {
             V l_d = VB(VL(t34)->buf)->items[t35];
             V t36 = l_d;
-            V t37 = f_starts_with(t36, vow_s[1065]);
+            V t37 = f_starts_with(t36, vow_s[1074]);
             if (t37) {
                 V t38 = l_d;
                 vdup(t38);
@@ -80004,7 +80296,7 @@ static V f_script_for(V l_pre, V l_vcs, V l_model, V l_legacy) {
         for (int64_t t42 = 0; t42 < VL(t41)->len; t42++) {
             V l_d = VB(VL(t41)->buf)->items[t42];
             V t43 = l_d;
-            V t44 = f_starts_with(t43, vow_s[1065]);
+            V t44 = f_starts_with(t43, vow_s[1074]);
             V t45 = (V)!t44;
             if (t45) {
                 V t46 = l_d;
@@ -80250,7 +80542,7 @@ static V f_split_pair(V l_pair) {
     V l_val = t54;
     vdrop(t53);
     V t55 = l_val;
-    V t56 = f_starts_with(t55, vow_s[1428]);
+    V t56 = f_starts_with(t55, vow_s[1439]);
     V t57 = t56;
     if (t56) {
         V t58 = l_val;
@@ -80476,16 +80768,16 @@ static V f_z3_trouble(V l_o, V l_got, V l_want, V l_name, V l_cut_short, V l_bac
         t4 = t6;
     }
     if (t4) {
-        vdup(vow_s[1725]);
-        return vow_s[1725];
+        vdup(vow_s[1741]);
+        return vow_s[1741];
     }
     V t7 = l_name;
     V t8 = l_got;
     V t9 = vint_to_str(t8);
     V t10 = l_want;
     V t11 = vint_to_str(t10);
-    vdup(vow_s[1726]);
-    V t12 = vstr_append_n(vow_s[1726], 6, (V[]){t7, vow_s[1727], t9, vow_s[44], t11, vow_s[1728]});
+    vdup(vow_s[1742]);
+    V t12 = vstr_append_n(vow_s[1742], 6, (V[]){t7, vow_s[1743], t9, vow_s[44], t11, vow_s[1744]});
     V l_place = t12;
     vdrop(t11);
     vdrop(t9);
@@ -80494,8 +80786,8 @@ static V f_z3_trouble(V l_o, V l_got, V l_want, V l_name, V l_cut_short, V l_bac
         V t14 = l_place;
         V t15 = l_backstop;
         V t16 = vint_to_str(t15);
-        vdup(vow_s[1729]);
-        V t17 = vstr_append_n(vow_s[1729], 4, (V[]){t14, vow_s[1730], t16, vow_s[1731]});
+        vdup(vow_s[1745]);
+        V t17 = vstr_append_n(vow_s[1745], 4, (V[]){t14, vow_s[1746], t16, vow_s[1747]});
         vdrop(t16);
         vdrop(l_place);
         return t17;
@@ -80506,8 +80798,8 @@ static V f_z3_trouble(V l_o, V l_got, V l_want, V l_name, V l_cut_short, V l_bac
     V t21 = (V)(t19 == t20);
     if (t21) {
         V t22 = l_place;
-        vdup(vow_s[1732]);
-        V t23 = vstr_append_n(vow_s[1732], 2, (V[]){t22, vow_s[1733]});
+        vdup(vow_s[1748]);
+        V t23 = vstr_append_n(vow_s[1748], 2, (V[]){t22, vow_s[1749]});
         vdrop(l_place);
         return t23;
     }
@@ -80519,15 +80811,15 @@ static V f_z3_trouble(V l_o, V l_got, V l_want, V l_name, V l_cut_short, V l_bac
         V t28 = l_o;
         V t29 = VP(t28)[0];
         V t30 = vint_to_str(t29);
-        vdup(vow_s[1732]);
-        V t31 = vstr_append_n(vow_s[1732], 4, (V[]){t27, vow_s[1734], t30, vow_s[143]});
+        vdup(vow_s[1748]);
+        V t31 = vstr_append_n(vow_s[1748], 4, (V[]){t27, vow_s[1750], t30, vow_s[143]});
         vdrop(t30);
         vdrop(l_place);
         return t31;
     }
     V t32 = l_place;
-    vdup(vow_s[1732]);
-    V t33 = vstr_append(vow_s[1732], t32);
+    vdup(vow_s[1748]);
+    V t33 = vstr_append(vow_s[1748], t32);
     vdrop(l_place);
     return t33;
     vdrop(l_place);
@@ -80541,7 +80833,7 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
     V t4 = f_z3_jobs();
     V t5 = f_proof_scripts(t1, t2, t3, t4);
     V l_scripts = t5;
-    V t6 = vgetenv(vow_s[1735]);
+    V t6 = vgetenv(vow_s[1751]);
     V t7 = t6;
     V t8 = VP(t7)[0];
     if (t8 == 1) {
@@ -80700,17 +80992,17 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
                     V l_l = t91;
                     {
                         V t93 = l_l;
-                        V t94 = (V)vstr_eq(t93, vow_s[1736]);
+                        V t94 = (V)vstr_eq(t93, vow_s[1752]);
                         V t95 = t94;
                         if (!t95) {
                             V t96 = l_l;
-                            V t97 = (V)vstr_eq(t96, vow_s[1737]);
+                            V t97 = (V)vstr_eq(t96, vow_s[1753]);
                             t95 = t97;
                         }
                         V t98 = t95;
                         if (!t98) {
                             V t99 = l_l;
-                            V t100 = (V)vstr_eq(t99, vow_s[1076]);
+                            V t100 = (V)vstr_eq(t99, vow_s[1085]);
                             t98 = t100;
                         }
                         if (t98) {
@@ -80724,7 +81016,7 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
                             goto done_t92;
                         }
                         V t105 = l_l;
-                        V t106 = f_starts_with(t105, vow_s[1738]);
+                        V t106 = f_starts_with(t105, vow_s[1754]);
                         if (t106) {
                             vdup(vow_s[27]);
                             V l_name = vow_s[27];
@@ -80741,8 +81033,8 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
                             }
                             V t113 = l_name;
                             V t114 = l_l;
-                            vdup(vow_s[1739]);
-                            V t115 = vstr_append_n(vow_s[1739], 3, (V[]){t113, vow_s[392], t114});
+                            vdup(vow_s[1755]);
+                            V t115 = vstr_append_n(vow_s[1755], 3, (V[]){t113, vow_s[392], t114});
                             V t116 = l_name;
                             V t117 = l_none;
                             vdup(t116);
@@ -80766,17 +81058,17 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
                             goto done_t92;
                         }
                         V t119 = l_l;
-                        V t120 = (V)vstr_eq(t119, vow_s[1740]);
+                        V t120 = (V)vstr_eq(t119, vow_s[1756]);
                         if (t120) {
                             l_cut_short = 1;
                             goto done_t92;
                         }
                         V t121 = l_l;
-                        V t122 = f_starts_with(t121, vow_s[1741]);
+                        V t122 = f_starts_with(t121, vow_s[1757]);
                         V t123 = t122;
                         if (t122) {
                             V t124 = l_l;
-                            V t125 = f_find(t124, vow_s[1742], (V)INT64_C(0));
+                            V t125 = f_find(t124, vow_s[1758], (V)INT64_C(0));
                             V t126 = (V)(VI(t125) >= VI((V)INT64_C(0)));
                             t123 = t126;
                         }
@@ -80793,15 +81085,15 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
                             V t133 = vlist_len(t132);
                             V t134 = vsub(t133, (V)INT64_C(1));
                             V t135 = vlist_get(t131, t134);
-                            V t136 = (V)vstr_eq(t135, vow_s[1076]);
+                            V t136 = (V)vstr_eq(t135, vow_s[1085]);
                             if (t136) {
                                 V t137 = l_answers;
                                 V t138 = vlist_len(t137);
                                 V t139 = vsub(t138, (V)INT64_C(1));
                                 V t140 = vlist_cut(l_answers, (V)INT64_C(0), t139);
                                 l_answers = t140;
-                                vdup(vow_s[1743]);
-                                V t141 = vlist_push(l_answers, vow_s[1743]);
+                                vdup(vow_s[1759]);
+                                V t141 = vlist_push(l_answers, vow_s[1759]);
                                 l_answers = t141;
                             }
                             goto done_t92;
@@ -80887,8 +81179,8 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
         V t179 = vint_to_str(t178);
         V t180 = l_total;
         V t181 = vint_to_str(t180);
-        vdup(vow_s[1744]);
-        V t182 = vstr_append_n(vow_s[1744], 4, (V[]){t179, vow_s[44], t181, vow_s[1728]});
+        vdup(vow_s[1760]);
+        V t182 = vstr_append_n(vow_s[1760], 4, (V[]){t179, vow_s[44], t181, vow_s[1744]});
         V t183 = l_none;
         vdup(vow_s[27]);
         vdup(t183);
@@ -80938,14 +81230,14 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
             if (t200) {
                 V t202 = l_k;
                 V t203 = p_answers[VI(t202)];
-                V t204 = (V)vstr_eq(t203, vow_s[1737]);
+                V t204 = (V)vstr_eq(t203, vow_s[1753]);
                 t201 = t204;
             }
             if (t201) {
                 V t205 = l_vc;
                 V t206 = VP(t205)[0];
-                vdup(vow_s[1745]);
-                V t207 = vstr_append_n(vow_s[1745], 2, (V[]){t206, vow_s[1746]});
+                vdup(vow_s[1761]);
+                V t207 = vstr_append_n(vow_s[1761], 2, (V[]){t206, vow_s[1762]});
                 V t208 = l_vc;
                 V t209 = VP(t208)[0];
                 V t210 = l_none;
@@ -80972,8 +81264,8 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
             V t215 = VP(t214)[4];
             for (int64_t t216 = 0; t216 < VL(t215)->len; t216++) {
                 V l_ob = VB(VL(t215)->buf)->items[t216];
-                vdup(vow_s[1076]);
-                V l_a = vow_s[1076];
+                vdup(vow_s[1085]);
+                V l_a = vow_s[1085];
                 V t217 = l_k;
                 V t218 = l_answers;
                 V t219 = vlist_len(t218);
@@ -80989,17 +81281,17 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
                 V t224 = vadd(t223, (V)INT64_C(1));
                 l_k = t224;
                 V t225 = l_a;
-                V t226 = (V)vstr_eq(t225, vow_s[1737]);
+                V t226 = (V)vstr_eq(t225, vow_s[1753]);
                 if (t226) {
                     vdrop(l_a);
                     continue;
                 }
                 V t227 = l_a;
-                V t228 = (V)vstr_eq(t227, vow_s[1736]);
+                V t228 = (V)vstr_eq(t227, vow_s[1752]);
                 V t229 = t228;
                 if (!t229) {
                     V t230 = l_a;
-                    V t231 = (V)vstr_eq(t230, vow_s[1743]);
+                    V t231 = (V)vstr_eq(t230, vow_s[1759]);
                     t229 = t231;
                 }
                 V t232 = t229;
@@ -81036,11 +81328,11 @@ static V f_discharge(V l_pre, V l_vcs, V l_every) {
                 vdup(t248);
                 V l_verdict = t248;
                 V t249 = l_a;
-                V t250 = (V)vstr_eq(t249, vow_s[1743]);
+                V t250 = (V)vstr_eq(t249, vow_s[1759]);
                 if (t250) {
-                    vdup(vow_s[1747]);
+                    vdup(vow_s[1763]);
                     vdrop(l_verdict);
-                    l_verdict = vow_s[1747];
+                    l_verdict = vow_s[1763];
                 }
                 V t251 = vlist_empty(1);
                 V l_unshown = t251;
@@ -81228,18 +81520,18 @@ static V f_failure_diag(V l_f) {
     V t4 = l_f;
     V t5 = VP(t4)[1];
     V t6 = VP(t5)[1];
-    vdup(vow_s[1748]);
-    V t7 = vstr_append(vow_s[1748], t6);
+    vdup(vow_s[1764]);
+    V t7 = vstr_append(vow_s[1764], t6);
     V t8 = f_diag(t3, t7);
     V l_d = t8;
     vdrop(t7);
     {
         V t10 = l_f;
         V t11 = VP(t10)[2];
-        V t12 = (V)vstr_eq(t11, vow_s[1747]);
+        V t12 = (V)vstr_eq(t11, vow_s[1763]);
         if (t12) {
             V t13 = l_d;
-            V t14 = f_with_note(t13, vow_s[1749]);
+            V t14 = f_with_note(t13, vow_s[1765]);
             vdrop(l_d);
             l_d = t14;
             V t15 = l_f;
@@ -81265,8 +81557,8 @@ static V f_failure_diag(V l_f) {
                 V t29 = l_d;
                 V t30 = l_vals;
                 V t31 = vjoin(t30, vow_s[147]);
-                vdup(vow_s[1750]);
-                V t32 = vstr_append_n(vow_s[1750], 2, (V[]){t31, vow_s[1751]});
+                vdup(vow_s[1766]);
+                V t32 = vstr_append_n(vow_s[1766], 2, (V[]){t31, vow_s[1767]});
                 V t33 = f_with_note(t29, t32);
                 vdrop(l_d);
                 l_d = t33;
@@ -81278,10 +81570,10 @@ static V f_failure_diag(V l_f) {
         }
         V t34 = l_f;
         V t35 = VP(t34)[2];
-        V t36 = (V)vstr_eq(t35, vow_s[1076]);
+        V t36 = (V)vstr_eq(t35, vow_s[1085]);
         if (t36) {
             V t37 = l_d;
-            V t38 = f_with_note(t37, vow_s[1752]);
+            V t38 = f_with_note(t37, vow_s[1768]);
             vdrop(l_d);
             l_d = t38;
             goto done_t9;
@@ -81309,8 +81601,8 @@ static V f_failure_diag(V l_f) {
             V t53 = l_d;
             V t54 = l_parts;
             V t55 = vjoin(t54, vow_s[147]);
-            vdup(vow_s[1753]);
-            V t56 = vstr_append(vow_s[1753], t55);
+            vdup(vow_s[1769]);
+            V t56 = vstr_append(vow_s[1769], t55);
             V t57 = f_with_note(t53, t56);
             vdrop(l_d);
             l_d = t57;
@@ -81335,17 +81627,17 @@ static V f_failure_diag(V l_f) {
         t62 = t67;
     }
     if (t62) {
-        vdup(vow_s[1754]);
-        V l_verb = vow_s[1754];
+        vdup(vow_s[1770]);
+        V l_verb = vow_s[1770];
         V t68 = l_f;
         V t69 = VP(t68)[1];
         V t70 = VP(t69)[5];
         V t71 = vlist_len(t70);
         V t72 = (V)(VI(t71) > VI((V)INT64_C(1)));
         if (t72) {
-            vdup(vow_s[1755]);
+            vdup(vow_s[1771]);
             vdrop(l_verb);
-            l_verb = vow_s[1755];
+            l_verb = vow_s[1771];
         }
         V t73 = l_d;
         V t74 = l_f;
@@ -81353,7 +81645,7 @@ static V f_failure_diag(V l_f) {
         V t76 = VP(t75)[5];
         V t77 = f_list_and(t76);
         V t78 = l_verb;
-        V t79 = vstr_append_n(t77, 2, (V[]){t78, vow_s[1756]});
+        V t79 = vstr_append_n(t77, 2, (V[]){t78, vow_s[1772]});
         V t80 = f_with_note(t73, t79);
         vdrop(l_d);
         l_d = t80;
@@ -81363,8 +81655,8 @@ static V f_failure_diag(V l_f) {
     V t81 = l_d;
     V t82 = l_f;
     V t83 = VP(t82)[0];
-    vdup(vow_s[1757]);
-    V t84 = vstr_append_n(vow_s[1757], 2, (V[]){t83, vow_s[120]});
+    vdup(vow_s[1773]);
+    V t84 = vstr_append_n(vow_s[1773], 2, (V[]){t83, vow_s[120]});
     V t85 = f_with_note(t81, t84);
     vdrop(t84);
     vdrop(l_d);
@@ -81496,8 +81788,8 @@ static V f_type_nodes(V l_t, V * l_out) {
     if (t2 == 9) {
         V l_n = VP(t1)[1];
         V t4 = l_n;
-        vdup(vow_s[1061]);
-        V t5 = vstr_append(vow_s[1061], t4);
+        vdup(vow_s[1070]);
+        V t5 = vstr_append(vow_s[1070], t4);
         V t6 = f_add_name(l_out, t5);
         (void)t6;
         vdrop(t5);
@@ -81506,8 +81798,8 @@ static V f_type_nodes(V l_t, V * l_out) {
     if (t2 == 10) {
         V l_n = VP(t1)[1];
         V t7 = l_n;
-        vdup(vow_s[1061]);
-        V t8 = vstr_append(vow_s[1061], t7);
+        vdup(vow_s[1070]);
+        V t8 = vstr_append(vow_s[1070], t7);
         V t9 = f_add_name(l_out, t8);
         (void)t9;
         vdrop(t8);
@@ -82010,8 +82302,8 @@ static V f_recursion(V l_items, V l_info) {
         (void)t23;
         vdrop(t21);
         V t24 = l_sn;
-        vdup(vow_s[1061]);
-        V t25 = vstr_append(vow_s[1061], t24);
+        vdup(vow_s[1070]);
+        V t25 = vstr_append(vow_s[1070], t24);
         V t26 = l_es;
         vdup(t26);
         V t27 = vmap_insert(l_tedges, t25, t26, 7);
@@ -82053,8 +82345,8 @@ static V f_recursion(V l_items, V l_info) {
         done_t40: ;
         vdrop(t38);
         V t47 = l_en;
-        vdup(vow_s[1061]);
-        V t48 = vstr_append(vow_s[1061], t47);
+        vdup(vow_s[1070]);
+        V t48 = vstr_append(vow_s[1070], t47);
         V t49 = l_es;
         vdup(t49);
         V t50 = vmap_insert(l_tedges, t48, t49, 7);
@@ -82365,8 +82657,8 @@ static V f_measure_errors(V l_items, V l_r, V l_info) {
                     V t38 = l_d;
                     V t39 = l_f;
                     V t40 = VP(t39)[0];
-                    vdup(vow_s[1758]);
-                    V t41 = vstr_append_n(vow_s[1758], 2, (V[]){t40, vow_s[120]});
+                    vdup(vow_s[1774]);
+                    V t41 = vstr_append_n(vow_s[1774], 2, (V[]){t40, vow_s[120]});
                     V t42 = l_f;
                     V t43 = VP(t42)[0];
                     V t44 = l_r;
@@ -82407,7 +82699,7 @@ static V f_measure_errors(V l_items, V l_r, V l_info) {
                     V t70 = l_f;
                     V t71 = VP(t70)[0];
                     vdup(vow_s[120]);
-                    V t72 = vstr_append_n(vow_s[120], 6, (V[]){t68, vow_s[1759], t69, vow_s[1760], t71, vow_s[1761]});
+                    V t72 = vstr_append_n(vow_s[120], 6, (V[]){t68, vow_s[1775], t69, vow_s[1776], t71, vow_s[1777]});
                     V l_msg = t72;
                     V t73 = l_f;
                     V t74 = VP(t73)[12];
@@ -82467,7 +82759,7 @@ static V f_group_measure_errors(V l_d, V l_whose, V l_f, V l_r, V l_info, V * l_
             V t18 = l_g;
             V t19 = l_f;
             vdup(t17);
-            V t20 = vstr_append_n(t17, 5, (V[]){vow_s[1762], t18, vow_s[1763], t19, vow_s[120]});
+            V t20 = vstr_append_n(t17, 5, (V[]){vow_s[1778], t18, vow_s[1779], t19, vow_s[120]});
             V l_msg = t20;
             V t21 = l_d;
             V t22 = VP(t21)[1];
@@ -82475,7 +82767,7 @@ static V f_group_measure_errors(V l_d, V l_whose, V l_f, V l_r, V l_info, V * l_
             V t24 = f_diag(t22, t23);
             V l_dg = t24;
             V t25 = l_dg;
-            V t26 = f_with_note(t25, vow_s[1764]);
+            V t26 = f_with_note(t25, vow_s[1780]);
             V t27 = vlist_push((*l_out), t26);
             (*l_out) = t27;
             vdrop(l_dg);
@@ -82679,8 +82971,8 @@ static V f_totality(V l_items, V l_info, V l_r, V l_files) {
                 V t16 = l_p;
                 V t17 = l_files;
                 V t18 = f_pos_text(t16, t17);
-                vdup(vow_s[1765]);
-                V t19 = vstr_append(vow_s[1765], t18);
+                vdup(vow_s[1781]);
+                V t19 = vstr_append(vow_s[1781], t18);
                 vdrop(l_why);
                 l_why = t19;
                 vdrop(t18);
@@ -82702,18 +82994,18 @@ static V f_totality(V l_items, V l_info, V l_r, V l_files) {
                         t26 = t30;
                     }
                     if (t26) {
-                        vdup(vow_s[1766]);
+                        vdup(vow_s[1782]);
                         vdrop(l_why);
-                        l_why = vow_s[1766];
+                        l_why = vow_s[1782];
                         goto done_t20;
                     }
                     V t31 = l_f;
                     V t32 = VP(t31)[11];
                     V t33 = VP(t32)[0];
                     if (t33) {
-                        vdup(vow_s[1767]);
+                        vdup(vow_s[1783]);
                         vdrop(l_why);
-                        l_why = vow_s[1767];
+                        l_why = vow_s[1783];
                         goto done_t20;
                     }
                 }
@@ -82799,8 +83091,8 @@ static V f_totality(V l_items, V l_info, V l_r, V l_files) {
                     if (t70) {
                         V t74 = l_n;
                         V t75 = l_g;
-                        vdup(vow_s[1768]);
-                        V t76 = vstr_append_n(vow_s[1768], 2, (V[]){t75, vow_s[1769]});
+                        vdup(vow_s[1784]);
+                        V t76 = vstr_append_n(vow_s[1784], 2, (V[]){t75, vow_s[1785]});
                         vdup(t74);
                         V t77 = vmap_insert(l_reason, t74, t76, 7);
                         l_reason = t77;
@@ -82936,8 +83228,8 @@ static V f_raw_tokens(V l_line) {
         V t24 = l_i;
         V t25 = vadd(t24, (V)INT64_C(1));
         V l_j = t25;
-        vdup(vow_s[1150]);
-        V l_kind = vow_s[1150];
+        vdup(vow_s[1160]);
+        V l_kind = vow_s[1160];
         {
             V t27 = l_c;
             V t28 = (V)(t27 == (V)INT64_C(47));
@@ -82959,9 +83251,9 @@ static V f_raw_tokens(V l_line) {
             if (t33) {
                 V t38 = l_n;
                 l_j = t38;
-                vdup(vow_s[1770]);
+                vdup(vow_s[1786]);
                 vdrop(l_kind);
-                l_kind = vow_s[1770];
+                l_kind = vow_s[1786];
                 goto done_t26;
             }
             V t39 = l_c;
@@ -82984,16 +83276,16 @@ static V f_raw_tokens(V l_line) {
                     V t50 = vadd(t49, (V)INT64_C(1));
                     l_j = t50;
                 }
-                vdup(vow_s[1771]);
+                vdup(vow_s[1787]);
                 vdrop(l_kind);
-                l_kind = vow_s[1771];
+                l_kind = vow_s[1787];
                 {
                     V t52 = l_c;
                     V t53 = f_is_digit(t52);
                     if (t53) {
-                        vdup(vow_s[1772]);
+                        vdup(vow_s[1788]);
                         vdrop(l_kind);
-                        l_kind = vow_s[1772];
+                        l_kind = vow_s[1788];
                         V t54 = l_j;
                         V t55 = vadd(t54, (V)INT64_C(1));
                         V t56 = l_n;
@@ -83091,9 +83383,9 @@ static V f_raw_tokens(V l_line) {
                     V t114 = f_contains_str(t109, t113);
                     vdrop(t113);
                     if (t114) {
-                        vdup(vow_s[1773]);
+                        vdup(vow_s[1789]);
                         vdrop(l_kind);
-                        l_kind = vow_s[1773];
+                        l_kind = vow_s[1789];
                         goto done_t51;
                     }
                 }
@@ -83135,9 +83427,9 @@ static V f_raw_tokens(V l_line) {
                     V t135 = vadd(t134, (V)INT64_C(1));
                     l_j = t135;
                 }
-                vdup(vow_s[1078]);
+                vdup(vow_s[1087]);
                 vdrop(l_kind);
-                l_kind = vow_s[1078];
+                l_kind = vow_s[1087];
                 goto done_t26;
             }
             V t136 = l_c;
@@ -83186,9 +83478,9 @@ static V f_raw_tokens(V l_line) {
                     V t163 = vadd(t162, (V)INT64_C(1));
                     l_j = t163;
                 }
-                vdup(vow_s[1147]);
+                vdup(vow_s[1157]);
                 vdrop(l_kind);
-                l_kind = vow_s[1147];
+                l_kind = vow_s[1157];
                 goto done_t26;
             }
             V t164 = l_c;
@@ -83222,9 +83514,9 @@ static V f_raw_tokens(V l_line) {
                     V t183 = l_n;
                     l_j = t183;
                 }
-                vdup(vow_s[1774]);
+                vdup(vow_s[1790]);
                 vdrop(l_kind);
-                l_kind = vow_s[1774];
+                l_kind = vow_s[1790];
                 goto done_t26;
             }
             V t184 = l_syms;
@@ -83307,14 +83599,14 @@ static V f_raw_tokens(V l_line) {
 static V f_is_value_kw(V l_t) {
     V t1 = l_t;
     V t2 = VP(t1)[0];
-    V t3 = (V)vstr_eq(t2, vow_s[1773]);
+    V t3 = (V)vstr_eq(t2, vow_s[1789]);
     V t4 = t3;
     if (t3) {
         V t5 = vlist_empty(1);
-        vdup(vow_s[1006]);
-        t5 = vlist_push(t5, vow_s[1006]);
-        vdup(vow_s[1005]);
-        t5 = vlist_push(t5, vow_s[1005]);
+        vdup(vow_s[1015]);
+        t5 = vlist_push(t5, vow_s[1015]);
+        vdup(vow_s[1014]);
+        t5 = vlist_push(t5, vow_s[1014]);
         vdup(vow_s[37]);
         t5 = vlist_push(t5, vow_s[37]);
         vdup(vow_s[38]);
@@ -83331,16 +83623,16 @@ static V f_is_value_kw(V l_t) {
 
 static V f_ends_operand(V l_t) {
     V t1 = vlist_empty(1);
-    vdup(vow_s[1771]);
-    t1 = vlist_push(t1, vow_s[1771]);
-    vdup(vow_s[1772]);
-    t1 = vlist_push(t1, vow_s[1772]);
-    vdup(vow_s[1147]);
-    t1 = vlist_push(t1, vow_s[1147]);
-    vdup(vow_s[1774]);
-    t1 = vlist_push(t1, vow_s[1774]);
-    vdup(vow_s[1078]);
-    t1 = vlist_push(t1, vow_s[1078]);
+    vdup(vow_s[1787]);
+    t1 = vlist_push(t1, vow_s[1787]);
+    vdup(vow_s[1788]);
+    t1 = vlist_push(t1, vow_s[1788]);
+    vdup(vow_s[1157]);
+    t1 = vlist_push(t1, vow_s[1157]);
+    vdup(vow_s[1790]);
+    t1 = vlist_push(t1, vow_s[1790]);
+    vdup(vow_s[1087]);
+    t1 = vlist_push(t1, vow_s[1087]);
     V t2 = l_t;
     V t3 = VP(t2)[0];
     V t4 = f_contains_str(t1, t3);
@@ -83441,7 +83733,7 @@ static V f_layout_line(V l_toks, V l_ind) {
                 }
                 V t30 = l_t;
                 V t31 = VP(t30)[0];
-                V t32 = (V)vstr_eq(t31, vow_s[1770]);
+                V t32 = (V)vstr_eq(t31, vow_s[1786]);
                 if (t32) {
                     l_space = 1;
                     goto done_t28;
@@ -83469,8 +83761,8 @@ static V f_layout_line(V l_toks, V l_ind) {
                 V t40 = vlist_empty(1);
                 vdup(vow_s[155]);
                 t40 = vlist_push(t40, vow_s[155]);
-                vdup(vow_s[1008]);
-                t40 = vlist_push(t40, vow_s[1008]);
+                vdup(vow_s[1017]);
+                t40 = vlist_push(t40, vow_s[1017]);
                 vdup(vow_s[277]);
                 t40 = vlist_push(t40, vow_s[277]);
                 vdup(vow_s[105]);
@@ -83506,12 +83798,12 @@ static V f_layout_line(V l_toks, V l_ind) {
                 }
                 V t48 = l_t;
                 V t49 = VP(t48)[1];
-                V t50 = (V)vstr_eq(t49, vow_s[1014]);
+                V t50 = (V)vstr_eq(t49, vow_s[1023]);
                 V t51 = t50;
                 if (!t51) {
                     V t52 = l_prev;
                     V t53 = VP(t52)[1];
-                    V t54 = (V)vstr_eq(t53, vow_s[1014]);
+                    V t54 = (V)vstr_eq(t53, vow_s[1023]);
                     t51 = t54;
                 }
                 if (t51) {
@@ -83525,7 +83817,7 @@ static V f_layout_line(V l_toks, V l_ind) {
                 if (t57) {
                     V t59 = p_toks[VI((V)INT64_C(0))];
                     V t60 = VP(t59)[1];
-                    V t61 = (V)vstr_eq(t60, vow_s[1167]);
+                    V t61 = (V)vstr_eq(t60, vow_s[1177]);
                     t58 = t61;
                 }
                 if (t58) {
@@ -83539,7 +83831,7 @@ static V f_layout_line(V l_toks, V l_ind) {
                 if (!t65) {
                     V t66 = l_t;
                     V t67 = VP(t66)[1];
-                    V t68 = (V)vstr_eq(t67, vow_s[1008]);
+                    V t68 = (V)vstr_eq(t67, vow_s[1017]);
                     t65 = t68;
                 }
                 V t69 = t65;
@@ -83567,7 +83859,7 @@ static V f_layout_line(V l_toks, V l_ind) {
             {
                 V t77 = l_t;
                 V t78 = VP(t77)[0];
-                V t79 = (V)vstr_eq(t78, vow_s[1770]);
+                V t79 = (V)vstr_eq(t78, vow_s[1786]);
                 if (t79) {
                     V t80 = l_t;
                     V t81 = VP(t80)[2];
@@ -83654,8 +83946,8 @@ static V f_layout_line(V l_toks, V l_ind) {
                 V t121 = vlist_empty(1);
                 vdup(vow_s[155]);
                 t121 = vlist_push(t121, vow_s[155]);
-                vdup(vow_s[1008]);
-                t121 = vlist_push(t121, vow_s[1008]);
+                vdup(vow_s[1017]);
+                t121 = vlist_push(t121, vow_s[1017]);
                 vdup(vow_s[277]);
                 t121 = vlist_push(t121, vow_s[277]);
                 V t122 = l_t;
@@ -83740,7 +84032,7 @@ static V f_opens_type_args(V l_toks, V l_i) {
     if (!t17) {
         V t18 = l_prev;
         V t19 = VP(t18)[0];
-        V t20 = (V)!vstr_eq(t19, vow_s[1771]);
+        V t20 = (V)!vstr_eq(t19, vow_s[1787]);
         t17 = t20;
     }
     V t21 = t17;
@@ -83789,18 +84081,18 @@ static V f_opens_type_args(V l_toks, V l_i) {
         V l_k = t46;
         V t47 = l_k;
         V t48 = VP(t47)[0];
-        V t49 = (V)vstr_eq(t48, vow_s[1773]);
+        V t49 = (V)vstr_eq(t48, vow_s[1789]);
         V t50 = t49;
         if (t49) {
             V t51 = vlist_empty(1);
-            vdup(vow_s[1165]);
-            t51 = vlist_push(t51, vow_s[1165]);
+            vdup(vow_s[1175]);
+            t51 = vlist_push(t51, vow_s[1175]);
             vdup(vow_s[513]);
             t51 = vlist_push(t51, vow_s[513]);
-            vdup(vow_s[768]);
-            t51 = vlist_push(t51, vow_s[768]);
-            vdup(vow_s[1166]);
-            t51 = vlist_push(t51, vow_s[1166]);
+            vdup(vow_s[775]);
+            t51 = vlist_push(t51, vow_s[775]);
+            vdup(vow_s[1176]);
+            t51 = vlist_push(t51, vow_s[1176]);
             V t52 = l_k;
             V t53 = VP(t52)[1];
             V t54 = f_contains_str(t51, t53);
@@ -83860,7 +84152,7 @@ static V f_ends_type_args(V l_toks) {
             V l_t = t5;
             V t6 = l_t;
             V t7 = VP(t6)[0];
-            V t8 = (V)!vstr_eq(t7, vow_s[1770]);
+            V t8 = (V)!vstr_eq(t7, vow_s[1786]);
             if (t8) {
                 l_closed = 0;
                 {
@@ -83906,8 +84198,8 @@ static V f_ends_type_args(V l_toks) {
                     V t34 = vlist_empty(1);
                     vdup(vow_s[155]);
                     t34 = vlist_push(t34, vow_s[155]);
-                    vdup(vow_s[1008]);
-                    t34 = vlist_push(t34, vow_s[1008]);
+                    vdup(vow_s[1017]);
+                    t34 = vlist_push(t34, vow_s[1017]);
                     vdup(vow_s[277]);
                     t34 = vlist_push(t34, vow_s[277]);
                     V t35 = l_t;
@@ -83968,7 +84260,7 @@ static V f_structural(V l_toks, V l_i) {
     V t9 = l_i;
     V t10 = vlist_get(t8, t9);
     V t11 = VP(t10)[0];
-    V t12 = (V)!vstr_eq(t11, vow_s[1773]);
+    V t12 = (V)!vstr_eq(t11, vow_s[1789]);
     if (t12) {
         return 0;
     }
@@ -84152,7 +84444,7 @@ static V f_format_source(V l_src) {
         V t54 = l_toks;
         V t55 = vlist_get(t54, (V)INT64_C(0));
         V t56 = VP(t55)[0];
-        V t57 = (V)vstr_eq(t56, vow_s[1770]);
+        V t57 = (V)vstr_eq(t56, vow_s[1786]);
         if (t57) {
             V t58 = l_toks;
             V t59 = vlist_get(t58, (V)INT64_C(0));
@@ -84167,7 +84459,7 @@ static V f_format_source(V l_src) {
         V t62 = l_toks;
         V t63 = vlist_get(t62, (V)INT64_C(0));
         V t64 = VP(t63)[1];
-        V t65 = (V)vstr_eq(t64, vow_s[1164]);
+        V t65 = (V)vstr_eq(t64, vow_s[1174]);
         V t66 = t65;
         if (t65) {
             V t67 = l_toks;
@@ -84182,7 +84474,7 @@ static V f_format_source(V l_src) {
         V t71 = l_lead;
         V t72 = vlist_get(t70, t71);
         V t73 = VP(t72)[1];
-        V t74 = (V)vstr_eq(t73, vow_s[1204]);
+        V t74 = (V)vstr_eq(t73, vow_s[1214]);
         V t75 = t74;
         if (t74) {
             V t76 = l_lead;
@@ -84199,7 +84491,7 @@ static V f_format_source(V l_src) {
             V t84 = vadd(t83, (V)INT64_C(1));
             V t85 = vlist_get(t82, t84);
             V t86 = VP(t85)[1];
-            V t87 = (V)vstr_eq(t86, vow_s[1165]);
+            V t87 = (V)vstr_eq(t86, vow_s[1175]);
             t81 = t87;
         }
         V t88 = t81;
@@ -84239,7 +84531,7 @@ static V f_format_source(V l_src) {
         V t106 = t104;
         if (t104) {
             V t107 = l_first;
-            V t108 = (V)vstr_eq(t107, vow_s[1161]);
+            V t108 = (V)vstr_eq(t107, vow_s[1171]);
             t106 = t108;
         }
         V t109 = t106;
@@ -84262,20 +84554,20 @@ static V f_format_source(V l_src) {
             V t118 = l_toks;
             V t119 = vlist_get(t118, (V)INT64_C(1));
             V t120 = VP(t119)[0];
-            V t121 = (V)vstr_eq(t120, vow_s[1147]);
+            V t121 = (V)vstr_eq(t120, vow_s[1157]);
             t117 = t121;
         }
         V t122 = t117;
         if (t117) {
             V t123 = vlist_empty(1);
-            vdup(vow_s[1216]);
-            t123 = vlist_push(t123, vow_s[1216]);
-            vdup(vow_s[1218]);
-            t123 = vlist_push(t123, vow_s[1218]);
-            vdup(vow_s[1220]);
-            t123 = vlist_push(t123, vow_s[1220]);
-            vdup(vow_s[1221]);
-            t123 = vlist_push(t123, vow_s[1221]);
+            vdup(vow_s[1226]);
+            t123 = vlist_push(t123, vow_s[1226]);
+            vdup(vow_s[1228]);
+            t123 = vlist_push(t123, vow_s[1228]);
+            vdup(vow_s[1230]);
+            t123 = vlist_push(t123, vow_s[1230]);
+            vdup(vow_s[1231]);
+            t123 = vlist_push(t123, vow_s[1231]);
             V t124 = l_first;
             V t125 = f_contains_str(t123, t124);
             t122 = t125;
@@ -84293,7 +84585,7 @@ static V f_format_source(V l_src) {
         if (!t130) {
             V t131 = l_open;
             V t132 = f_last_of(t131);
-            V t133 = (V)vstr_eq(t132, vow_s[1775]);
+            V t133 = (V)vstr_eq(t132, vow_s[1791]);
             t130 = t133;
             vdrop(t132);
         }
@@ -84324,14 +84616,14 @@ static V f_format_source(V l_src) {
             V t144 = t143;
             if (t143) {
                 V t145 = vlist_empty(1);
-                vdup(vow_s[1161]);
-                t145 = vlist_push(t145, vow_s[1161]);
-                vdup(vow_s[1029]);
-                t145 = vlist_push(t145, vow_s[1029]);
-                vdup(vow_s[1027]);
-                t145 = vlist_push(t145, vow_s[1027]);
-                vdup(vow_s[1230]);
-                t145 = vlist_push(t145, vow_s[1230]);
+                vdup(vow_s[1171]);
+                t145 = vlist_push(t145, vow_s[1171]);
+                vdup(vow_s[1038]);
+                t145 = vlist_push(t145, vow_s[1038]);
+                vdup(vow_s[1036]);
+                t145 = vlist_push(t145, vow_s[1036]);
+                vdup(vow_s[1240]);
+                t145 = vlist_push(t145, vow_s[1240]);
                 V t146 = l_first;
                 V t147 = f_contains_str(t145, t146);
                 t144 = t147;
@@ -84347,16 +84639,16 @@ static V f_format_source(V l_src) {
             V t151 = t150;
             if (t150) {
                 V t152 = vlist_empty(1);
-                vdup(vow_s[1211]);
-                t152 = vlist_push(t152, vow_s[1211]);
-                vdup(vow_s[1212]);
-                t152 = vlist_push(t152, vow_s[1212]);
-                vdup(vow_s[1238]);
-                t152 = vlist_push(t152, vow_s[1238]);
-                vdup(vow_s[1213]);
-                t152 = vlist_push(t152, vow_s[1213]);
-                vdup(vow_s[1209]);
-                t152 = vlist_push(t152, vow_s[1209]);
+                vdup(vow_s[1221]);
+                t152 = vlist_push(t152, vow_s[1221]);
+                vdup(vow_s[1222]);
+                t152 = vlist_push(t152, vow_s[1222]);
+                vdup(vow_s[1248]);
+                t152 = vlist_push(t152, vow_s[1248]);
+                vdup(vow_s[1223]);
+                t152 = vlist_push(t152, vow_s[1223]);
+                vdup(vow_s[1219]);
+                t152 = vlist_push(t152, vow_s[1219]);
                 V t153 = l_first;
                 V t154 = f_contains_str(t152, t153);
                 t151 = t154;
@@ -84381,7 +84673,7 @@ static V f_format_source(V l_src) {
         V t161 = t160;
         if (t160) {
             V t162 = l_first;
-            V t163 = (V)vstr_eq(t162, vow_s[1161]);
+            V t163 = (V)vstr_eq(t162, vow_s[1171]);
             t161 = t163;
         }
         if (t161) {
@@ -84452,20 +84744,20 @@ static V f_format_source(V l_src) {
             V t199 = t198;
             if (t198) {
                 V t200 = vlist_empty(1);
-                vdup(vow_s[1165]);
-                t200 = vlist_push(t200, vow_s[1165]);
+                vdup(vow_s[1175]);
+                t200 = vlist_push(t200, vow_s[1175]);
                 vdup(vow_s[176]);
                 t200 = vlist_push(t200, vow_s[176]);
-                vdup(vow_s[1027]);
-                t200 = vlist_push(t200, vow_s[1027]);
+                vdup(vow_s[1036]);
+                t200 = vlist_push(t200, vow_s[1036]);
+                vdup(vow_s[1250]);
+                t200 = vlist_push(t200, vow_s[1250]);
+                vdup(vow_s[1251]);
+                t200 = vlist_push(t200, vow_s[1251]);
+                vdup(vow_s[1252]);
+                t200 = vlist_push(t200, vow_s[1252]);
                 vdup(vow_s[1240]);
                 t200 = vlist_push(t200, vow_s[1240]);
-                vdup(vow_s[1241]);
-                t200 = vlist_push(t200, vow_s[1241]);
-                vdup(vow_s[1242]);
-                t200 = vlist_push(t200, vow_s[1242]);
-                vdup(vow_s[1230]);
-                t200 = vlist_push(t200, vow_s[1230]);
                 V t201 = l_first;
                 V t202 = f_contains_str(t200, t201);
                 t199 = t202;
@@ -84481,10 +84773,10 @@ static V f_format_source(V l_src) {
         V t206 = t205;
         if (t205) {
             V t207 = vlist_empty(1);
-            vdup(vow_s[1027]);
-            t207 = vlist_push(t207, vow_s[1027]);
-            vdup(vow_s[1230]);
-            t207 = vlist_push(t207, vow_s[1230]);
+            vdup(vow_s[1036]);
+            t207 = vlist_push(t207, vow_s[1036]);
+            vdup(vow_s[1240]);
+            t207 = vlist_push(t207, vow_s[1240]);
             V t208 = l_first;
             V t209 = f_contains_str(t207, t208);
             t206 = t209;
@@ -84506,7 +84798,7 @@ static V f_format_source(V l_src) {
                 V t215 = l_i;
                 V t216 = p_toks[VI(t215)];
                 V t217 = VP(t216)[0];
-                V t218 = (V)vstr_eq(t217, vow_s[1770]);
+                V t218 = (V)vstr_eq(t217, vow_s[1786]);
                 if (t218) {
                     vdrop(l_t);
                     continue;
@@ -84515,8 +84807,8 @@ static V f_format_source(V l_src) {
                     V t220 = vlist_empty(1);
                     vdup(vow_s[155]);
                     t220 = vlist_push(t220, vow_s[155]);
-                    vdup(vow_s[1008]);
-                    t220 = vlist_push(t220, vow_s[1008]);
+                    vdup(vow_s[1017]);
+                    t220 = vlist_push(t220, vow_s[1017]);
                     vdup(vow_s[277]);
                     t220 = vlist_push(t220, vow_s[277]);
                     V t221 = l_t;
@@ -84568,9 +84860,9 @@ static V f_format_source(V l_src) {
                             V t241 = l_lvl;
                             V t242 = vadd(t241, (V)INT64_C(1));
                             l_lvl = t242;
-                            vdup(vow_s[1776]);
+                            vdup(vow_s[1792]);
                             vdrop(l_now);
-                            l_now = vow_s[1776];
+                            l_now = vow_s[1792];
                             goto done_t238;
                         }
                         V t243 = l_t;
@@ -84578,18 +84870,18 @@ static V f_format_source(V l_src) {
                         V t245 = t244;
                         if (!t245) {
                             V t246 = l_t;
-                            V t247 = (V)vstr_eq(t246, vow_s[1242]);
+                            V t247 = (V)vstr_eq(t246, vow_s[1252]);
                             t245 = t247;
                         }
                         V t248 = t245;
                         if (t245) {
                             V t249 = l_after;
-                            V t250 = (V)!vstr_eq(t249, vow_s[1161]);
+                            V t250 = (V)!vstr_eq(t249, vow_s[1171]);
                             t248 = t250;
                         }
                         if (t248) {
                             V t251 = l_after;
-                            V t252 = (V)vstr_eq(t251, vow_s[1776]);
+                            V t252 = (V)vstr_eq(t251, vow_s[1792]);
                             V t253 = t252;
                             if (!t253) {
                                 V t254 = l_i;
@@ -84604,7 +84896,7 @@ static V f_format_source(V l_src) {
                                 V t260 = t257;
                                 if (t257) {
                                     V t261 = l_top;
-                                    V t262 = (V)!vstr_eq(t261, vow_s[1777]);
+                                    V t262 = (V)!vstr_eq(t261, vow_s[1793]);
                                     t260 = t262;
                                 }
                                 t253 = t260;
@@ -84612,19 +84904,19 @@ static V f_format_source(V l_src) {
                             V l_stmt = t253;
                             {
                                 V t264 = l_t;
-                                V t265 = (V)vstr_eq(t264, vow_s[1242]);
+                                V t265 = (V)vstr_eq(t264, vow_s[1252]);
                                 if (t265) {
                                     V t266 = l_lvl;
                                     V t267 = vadd(t266, (V)INT64_C(1));
                                     l_lvl = t267;
                                     V t268 = l_stmt;
                                     if (t268) {
-                                        vdup(vow_s[1242]);
-                                        V t269 = vlist_push(l_open, vow_s[1242]);
+                                        vdup(vow_s[1252]);
+                                        V t269 = vlist_push(l_open, vow_s[1252]);
                                         l_open = t269;
                                     } else {
-                                        vdup(vow_s[1777]);
-                                        V t270 = vlist_push(l_open, vow_s[1777]);
+                                        vdup(vow_s[1793]);
+                                        V t270 = vlist_push(l_open, vow_s[1793]);
                                         l_open = t270;
                                     }
                                     goto done_t263;
@@ -84636,50 +84928,50 @@ static V f_format_source(V l_src) {
                                     l_waiting = t272;
                                     goto done_t263;
                                 }
-                                vdup(vow_s[1775]);
-                                V t273 = vlist_push(l_waiting, vow_s[1775]);
+                                vdup(vow_s[1791]);
+                                V t273 = vlist_push(l_waiting, vow_s[1791]);
                                 l_waiting = t273;
-                                vdup(vow_s[1775]);
-                                V t274 = vlist_push(l_open, vow_s[1775]);
+                                vdup(vow_s[1791]);
+                                V t274 = vlist_push(l_open, vow_s[1791]);
                                 l_open = t274;
                             }
                             done_t263: ;
                             goto done_t238;
                         }
                         V t275 = l_t;
-                        V t276 = (V)vstr_eq(t275, vow_s[1027]);
+                        V t276 = (V)vstr_eq(t275, vow_s[1036]);
                         if (t276) {
                             V t277 = l_top;
-                            V t278 = (V)vstr_eq(t277, vow_s[1775]);
+                            V t278 = (V)vstr_eq(t277, vow_s[1791]);
                             if (t278) {
-                                vdup(vow_s[1778]);
-                                V t279 = vlist_push(l_waiting, vow_s[1778]);
+                                vdup(vow_s[1794]);
+                                V t279 = vlist_push(l_waiting, vow_s[1794]);
                                 l_waiting = t279;
                             } else {
-                                vdup(vow_s[1027]);
-                                V t280 = vlist_push(l_waiting, vow_s[1027]);
+                                vdup(vow_s[1036]);
+                                V t280 = vlist_push(l_waiting, vow_s[1036]);
                                 l_waiting = t280;
                             }
                             goto done_t238;
                         }
                         V t281 = l_t;
-                        V t282 = (V)vstr_eq(t281, vow_s[1230]);
+                        V t282 = (V)vstr_eq(t281, vow_s[1240]);
                         if (t282) {
                             V t283 = l_top;
-                            V t284 = (V)vstr_eq(t283, vow_s[1777]);
+                            V t284 = (V)vstr_eq(t283, vow_s[1793]);
                             if (t284) {
-                                vdup(vow_s[1779]);
-                                V t285 = vlist_push(l_waiting, vow_s[1779]);
+                                vdup(vow_s[1795]);
+                                V t285 = vlist_push(l_waiting, vow_s[1795]);
                                 l_waiting = t285;
                             } else {
-                                vdup(vow_s[1230]);
-                                V t286 = vlist_push(l_waiting, vow_s[1230]);
+                                vdup(vow_s[1240]);
+                                V t286 = vlist_push(l_waiting, vow_s[1240]);
                                 l_waiting = t286;
                             }
                             goto done_t238;
                         }
                         V t287 = l_t;
-                        V t288 = (V)vstr_eq(t287, vow_s[1247]);
+                        V t288 = (V)vstr_eq(t287, vow_s[1257]);
                         if (t288) {
                             V t289 = l_waiting;
                             V t290 = f_last_of(t289);
@@ -84688,9 +84980,9 @@ static V f_format_source(V l_src) {
                             V t292 = f_drop_last(t291);
                             vdrop(l_waiting);
                             l_waiting = t292;
-                            vdup(vow_s[1776]);
+                            vdup(vow_s[1792]);
                             vdrop(l_now);
-                            l_now = vow_s[1776];
+                            l_now = vow_s[1792];
                             {
                                 V t294 = l_w;
                                 V t295 = (V)vstr_eq(t294, vow_s[176]);
@@ -84715,23 +85007,23 @@ static V f_format_source(V l_src) {
                                     goto done_t293;
                                 }
                                 V t305 = l_w;
-                                V t306 = (V)vstr_eq(t305, vow_s[1775]);
+                                V t306 = (V)vstr_eq(t305, vow_s[1791]);
                                 V t307 = t306;
                                 if (!t307) {
                                     V t308 = l_w;
-                                    V t309 = (V)vstr_eq(t308, vow_s[1778]);
+                                    V t309 = (V)vstr_eq(t308, vow_s[1794]);
                                     t307 = t309;
                                 }
                                 V t310 = t307;
                                 if (!t310) {
                                     V t311 = l_w;
-                                    V t312 = (V)vstr_eq(t311, vow_s[1779]);
+                                    V t312 = (V)vstr_eq(t311, vow_s[1795]);
                                     t310 = t312;
                                 }
                                 if (t310) {
-                                    vdup(vow_s[1780]);
+                                    vdup(vow_s[1796]);
                                     vdrop(l_now);
-                                    l_now = vow_s[1780];
+                                    l_now = vow_s[1796];
                                     goto done_t293;
                                 }
                             }
@@ -84740,30 +85032,30 @@ static V f_format_source(V l_src) {
                             goto done_t238;
                         }
                         V t313 = l_t;
-                        V t314 = (V)vstr_eq(t313, vow_s[1029]);
+                        V t314 = (V)vstr_eq(t313, vow_s[1038]);
                         if (t314) {
-                            vdup(vow_s[1776]);
+                            vdup(vow_s[1792]);
                             vdrop(l_now);
-                            l_now = vow_s[1776];
+                            l_now = vow_s[1792];
                             {
                                 V t316 = l_top;
-                                V t317 = (V)vstr_eq(t316, vow_s[1775]);
+                                V t317 = (V)vstr_eq(t316, vow_s[1791]);
                                 if (t317) {
                                     V t318 = l_open;
                                     V t319 = f_drop_last(t318);
                                     vdrop(l_open);
                                     l_open = t319;
-                                    vdup(vow_s[1780]);
+                                    vdup(vow_s[1796]);
                                     vdrop(l_now);
-                                    l_now = vow_s[1780];
+                                    l_now = vow_s[1796];
                                     goto done_t315;
                                 }
                                 V t320 = l_top;
-                                V t321 = (V)vstr_eq(t320, vow_s[1777]);
+                                V t321 = (V)vstr_eq(t320, vow_s[1793]);
                                 if (t321) {
-                                    vdup(vow_s[1780]);
+                                    vdup(vow_s[1796]);
                                     vdrop(l_now);
-                                    l_now = vow_s[1780];
+                                    l_now = vow_s[1796];
                                     goto done_t315;
                                 }
                             }
@@ -84771,7 +85063,7 @@ static V f_format_source(V l_src) {
                             goto done_t238;
                         }
                         V t322 = l_t;
-                        V t323 = (V)vstr_eq(t322, vow_s[1161]);
+                        V t323 = (V)vstr_eq(t322, vow_s[1171]);
                         V t324 = t323;
                         if (t323) {
                             V t325 = l_extern_end;
@@ -84782,9 +85074,9 @@ static V f_format_source(V l_src) {
                             V t327 = l_lvl;
                             V t328 = vsub(t327, (V)INT64_C(1));
                             l_lvl = t328;
-                            vdup(vow_s[1161]);
+                            vdup(vow_s[1171]);
                             vdrop(l_now);
-                            l_now = vow_s[1161];
+                            l_now = vow_s[1171];
                             V t329 = l_i;
                             V t330 = vadd(t329, (V)INT64_C(1));
                             V t331 = l_toks;
@@ -84796,14 +85088,14 @@ static V f_format_source(V l_src) {
                                 V t336 = vadd(t335, (V)INT64_C(1));
                                 V t337 = p_toks[VI(t336)];
                                 V t338 = VP(t337)[1];
-                                V t339 = (V)vstr_eq(t338, vow_s[1242]);
+                                V t339 = (V)vstr_eq(t338, vow_s[1252]);
                                 t334 = t339;
                             }
                             if (t334) {
                                 for (;;) {
                                     V t340 = l_open;
                                     V t341 = f_last_of(t340);
-                                    V t342 = (V)vstr_eq(t341, vow_s[1775]);
+                                    V t342 = (V)vstr_eq(t341, vow_s[1791]);
                                     vdrop(t341);
                                     if (!t342) break;
                                     V t343 = l_open;
@@ -84826,8 +85118,8 @@ static V f_format_source(V l_src) {
                             V t351 = vlist_empty(1);
                             vdup(vow_s[513]);
                             t351 = vlist_push(t351, vow_s[513]);
-                            vdup(vow_s[768]);
-                            t351 = vlist_push(t351, vow_s[768]);
+                            vdup(vow_s[775]);
+                            t351 = vlist_push(t351, vow_s[775]);
                             V t352 = l_t;
                             V t353 = f_contains_str(t351, t352);
                             t350 = t353;
@@ -84860,7 +85152,7 @@ static V f_format_source(V l_src) {
         V l_last = t361;
         V t362 = l_last;
         V t363 = VP(t362)[0];
-        V t364 = (V)vstr_eq(t363, vow_s[1770]);
+        V t364 = (V)vstr_eq(t363, vow_s[1786]);
         V t365 = t364;
         if (t364) {
             V t366 = l_toks;
@@ -84882,7 +85174,7 @@ static V f_format_source(V l_src) {
         V t375 = t374;
         if (t374) {
             V t376 = l_first;
-            V t377 = (V)vstr_eq(t376, vow_s[1161]);
+            V t377 = (V)vstr_eq(t376, vow_s[1171]);
             t375 = t377;
         }
         V t378 = t375;
@@ -84930,10 +85222,10 @@ static V f_format_source(V l_src) {
         t385 = vlist_push(t385, vow_s[356]);
         vdup(vow_s[357]);
         t385 = vlist_push(t385, vow_s[357]);
-        vdup(vow_s[1174]);
-        t385 = vlist_push(t385, vow_s[1174]);
-        vdup(vow_s[1208]);
-        t385 = vlist_push(t385, vow_s[1208]);
+        vdup(vow_s[1184]);
+        t385 = vlist_push(t385, vow_s[1184]);
+        vdup(vow_s[1218]);
+        t385 = vlist_push(t385, vow_s[1218]);
         vdup(vow_s[446]);
         t385 = vlist_push(t385, vow_s[446]);
         vdup(vow_s[447]);
@@ -84943,7 +85235,7 @@ static V f_format_source(V l_src) {
         V l_ops = t385;
         V t386 = l_last;
         V t387 = VP(t386)[0];
-        V t388 = (V)!vstr_eq(t387, vow_s[1770]);
+        V t388 = (V)!vstr_eq(t387, vow_s[1786]);
         V t389 = t388;
         if (t388) {
             V t390 = l_ops;
@@ -84961,7 +85253,7 @@ static V f_format_source(V l_src) {
         }
         l_trailing_op = t394;
         V t398 = l_after;
-        V t399 = (V)vstr_eq(t398, vow_s[1780]);
+        V t399 = (V)vstr_eq(t398, vow_s[1796]);
         if (t399) {
             l_trailing_op = 1;
         }
@@ -85138,7 +85430,7 @@ static V f_comments_of(V l_src) {
             V l_t = VB(VL(t8)->buf)->items[t9];
             V t10 = l_t;
             V t11 = VP(t10)[0];
-            V t12 = (V)vstr_eq(t11, vow_s[1770]);
+            V t12 = (V)vstr_eq(t11, vow_s[1786]);
             if (t12) {
                 V t13 = l_t;
                 V t14 = VP(t13)[1];
@@ -85188,8 +85480,8 @@ static V f_same_strings(V l_a, V l_b) {
 }
 
 static V f_runtime_header(void) {
-    vdup(vow_s[1781]);
-    V t1 = vstr_append_n(vow_s[1781], 5, (V[]){vow_s[1782], vow_s[1783], vow_s[1784], vow_s[1785], vow_s[1786]});
+    vdup(vow_s[1797]);
+    V t1 = vstr_append_n(vow_s[1797], 5, (V[]){vow_s[1798], vow_s[1799], vow_s[1800], vow_s[1801], vow_s[1802]});
     return t1;
     return 0;
 }

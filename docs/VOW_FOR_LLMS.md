@@ -203,7 +203,7 @@ end fn main
 ```
 
 Built-ins: `len push set_at slice join to_str int_to_str str_to_int char insert lookup
-remove has keys hash panic value_or is_some is_none`; floats: `int_to_float float_to_int float_to_str
+remove has keys hash panic value_or is_some is_none checked_add checked_sub checked_mul`; floats: `int_to_float float_to_int float_to_str
 float_to_fixed str_to_float floor ceil round sqrt abs_float is_nan exp ln sin cos tan
 asin acos atan atan2 pow_float`; and those with an effect:
 
@@ -228,6 +228,7 @@ the site); what follows is what to reach for.
 | Module | Import | Contents |
 |---|---|---|
 | `std/text.vow` | merged or by name | `find find_byte find_last_byte contains starts_with ends_with starts_at split lines trim trim_start trim_end replace repeat pad_start pad_end to_lower to_upper compare is_digit is_alpha is_alnum is_space`; by a set of bytes: `has_byte find_any skip_any skip_to_any trim_any trim_start_any trim_end_any split_any fields fields_any`; numbers as text: `pad_int decimal parse_decimal` |
+| `std/lines.vow` | merged or by name | `next_line(s: text, from: at) -> (line: String, next: Int)`: the lines of a long text one at a time, with no list of them (`var at = 0`, `while at < len(text) invariant (0 <= at) and (at <= len(text)) do`, `let (line, next) = next_line(s: text, from: at)`, `set at = next`) |
 | `std/list.vow` | merged or by name | `sort sort_by sort_order merge is_sorted binary_search reversed filled range includes index_of count_of min_of max_of sum` |
 | `std/math.vow` | merged or by name | `min max abs sign clamp pow gcd isqrt` (on `Int`; all usable in contracts) |
 | `std/path.vow` | merged or by name | `join_path base_name dir_name extension stem parts normalize is_absolute` |
@@ -658,6 +659,14 @@ find out whether a failed proof is a wrong contract or a missing fact. Arithmeti
 written in a specification is checked exactly (in 128 bits), so state contracts the
 mathematical way, as in `ensures (result * 2) <= (lo + hi)`, even where the code must
 avoid the overflow.
+
+**Arithmetic on numbers you do not control.** `+`, `-` and `*` panic when the result
+is past 64 bits, and nothing proves that they will not. Where the numbers come from a
+file or a user and the program must not stop, use `checked_add(a: x, b: y)`,
+`checked_sub` or `checked_mul`: each gives an `Option<Int>`, `None` for an overflow.
+`set sum = try checked_add(a: sum, b: amount)` in a function that returns an `Option`,
+or a `match` that reports the line. The verifier knows that the `Some` holds exactly
+`x + y`, so what is proved of the sum is proved of it.
 
 ## 6. Idioms
 

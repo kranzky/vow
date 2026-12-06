@@ -8,6 +8,7 @@ in the proof store), and its contract is what your own proofs may rely on.
 | Module | What it is for | Import it |
 |---|---|---|
 | `std/text.vow` | searching, splitting, trimming and building strings | merged, or by name |
+| `std/lines.vow` | the lines of a text, one at a time | merged, or by name |
 | `std/list.vow` | sorting, searching and building lists | merged, or by name |
 | `std/math.vow` | `min`, `max`, `abs`, `clamp`, `pow`, `gcd`, `isqrt` on `Int` | merged, or by name |
 | `std/path.vow` | the parts of a file path | merged, or by name |
@@ -50,7 +51,7 @@ so a caller that tests `starts_with(s: line, p: "# ")` learns the bounds and the
 | `find_byte(s: s, c: c, from: i)`, `find_last_byte(s: s, c: c)` | `-1` or an in-bounds index holding `c`; `-1` means absent |
 | `contains(s: s, p: p) -> Bool` | true implies an occurrence exists; false means `p` occurs at no index |
 | `split(s: s, sep: c) -> List<String>` | at least one piece; no piece contains `sep` |
-| `lines(s) -> List<String>` | handles `\n` and `\r\n`; no line contains `\n` |
+| `lines(s) -> List<String>` | handles `\n` and `\r\n`; no line contains `\n`. For a long text, `next_line` of `std/lines.vow` gives the same lines without the list |
 | `trim(s)`, `trim_start(s)`, `trim_end(s)` | no longer than `s`; no surrounding space |
 | `has_byte(s: set, c: c) -> Bool` | transparent: whether the byte `c` occurs in `set` |
 | `find_any(s: s, of: set, from: i) -> Int` | `-1`, or an index `>= from` whose byte is one of `set`; `-1` means none at or after `from` |
@@ -87,6 +88,29 @@ let word = slice(of: line, from: from, to: to)         // in bounds: from <= to 
 
 Money and other exact amounts are `Int`s of the smallest unit (cents), read with
 `parse_decimal` and written with `decimal`; a `Float` cannot hold `0.10` exactly.
+
+## std/lines.vow
+
+`import "std/lines.vow"`. `lines` of `std/text.vow` makes a list of every line, which
+for a long text is as much memory again as the text. `next_line` gives one line, and
+where the line after it starts:
+
+```
+var at = 0
+while at < len(text) invariant (0 <= at) and (at <= len(text)) do
+  let (line, next) = next_line(s: text, from: at)
+  set at = next
+  ...                       // `continue` is safe here: `at` has moved on
+end while
+```
+
+| Function | What its contract tells you |
+|---|---|
+| `next_line(s: s, from: i) -> (line: String, next: Int)` | requires `0 <= i <= len(s)`. `line` is the line that starts at `i`, without its `\n` or `\r\n`, and has no `\n` in it; `i <= next <= len(s)`, and `i < next` while `i < len(s)`, so the loop above ends and its invariant holds; `len(line) <= next - i` |
+
+The lines are those of `lines(s)`: a final line ending does not start another line, so
+the loop runs once for `"a\n"` and not at all for `""`. With `decreases len(text) - at`
+the loop is proved to end.
 
 ## std/list.vow
 

@@ -27,7 +27,7 @@ RUST_VOWC = bootstrap/target/release/vowc
 export VOW_CACHE ?= $(CURDIR)/build/cache
 # The standard library modules (std/<name>.vow), each embedded in the compiler as
 # compiler/std_<name>.vow (see std_source in compiler/load.vow).
-STD = text json list math path flags time random csv sets fs
+STD = text json list math path flags time random csv sets fs lines
 
 # A recipe that fails does not leave its target behind, half written and newer than
 # its sources (an empty compiler/runtime_h.vow, when Z3 is missing).

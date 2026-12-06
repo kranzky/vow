@@ -85,6 +85,7 @@ verifier can use ([`docs/STDLIB.md`](docs/STDLIB.md) lists them all):
 | `std/time.vow` | dates and times: `from_ms` and `to_ms` are proved to undo each other |
 | `std/random.vow` | random numbers from a seed, the same on every machine |
 | `std/sets.vow` | sets of `Int`s or `String`s |
+| `std/lines.vow` | the lines of a long text, one at a time |
 | `std/fs.vow` | files, as `Result`s that say why an operation failed |
 
 Any file can be imported as a module (`import "geo.vow" as geo`, then `geo.dist(...)`)

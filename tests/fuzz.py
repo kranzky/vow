@@ -53,7 +53,7 @@ COMPILER_INPUTS = ["tests/run/features.vow", "tests/run/modules.vow", "examples/
                    "examples/bsearch.vow", "tests/run/termination.vow"]
 # Generated from other files: mutating them would only mutate a string.
 GENERATED = {"compiler/runtime_h.vow"} | {"compiler/std_%s.vow" % m for m in
-             ("text", "json", "list", "math", "path", "flags", "time", "random", "csv", "sets", "fs")}
+             ("text", "json", "list", "math", "path", "flags", "time", "random", "csv", "sets", "fs", "lines")}
 
 # Panics that a verified program can never reach: reaching one is a soundness bug.
 BUG_MESSAGES = [

@@ -975,6 +975,20 @@ fn runtime_header() -> String do
     "    return vsome((V)v, 0);\n" ++
     "}\n" ++
     "\n" ++
+    "// a + b, a - b and a * b where that is an Int, and None where it would overflow.\n" ++
+    "static V vchecked_add(V a, V b) {\n" ++
+    "    int64_t r;\n" ++
+    "    return __builtin_add_overflow(VI(a), VI(b), &r) ? vnone() : vsome((V)r, 0);\n" ++
+    "}\n" ++
+    "static V vchecked_sub(V a, V b) {\n" ++
+    "    int64_t r;\n" ++
+    "    return __builtin_sub_overflow(VI(a), VI(b), &r) ? vnone() : vsome((V)r, 0);\n" ++
+    "}\n" ++
+    "static V vchecked_mul(V a, V b) {\n" ++
+    "    int64_t r;\n" ++
+    "    return __builtin_mul_overflow(VI(a), VI(b), &r) ? vnone() : vsome((V)r, 0);\n" ++
+    "}\n" ++
+    "\n" ++
     "// ---- lists ----\n" ++
     "\n" ++
     "static V vbuf_new(int64_t cap, int heap) {\n" ++
@@ -986,8 +1000,8 @@ fn runtime_header() -> String do
     "}\n" ++
     "\n" ++
     "static V vlist_make(int64_t len, V buf, int heap) {\n" ++
-    "    V l = vow_obj(VK_LIST, (uint8_t)heap, 0, 0, sizeof(VList));\n" ++
-    "    VL(l)->len = len;\n" ++
+    "    V l = vow_obj(VK_LIST, (uint8_t)heap, 0, 0, sizeof(VList));\n") ++
+    ("    VL(l)->len = len;\n" ++
     "    VL(l)->buf = buf;\n" ++
     "    return l;\n" ++
     "}\n" ++
@@ -1000,8 +1014,8 @@ fn runtime_header() -> String do
     "// are, and whether they may be changed where they are, which is so when nothing else\n" ++
     "// refers to the list or to its buffer.\n" ++
     "static inline V *vlist_items(V l) {\n" ++
-    "    V b = VL(l)->buf;\n") ++
-    ("    return b ? VB(b)->items : NULL;\n" ++
+    "    V b = VL(l)->buf;\n" ++
+    "    return b ? VB(b)->items : NULL;\n" ++
     "}\n" ++
     "\n" ++
     "static inline int vlist_owned(V l) {\n" ++
@@ -1186,8 +1200,8 @@ fn runtime_header() -> String do
     "    char *p = VS(s)->data;\n" ++
     "    for (int64_t i = 0; i < k; i++) {\n" ++
     "        if (i) {\n" ++
-    "            memcpy(p, VS(sep)->data, (size_t)VS(sep)->len);\n" ++
-    "            p += VS(sep)->len;\n" ++
+    "            memcpy(p, VS(sep)->data, (size_t)VS(sep)->len);\n") ++
+    ("            p += VS(sep)->len;\n" ++
     "        }\n" ++
     "        V x = VB(VL(parts)->buf)->items[i];\n" ++
     "        memcpy(p, VS(x)->data, (size_t)VS(x)->len);\n" ++
@@ -1200,8 +1214,8 @@ fn runtime_header() -> String do
     "// ---- maps ----\n" ++
     "\n" ++
     "static inline int64_t vn_h(V n) { return n ? VN(n)->height : 0; }\n" ++
-    "static inline int64_t vn_s(V n) { return n ? VN(n)->size : 0; }\n") ++
-    ("\n" ++
+    "static inline int64_t vn_s(V n) { return n ? VN(n)->size : 0; }\n" ++
+    "\n" ++
     "static int vkey_cmp(V a, V b, int flags) {\n" ++
     "    if (flags & VN_STR_KEYS) return vstr_cmp(a, b);\n" ++
     "    return VI(a) < VI(b) ? -1 : (VI(a) > VI(b) ? 1 : 0);\n" ++
@@ -1386,8 +1400,8 @@ fn runtime_header() -> String do
     "    acc = vn_keys(VN(n)->left, acc, flags);\n" ++
     "    V k = VN(n)->key;\n" ++
     "    acc = vlist_push(acc, (flags & VN_KEY_HEAP) ? vdup(k) : k);\n" ++
-    "    return vn_keys(VN(n)->right, acc, flags);\n" ++
-    "}\n" ++
+    "    return vn_keys(VN(n)->right, acc, flags);\n") ++
+    ("}\n" ++
     "\n" ++
     "static V vmap_keys(V m, int flags) { return vn_keys(m, vlist_empty(flags & VN_KEY_HEAP), flags); }\n" ++
     "\n" ++
@@ -1400,8 +1414,8 @@ fn runtime_header() -> String do
     "    if (flags & VN_STR_KEYS) {\n" ++
     "        h = 14695981039346656037ull;\n" ++
     "        for (int64_t i = 0; i < VS(k)->len; i++) {\n" ++
-    "            h ^= (unsigned char)VS(k)->data[i];\n") ++
-    ("            h *= 1099511628211ull;\n" ++
+    "            h ^= (unsigned char)VS(k)->data[i];\n" ++
+    "            h *= 1099511628211ull;\n" ++
     "        }\n" ++
     "    } else {\n" ++
     "        h = k;\n" ++
@@ -1586,8 +1600,8 @@ fn runtime_header() -> String do
     "    free(ks);\n" ++
     "    return l;\n" ++
     "}\n" ++
-    "\n" ++
-    "// ---- effects (all borrow their arguments) ----\n" ++
+    "\n") ++
+    ("// ---- effects (all borrow their arguments) ----\n" ++
     "\n" ++
     "static int vow_argc;\n" ++
     "static char **vow_argv;\n" ++
@@ -1600,8 +1614,8 @@ fn runtime_header() -> String do
     "// and ends the program as it would without the handler.\n" ++
     "static char vow_fault_stack[65536];\n" ++
     "static char *vow_stack_top;\n" ++
-    "static size_t vow_stack_limit;\n") ++
-    ("// Set while standard output is being written to: flushing it then could deadlock.\n" ++
+    "static size_t vow_stack_limit;\n" ++
+    "// Set while standard output is being written to: flushing it then could deadlock.\n" ++
     "static volatile sig_atomic_t vow_stdout_busy;\n" ++
     "\n" ++
     "static void vow_on_fault(int sig, siginfo_t *si, void *context) {\n" ++
@@ -1786,8 +1800,8 @@ fn runtime_header() -> String do
     "\n" ++
     "static int vow_name_cmp(const void *a, const void *b) { return vstr_cmp(*(const V *)a, *(const V *)b); }\n" ++
     "\n" ++
-    "// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\n" ++
-    "static V vlist_dir(V path) {\n" ++
+    "// list_dir(path): the names in a directory, sorted, without \".\" and \"..\".\n") ++
+    ("static V vlist_dir(V path) {\n" ++
     "    const char *p = vow_cpath(path);\n" ++
     "    if (!p) return vnone();\n" ++
     "    DIR *d = opendir(p);\n" ++
@@ -1800,8 +1814,8 @@ fn runtime_header() -> String do
     "    struct dirent *e;\n" ++
     "    while ((e = readdir(d)) != 0) {\n" ++
     "        if (strcmp(e->d_name, \".\") == 0 || strcmp(e->d_name, \"..\") == 0) continue;\n" ++
-    "        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\n") ++
-    ("        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\n" ++
+    "        if (n == cap) names = (V *)vow_xrealloc(names, sizeof(V) * (size_t)(cap *= 2));\n" ++
+    "        names[n++] = vstr_new(e->d_name, (int64_t)strlen(e->d_name));\n" ++
     "    }\n" ++
     "    closedir(d);\n" ++
     "    qsort(names, (size_t)n, sizeof(V), vow_name_cmp);\n" ++
@@ -1986,8 +2000,8 @@ fn runtime_header() -> String do
     "    if (vow_random_pos + 8 > sizeof vow_random_buf) {\n" ++
     "        vow_random_fill(vow_random_buf, sizeof vow_random_buf);\n" ++
     "        vow_random_pos = 0;\n" ++
-    "    }\n" ++
-    "    uint64_t r;\n" ++
+    "    }\n") ++
+    ("    uint64_t r;\n" ++
     "    memcpy(&r, vow_random_buf + vow_random_pos, 8);\n" ++
     "    // A number is given out once: it does not stay in memory.\n" ++
     "    memset(vow_random_buf + vow_random_pos, 0, 8);\n" ++
@@ -2000,8 +2014,8 @@ fn runtime_header() -> String do
     "    VOW_REQUIRE(VI(n) > 0, \"random_below bound not above zero\");\n" ++
     "    uint64_t bound = (uint64_t)VI(n);\n" ++
     "    if (bound == 0) return 0;\n" ++
-    "    // Numbers below the threshold are left out, so that what remains is a whole number\n") ++
-    ("    // of ranges of size bound.\n" ++
+    "    // Numbers below the threshold are left out, so that what remains is a whole number\n" ++
+    "    // of ranges of size bound.\n" ++
     "    uint64_t threshold = (0 - bound) % bound;\n" ++
     "    for (;;) {\n" ++
     "        uint64_t r = vow_random_u64();\n" ++
@@ -2186,8 +2200,8 @@ fn runtime_header() -> String do
     "}\n" ++
     "\n" ++
     "// tcp_accept(listener): waits for a connection.\n" ++
-    "static V vtcp_accept(V listener) {\n" ++
-    "    vow_flush_stdout();\n" ++
+    "static V vtcp_accept(V listener) {\n") ++
+    ("    vow_flush_stdout();\n" ++
     "    VowSocket *k = vow_socket_of(listener, 2);\n" ++
     "    if (!k) {\n" ++
     "        vow_fail(\"the listener is closed\");\n" ++
@@ -2200,8 +2214,8 @@ fn runtime_header() -> String do
     "    if (fd < 0) {\n" ++
     "        vow_fail_errno();\n" ++
     "        return vnone();\n" ++
-    "    }\n") ++
-    ("#ifdef SO_NOSIGPIPE\n" ++
+    "    }\n" ++
+    "#ifdef SO_NOSIGPIPE\n" ++
     "    int one = 1;\n" ++
     "    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);\n" ++
     "#endif\n" ++
@@ -2386,8 +2400,8 @@ fn runtime_header() -> String do
     "    for (;;) {\n" ++
     "        fd_set fds;\n" ++
     "        FD_ZERO(&fds);\n" ++
-    "        FD_SET(0, &fds);\n" ++
-    "        struct timeval tv;\n" ++
+    "        FD_SET(0, &fds);\n") ++
+    ("        struct timeval tv;\n" ++
     "        tv.tv_sec = (time_t)(wait / 1000);\n" ++
     "        tv.tv_usec = (suseconds_t)((wait % 1000) * 1000);\n" ++
     "        int r = select(1, &fds, NULL, NULL, &tv);\n" ++
@@ -2400,8 +2414,8 @@ fn runtime_header() -> String do
     "static V vgetenv(V name) {\n" ++
     "    const char *v = getenv(VS(name)->data);\n" ++
     "    if (!v) return vnone();\n" ++
-    "    return vsome(vstr_new(v, (int64_t)strlen(v)), 1);\n") ++
-    ("}\n" ++
+    "    return vsome(vstr_new(v, (int64_t)strlen(v)), 1);\n" ++
+    "}\n" ++
     "\n" ++
     "static __attribute__((noreturn)) void vexit(V code) {\n" ++
     "    vow_flush_stdout();\n" ++

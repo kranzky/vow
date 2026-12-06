@@ -3620,6 +3620,19 @@ fn vcall_user(v: inout Verifier, e: Expr, name: String, p: List<String>, pe: Lis
   return res
 end fn vcall_user
 
+// The result of checked_add, checked_sub or checked_mul, where `exact` is the sum,
+// difference or product of the integers: Some of it where it is an Int (64 bits,
+// signed), and None where it is not.
+fn checked_term(v: inout Verifier, exact: String) -> String do
+  let n = define(v: inout v, sort: "Int", term: exact)
+  let fits = "(and (<= (- 9223372036854775808) " ++ n ++ ") (<= " ++ n ++ " 9223372036854775807))"
+  let r = fresh(v: inout v, sort: "Val")
+  let f = vfield_fn(v: inout v, ename: "Option", vname: "Some", field: "value", t: Ty.TInt)
+  add_def(v: inout v, d: "(assert (= (tag " ++ r ++ ") (ite " ++ fits ++ " 1 0)))")
+  add_def(v: inout v, d: "(assert (=> " ++ fits ++ " (= (" ++ f ++ " " ++ r ++ ") " ++ n ++ ")))")
+  return r
+end fn checked_term
+
 fn vbuiltin(v: inout Verifier, e: Expr, name: String, p: List<String>, pe: List<Expr>, st: inout St) -> String do
   let rty = type_of(info: v.info, e: e)
   let a0 = arg_str(p: p, i: 0)
@@ -3792,6 +3805,12 @@ fn vbuiltin(v: inout Verifier, e: Expr, name: String, p: List<String>, pe: List<
     return "0"
   case "eprint" then
     return "0"
+  case "checked_add" then
+    return checked_term(v: inout v, exact: "(+ " ++ a0 ++ " " ++ a1 ++ ")")
+  case "checked_sub" then
+    return checked_term(v: inout v, exact: "(- " ++ a0 ++ " " ++ a1 ++ ")")
+  case "checked_mul" then
+    return checked_term(v: inout v, exact: "(* " ++ a0 ++ " " ++ a1 ++ ")")
   case "is_some" then
     return define(v: inout v, sort: "Bool", term: "(= (tag " ++ a0 ++ ") 1)")
   case "is_none" then

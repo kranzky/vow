@@ -1,0 +1,14 @@
+0 []
+1 [a]
+1 [a]
+2 [a|b]
+2 [a|b]
+1 []
+2 [|]
+1 []
+3 [one||two]
+1 [x\ry]
+6 [# c||  |keep|#no|also]
+first 6 second 12
+0
+2

@@ -1,0 +1,37 @@
+// std/lines.vow: the lines of a text, one at a time. Import with `import "std/lines.vow"`.
+//
+// `lines` of std/text.vow makes a list of every line. `next_line` gives the line that
+// starts at an index and where the one after it starts, so a long text is gone
+// through holding one line at a time:
+//
+//   var at = 0
+//   while at < len(text) invariant (0 <= at) and (at <= len(text)) do
+//     let (line, next) = next_line(s: text, from: at)
+//     set at = next
+//     print(line ++ "\n")
+//   end while
+//
+// The lines are those of `lines`: "\n" and "\r\n" both end a line, and a final line
+// ending does not start another line.
+
+// The line of `s` that starts at `from`, without its line ending, and the index
+// where the next line starts: len(s) when this line is the last. While `from` is
+// less than len(s) there is a line, and `next` is past `from`.
+fn next_line(s: String, from: Int where (0 <= it) and (it <= len(s))) -> (line: String, next: Int)
+  ensures (from <= result.next) and (result.next <= len(s))
+  ensures (from < len(s)) implies (from < result.next)
+  ensures len(result.line) <= (result.next - from)
+  ensures forall j in 0..len(result.line): result.line[j] != '\n'
+do
+  var stop = from
+  while (stop < len(s)) and (s[stop] != '\n')
+    invariant (from <= stop) and (stop <= len(s))
+    invariant forall j in from..stop: s[j] != '\n'
+    decreases len(s) - stop
+  do
+    set stop = stop + 1
+  end while
+  let next = if stop < len(s) then stop + 1 else stop
+  let to = if (stop > from) and (s[stop - 1] == '\r') then stop - 1 else stop
+  return (line: slice(of: s, from: from, to: to), next: next)
+end fn next_line

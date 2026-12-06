@@ -174,7 +174,7 @@ error, so no C comes with a package, and what its functions may do is what their
 
 | Type | Meaning |
 |---|---|
-| `Int` | 64-bit signed integer; overflow traps at runtime |
+| `Int` | 64-bit signed integer; overflow traps at runtime (`checked_add`, `checked_sub` and `checked_mul` give `None` instead) |
 | `Float` | 64-bit IEEE double; arithmetic never traps (dividing by zero gives an infinity or NaN) |
 | `Bool` | `true` / `false` |
 | `String` | immutable byte string |
@@ -614,6 +614,7 @@ SMT-LIB. The divisor must be provably non-zero.
 | `int_to_str(n) -> String` | |
 | `to_str(x) -> String` | the text of an `Int` (as `int_to_str`), a `Float` (as `float_to_str`), a `Bool` (`true` or `false`) or a `String` (itself) |
 | `str_to_int(s) -> Option<Int>` | |
+| `checked_add(a: x, b: y)`, `checked_sub(a: x, b: y)`, `checked_mul(a: x, b: y) -> Option<Int>` | `Some` of `x + y`, `x - y` or `x * y` where that is an `Int`, and `None` where `+`, `-` or `*` would panic with an overflow. The verifier knows both: of `Some(value: n)` that `n` is the exact result, and of `None` that the exact result is outside 64 bits. Not for a specification, where arithmetic is exact |
 | `char(code) -> String` | requires `0 <= code < 256` |
 | `insert(map: m, key: k, value: v) -> M` | `M` is `Map<K, V>` or `HashMap<K, V>`, as `m` |
 | `lookup(map: m, key: k) -> Option<V>` | |

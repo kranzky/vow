@@ -1,0 +1,56 @@
+// language: 0.9
+// Arithmetic that gives None where the exact result is not an Int, in place of the
+// panic of '+', '-' and '*'.
+
+// The sum of the amounts, or None when it is past what an Int holds: a hostile
+// file cannot stop the program.
+fn total(amounts: List<Int>) -> Option<Int> do
+  var sum = 0
+  for a in amounts do
+    set sum = try checked_add(a: sum, b: a)
+  end for
+  return Option.Some(value: sum)
+end fn total
+
+// What a result of Some is, the verifier knows: the exact sum.
+fn add_or_zero(a: Int, b: Int) -> Int
+  ensures (result == (a + b)) or (result == 0)
+do
+  match checked_add(a: a, b: b)
+  case Some(value: n) then
+    assert n == (a + b)
+    return n
+  case None then
+    assert ((a + b) > 9223372036854775807) or ((a + b) < (-9223372036854775807 - 1))
+    return 0
+  end match
+end fn add_or_zero
+
+// A product within a bound never overflows, and the verifier knows that too.
+fn area(w: Int where (0 <= it) and (it <= 1000000), h: Int where (0 <= it) and (it <= 1000000)) -> Int
+  ensures result == (w * h)
+do
+  let r = checked_mul(a: w, b: h)
+  assert is_some(r)
+  return value_or(opt: r, default: 0)
+end fn area
+
+fn show(r: Option<Int>) -> String do
+  return match r case Some(value: n) then to_str(n) else "none" end match
+end fn show
+
+fn main() uses console do
+  let max = 9223372036854775807
+  let min = -9223372036854775807 - 1
+  print(show(checked_add(a: 2, b: 3)) ++ " " ++ show(checked_add(a: max, b: 1)) ++ " " ++ show(checked_add(a: min, b: -1)) ++ " " ++ show(checked_add(a: max, b: min)) ++ "\n")
+  print(show(checked_sub(a: 2, b: 3)) ++ " " ++ show(checked_sub(a: min, b: 1)) ++ " " ++ show(checked_sub(a: 0, b: min)) ++ " " ++ show(checked_sub(a: -1, b: min)) ++ "\n")
+  print(show(checked_mul(a: -4, b: 5)) ++ " " ++ show(checked_mul(a: max, b: 2)) ++ " " ++ show(checked_mul(a: min, b: -1)) ++ " " ++ show(checked_mul(a: 3037000500, b: 3037000500)) ++ " " ++ show(checked_mul(a: 3037000499, b: 3037000499)) ++ "\n")
+  // Constants: the verifier computes them.
+  let five = checked_add(a: 2, b: 3)
+  let over = checked_add(a: max, b: 1)
+  let under = checked_mul(a: min, b: -1)
+  assert value_or(opt: five, default: 0) == 5
+  assert is_none(over) and is_none(under)
+  print(show(total([1, 2, 3])) ++ " " ++ show(total([max, 1])) ++ " " ++ show(total([max, min, 7])) ++ "\n")
+  print(to_str(add_or_zero(a: max, b: max)) ++ " " ++ to_str(add_or_zero(a: 40, b: 2)) ++ " " ++ to_str(area(w: 1000000, h: 1000000)) ++ "\n")
+end fn main

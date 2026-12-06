@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `checked_add(a: x, b: y)`, `checked_sub` and `checked_mul`: built-ins that give an
+  `Option<Int>`, `None` where `+`, `-` or `*` would panic with an overflow, for a
+  program that must not stop on numbers it does not control
+  (`set sum = try checked_add(a: sum, b: amount)`). The verifier knows that the `Some`
+  holds the exact result, and that `None` means the exact result is past 64 bits.
+- `std/lines.vow`: `next_line(s: text, from: at) -> (line: String, next: Int)` gives
+  one line of a text and where the next starts, so a long text is gone through
+  without a list of its lines (a million lines of 39 MB: 78 MB less memory than
+  `for line in lines(text)`, in the same time). Its contract proves that the loop
+  stays in bounds and ends.
 - Records, for a function that gives two results or more:
   ```
   fn parse_amount(s: String) -> (ok: Bool, cents: Int)

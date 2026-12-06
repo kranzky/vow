@@ -1,0 +1,6 @@
+// error: the second number must be Int, but this is String
+// language: 0.9
+fn main() uses console do
+  let r = checked_mul(a: 2, b: "3")
+  print(to_str(value_or(opt: r, default: 0)) ++ "\n")
+end fn main

@@ -972,6 +972,20 @@ static V vstr_to_int(V s) {
     return vsome((V)v, 0);
 }
 
+// a + b, a - b and a * b where that is an Int, and None where it would overflow.
+static V vchecked_add(V a, V b) {
+    int64_t r;
+    return __builtin_add_overflow(VI(a), VI(b), &r) ? vnone() : vsome((V)r, 0);
+}
+static V vchecked_sub(V a, V b) {
+    int64_t r;
+    return __builtin_sub_overflow(VI(a), VI(b), &r) ? vnone() : vsome((V)r, 0);
+}
+static V vchecked_mul(V a, V b) {
+    int64_t r;
+    return __builtin_mul_overflow(VI(a), VI(b), &r) ? vnone() : vsome((V)r, 0);
+}
+
 // ---- lists ----
 
 static V vbuf_new(int64_t cap, int heap) {

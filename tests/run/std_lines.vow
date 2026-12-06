@@ -1,0 +1,62 @@
+// language: 0.9
+// The lines of a text, one at a time.
+import "std/text.vow"
+import "std/lines.vow"
+
+// The lines of `s`, gathered with next_line: the same as lines(s).
+fn gathered(s: String) -> List<String> do
+  var out: List<String> = []
+  var at = 0
+  while at < len(s) invariant (0 <= at) and (at <= len(s)) decreases len(s) - at do
+    let (line, next) = next_line(s: s, from: at)
+    set at = next
+    set out = push(list: out, item: line)
+  end while
+  return out
+end fn gathered
+
+fn show(xs: List<String>) -> String do
+  return "[" ++ replace(s: join(parts: xs, sep: "|"), old: "\r", new: "\\r") ++ "]"
+end fn show
+
+// How many lines are not blank and not a comment: nothing is kept but the count.
+fn counted(s: String) -> Int ensures result >= 0 do
+  var n = 0
+  var at = 0
+  while at < len(s)
+    invariant (0 <= at) and (at <= len(s))
+    invariant n >= 0
+  do
+    let (line, next) = next_line(s: s, from: at)
+    set at = next
+    let t = trim(line)
+    if (len(t) == 0) or starts_with(s: t, p: "#") then
+      continue
+    end if
+    set n = n + 1
+  end while
+  return n
+end fn counted
+
+fn main() uses console do
+  let texts = ["", "a", "a\n", "a\nb", "a\r\nb\r\n", "\n", "\n\n", "\r\n", "one\n\ntwo\r", "x\ry\n", "# c\n\n  \nkeep\n#no\nalso"]
+  for t in texts do
+    let got = gathered(t)
+    let want = lines(t)
+    check got == want
+    print(to_str(len(got)) ++ " " ++ show(got) ++ "\n")
+  end for
+  // The contract: a line has no newline, and the next line starts past this one.
+  let text = "first\nsecond"
+  let r = next_line(s: text, from: 0)
+  assert (0 < r.next) and (r.next <= len(text))
+  assert forall j in 0..len(r.line): r.line[j] != '\n'
+  let (line, next) = next_line(s: text, from: r.next)
+  assert next <= len(text)
+  print(r.line ++ " " ++ to_str(r.next) ++ " " ++ line ++ " " ++ to_str(next) ++ "\n")
+  // At the end there is no line, and nothing moves.
+  let last = next_line(s: text, from: len(text))
+  assert last.next == len(text)
+  print(to_str(len(last.line)) ++ "\n")
+  print(to_str(counted(texts[10])) ++ "\n")
+end fn main
