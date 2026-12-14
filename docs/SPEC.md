@@ -1,8 +1,12 @@
-# Vow Language Specification (v0)
+# Vow Language Specification (1.0)
 
-Vow is designed for a machine author. Its guiding rule is that every function is
-checkable from its signature alone: effects are declared, contracts are proved by an
+Vow is designed for a machine author. Its guiding rule is that what a function may be
+relied on for is in its signature: effects are declared, contracts are proved by an
 SMT solver, and nothing depends on counting or on context far away.
+
+This is the language of Vow 1.0, which is frozen: [Stability](#stability), at the end,
+says what every 1.x release keeps and what may change. What a proof does and does not
+tell you is in [What a proof covers](#what-a-proof-covers).
 
 ## Design rules
 
@@ -676,6 +680,41 @@ SMT-LIB. The divisor must be provably non-zero.
 
 ## Verification
 
+### What a proof covers
+
+For a program that `vowc check` accepts, every run that reaches a point in the code
+satisfies everything proved there: no index, slice or `set_at` is out of range, no
+divisor is zero, each `requires` holds at its call, each `ensures`, refinement,
+invariant and `assert` holds where it stands, and each measure decreases.
+[SOUNDNESS.md](SOUNDNESS.md) states this claim exactly, argues for it, and lists what
+is trusted (Z3, the C compiler, the runtime and the compiler's front end). Five things
+it does not say:
+
+- **That the contracts are the right ones.** The verifier proves what is written, and
+  nothing else. A sort whose only postcondition is `len(result) == len(xs)` is proved
+  of a function that returns its argument unsorted. Whether the contracts say what the
+  program is for is a judgement for whoever reviews them, and what a signature does
+  not state is not proved: a function without an `ensures` or a refined result
+  promises its callers nothing of its result but the type.
+- **That a run gets there.** A proof speaks of the runs that reach its point. Integer
+  overflow is not proved absent: it stops the program (`vow: panic ... integer
+  overflow`, status 101), as do a failed `check`, `panic`, `exit`, and running out of
+  stack or memory. A verified program can therefore stop where an unverified one in a
+  language with unbounded integers would carry on. Where the numbers are not yours,
+  use `checked_add`, `checked_sub` and `checked_mul`, or a refinement that bounds
+  them.
+- **That it ends.** Termination is proved only where a measure is written
+  (`decreases`). A `while` loop or a recursion without one may run for ever, and the
+  contracts then hold of the runs that return. `vowc check --totality` reports which
+  functions are proved to terminate.
+- **Anything of the C behind an `extern fn`.** Its contract is evaluated each time it
+  returns, so no run continues past a false one, but that it has only the effects it
+  declares and keeps to its own memory is trusted.
+- **Anything with `--no-verify`**, which skips the proofs, or of a `check`, which is a
+  test made when the program runs.
+
+### How it is done
+
 The verifier performs symbolic execution of each function body and sends proof
 obligations to Z3 in SMT-LIB 2.
 
@@ -1090,3 +1129,68 @@ specification cannot be evaluated, because a result does not fit in 128 bits or 
 passed on (an argument, an index) does not fit in 64, the panic says that and not that
 the contract is false: `cannot check postcondition: ... (its arithmetic needs more than
 128 bits)`. Measures are evaluated in 64 bits.
+
+## Stability
+
+Vow 1.0 freezes the language of this document, the C backend and runtime model it
+describes, and the library that comes with the compiler ([STDLIB.md](STDLIB.md)).
+Development is paused after 1.0.0 and no further release is scheduled. This section
+is what any 1.x release keeps to, if there is one.
+
+**What 1.x keeps.** A program that `vowc` 1.0.0 accepts is accepted by every 1.x
+release, and means the same: on a run that does not stop with a panic, the same
+output and the same effects.
+
+- No keyword and no built-in function is added, since either would take a name a
+  program may have used.
+- No library function is removed, and none has its parameters, its result or its
+  contract changed in a way that rejects a call that verified.
+- The commands and options that `vowc help` lists stay, with their meanings, and so
+  do the fields of `--json` output and the status 101 of a panic.
+- `vowc fmt` keeps the layout given under Formatting.
+
+**Three exceptions.**
+
+- **A soundness fix can reject a program that was accepted.** If the verifier or the
+  type checker is found to accept what it should not (a contract counted as proved
+  that is false, or not proved, on some run), the rule is corrected in the next
+  release, without a period of warning: an unsound rule left in place makes every
+  proof worth less. A program the fix rejects was never proved. The changelog names
+  each such fix as one, with a program that shows it, and
+  [SOUNDNESS.md](SOUNDNESS.md) lists every one found so far.
+- **A hard proof depends on the solver.** Vow 1.0.0 is tested with Z3 5.3.2
+  (`vowc version` shows the version it finds and the one it is tested with). With
+  another Z3, a proof near the work limit can fail where it passed, or pass where it
+  failed; it is never wrongly accepted, since only `unsat` counts. A 1.x release may
+  be tested with a newer Z3 and says which. A program that verified with 1.0.0 and its
+  Z3 is expected to verify with a 1.x release and the Z3 that release is tested
+  with, and where one does not, that is a bug to report.
+- **A library module may gain functions.** A program that imports a module by alias
+  or by selected names is not affected. One that merges a whole module
+  (`import "std/text.vow"`) and declares a function of the new name is told so by the
+  compiler, and is mended by selecting the names it uses.
+
+**What may change in any release.** The wording of diagnostics and the values chosen
+for a counterexample; which obligations are reported first; the generated C and the
+representation of values; speed and memory use; panic messages other than their
+form; the hashes `vowc hash` prints, verification keys, the verifier version and the
+layout of the proof store (a new release may prove everything once again); the SMT
+sent to Z3 and the limits Z3 runs under; what the language server shows. None of
+these is part of the language.
+
+**Versions.** `1.x.y`: a change of `y` fixes faults, soundness fixes included; a
+change of `x` adds something (library functions, a platform, a tool). A change that
+this section does not allow would be 2.0.
+
+**The bootstrap compiler.** The Rust compiler that first compiled Vow (`bootstrap/`)
+is frozen at the v0.3 language and stays in the test suite: it runs every test
+program written in that language, and its verifier must emit, byte for byte, the SMT
+that the self-hosted verifier emits for each. It is a second implementation of the
+proof rules for that part of the language, kept as a check on the first.
+
+**Platforms.** macOS 11 or later (Apple silicon and Intel), Linux on x86-64 and on
+arm64. The released binaries are one universal binary for macOS and statically
+linked binaries for Linux, which need no particular C library. `vowc` needs a C11
+compiler as `cc` (or `$CC`) to build programs and Z3 to verify them. Every commit is
+tested on macOS (arm64) and Linux (x86-64), and each release runs the test suite
+with the binaries being published on all three targets. Windows is not supported.

@@ -10,8 +10,8 @@ from source. The repository, issue tracker, downloads and website will stay open
 This is the active checklist. The [launch brief](docs/tasks/v1-launch.md) gives
 the steps and the evidence needed to tick each box.
 
-- [ ] L01. Freeze the 1.0 specification and publish the 1.x compatibility policy.
-- [ ] L02. Report the agent experiment, its limits and the two follow-up ledger cases.
+- [x] L01. Freeze the 1.0 specification and publish the 1.x compatibility policy.
+- [x] L02. Report the agent experiment, its limits and the two follow-up ledger cases.
 - [ ] L03. Prepare the product pages, installation guide, examples and release notes.
 - [ ] L04. Build and review the 1.0.0 candidate. Verify the seed, tests and CI.
 - [ ] L05. Publish v1.0.0 with tested binaries, checksums and the Homebrew update.
