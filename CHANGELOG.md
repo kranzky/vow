@@ -1,12 +1,39 @@
 # Changelog
 
-## Unreleased
+## v1.0.0
 
+14 December 2026. The language, the C backend and the library are frozen at this
+release, and development is paused indefinitely after it: no further release is
+scheduled. Everything below is new since v0.9.12.
+
+- The specification is that of Vow 1.0. Its new section "Stability" says what any 1.x
+  release keeps (a program that 1.0.0 accepts is accepted, and means the same), the
+  three exceptions (a soundness fix, a hard proof under another Z3, a function added
+  to a library module that a program merges whole) and what may change in any release
+  (diagnostics, generated C, proof keys). The frozen v0.3 compiler stays in the tests.
+- "What a proof covers", in the specification and the README: every written contract
+  holds on every run that reaches it, and what that does not say (that the contracts
+  are the right ones, that integers do not overflow, that a loop without a measure
+  ends, anything of C behind an `extern fn`).
+- `bench/agent/FOLLOWUP.md`: how the one trial with an agent should be read, the size
+  of Vow source beside Python's, and two cases found afterwards in the program that
+  verified and passed every test, one where verification did not help and one where a
+  line of contract did.
+- The README has a first program with a failed proof and its fix, the supported
+  platforms and prerequisites, and when to choose Vow and when not to.
 - Fixed: a proof that did not end. Where a recursive function's postcondition calls
   the function itself (`ensures result <= f(n + 1)`), every use of it in another
   function's proof made the terms for more uses, without limit: Z3 ran for minutes
   (17, in one program) until the compiler stopped it or it crashed. Such a proof now
   answers in seconds.
+- A proof that hangs is ended in seconds, where it could run for hours. Z3 counts
+  neither a query's work nor its time while it opens a scope, so facts that
+  instantiate without end there were ended only by the limit for the whole run, which
+  grew with the program (120 s and 30 s for each query: nearly 18 hours for the
+  compiler's own 2,135 queries, whose proofs take a second), and meanwhile took
+  memory at 450 MB a second. Now each Z3 process has 2,000 MB (no proof measured
+  takes 90 MB), which such a hang reaches in about 4 s, and 300 s at most whatever
+  the program's size. `vowc` names the function whose proof Z3 stopped in.
 - `read_file` holds a file's bytes once while it reads them, where it held them twice
   (a 39 MB file: 42 MB at most, where it was 81 MB).
 - `checked_add(a: x, b: y)`, `checked_sub` and `checked_mul`: built-ins that give an

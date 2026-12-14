@@ -1,0 +1,17 @@
+// For a transaction with n postings, missing is the index of the one
+// without an amount, or -1. Total is the sum of the stated amounts.
+fn resolve(i: Int, n: Int, missing: Int, stated: Int, total: Int) -> Int
+  requires (n >= 2) and (0 <= i) and (i < n)
+  requires (-1 <= missing) and (missing < n)
+  requires (missing == -1) implies (total == 0)
+  requires (i == missing) implies (stated == 0)
+  requires (missing >= 0) implies (total > -9223372036854775808)
+  ensures (i == missing) implies ((result + total) == 0)
+  ensures (i != missing) implies (result == stated)
+do
+  return if i == missing then -total else stated
+end fn resolve
+
+fn main() do
+  assert resolve(i: 0, n: 2, missing: 0, stated: 0, total: 100) == -100
+end fn main

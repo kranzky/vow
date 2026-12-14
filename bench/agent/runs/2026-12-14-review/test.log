@@ -1,0 +1,69 @@
+cd bootstrap && cargo build --release -q
+== reference counting (debug runtime)
+== verifier version and SMT fingerprint
+== the embedded files and the seed are current
+== vowsite
+== language server
+warning: variable does not need to be mutable
+   --> src/check.rs:184:9
+    |
+184 |     let mut arg = |i: usize, errs: &mut Vec<Diag>| -> Ty {
+    |         ----^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+warning: variable does not need to be mutable
+    --> src/check.rs:1440:13
+     |
+1440 |         let mut want = |c: &mut Checker, x: &Expr, t: &Ty, what: &str| {
+     |             ----^^^^
+     |             |
+     |             help: remove this `mut`
+
+warning: field `name` is never read
+  --> src/check.rs:58:9
+   |
+57 | pub struct FnInfo {
+   |            ------ field in this struct
+58 |     pub name: String,
+   |         ^^^^
+   |
+   = note: `FnInfo` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` on by default
+
+warning: associated function `prelude` is never used
+   --> src/verify.rs:225:12
+    |
+204 | impl<'a> Verifier<'a> {
+    | --------------------- associated function in this implementation
+...
+225 |     pub fn prelude() -> Vec<String> {
+    |            ^^^^^^^
+
+== differential: both verifiers
+15 Markdown fixtures passed
+14 integration checks passed
+ok    test_session
+ok    test_types_and_definition
+ok    test_known_facts
+ok    test_modules
+ok    test_documents_apart
+ok    test_named_like_a_test
+ok    test_columns
+ok    test_proofs_kept
+ok    test_locals_first
+ok    test_importers
+ok    test_waiting_messages
+ok    test_proof_in_steps
+12 passed, 0 failed
+SMT fingerprint unchanged (vow-verifier-17)
+102 passed, 0 failed (reference counting, debug runtime)
+== the same with --check-contracts: every contract also checked at runtime
+102 passed, 0 failed (reference counting, debug runtime)
+23 identical, 0 different (SMT from both verifiers)
+== bootstrap compiler (Rust, frozen at the v0.3 language)
+42 passed, 0 failed
+== self-hosted compiler
+421 passed, 0 failed

@@ -1,0 +1,13 @@
+cc -O2 -std=c11 -w -I runtime -o build/vowc seed/vowc.c
+== stage 1: the seed compiler verifies and builds the current source
+build/vowc build compiler/vowc.vow -o build/stage1 --no-cache
+== stage 2: stage 1 verifies and builds itself
+build/stage1 build compiler/vowc.vow -o build/stage2 --no-cache
+== fixpoint: stage 2 and stage 3 must emit identical C
+build/stage1 emit-c compiler/vowc.vow --no-line-directives > build/stage2.c
+build/stage2 emit-c compiler/vowc.vow --no-line-directives > build/stage3.c
+cmp build/stage2.c build/stage3.c
+cp build/stage3.c seed/vowc.c
+# A fresh file: overwriting a binary in place can get it killed by macOS code signing.
+rm -f build/vowc && cp build/stage2 build/vowc
+fixpoint reached; seed/vowc.c updated

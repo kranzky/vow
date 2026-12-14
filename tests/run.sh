@@ -299,6 +299,21 @@ if [ -z "$VOW_FROZEN" ]; then
   printf '#!/bin/sh\ncat > /dev/null\necho sat\necho timeout\n' > "$rdir/stuck" && chmod +x "$rdir/stuck"
   VOW_Z3="$rdir/stuck" "$VOWC" check "$rdir/a.vow" --no-cache 2>&1 | grep -q "Z3 stopped answering in the proof of 'a', after answering 1 of 4 queries" ||
     { reuse_ok=false; echo "reuse: a solver that stops is not reported"; }
+  # That limit does not grow with the script: Z3 counts no work while it opens a
+  # scope, so a proof that hangs there is ended by this limit and by nothing else.
+  : > "$rdir/many.vow"
+  for k in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    printf 'fn f%s(n: Int) -> Int\n  ensures result >= n\ndo\n  let m = n\n  return m\nend fn f%s\n\n' "$k" "$k" >> "$rdir/many.vow"
+  done
+  printf 'fn main() do\n  let x = f1(1)\nend fn main\n' >> "$rdir/many.vow"
+  printf '#!/bin/sh\necho "$*" > "%s/args"\ncat > /dev/null\necho timeout\n' "$rdir" > "$rdir/slow" && chmod +x "$rdir/slow"
+  VOW_Z3="$rdir/slow" "$VOWC" check "$rdir/many.vow" --no-cache 2>&1 | grep -q "after answering 0 of 24 queries; it was ended after 300 s" ||
+    { reuse_ok=false; echo "reuse: a long script's limit is not the cap"; }
+  grep -q -- '-memory:2000 -T:300$' "$rdir/args" 2>/dev/null || { reuse_ok=false; echo "reuse: Z3 was not given its limits of memory and time"; }
+  # A proof that hangs there takes memory without end, and Z3 ends itself at its limit.
+  printf '#!/bin/sh\ncat > /dev/null\necho sat\necho unsat\necho "(error \\"out of memory\\")" >&2\nexit 101\n' > "$rdir/full" && chmod +x "$rdir/full"
+  VOW_Z3="$rdir/full" "$VOWC" check "$rdir/a.vow" --no-cache 2>&1 | grep -q "Z3 stopped in the proof of 'b', after answering 2 of 4 queries: it needed more than 2000 MB of memory" ||
+    { reuse_ok=false; echo "reuse: a solver out of memory is not reported"; }
   # With every proof in the store, Z3 is not needed at all.
   VOW_CACHE="$rdir/store" VOW_Z3=/nonexistent/z3 "$VOWC" check "$rdir/main.vow" >/dev/null 2>&1 ||
     { reuse_ok=false; echo "reuse: a check with every proof kept ran Z3"; }

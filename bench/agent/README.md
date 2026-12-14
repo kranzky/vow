@@ -1,10 +1,9 @@
 # The agent benchmark
 
-The 1.0 release criterion in `ROADMAP.md` is a benchmark in which a language model
-builds one project in Vow and in other languages, and the results are judged by one
-shared test suite. This directory holds the project, its tests and the tools to judge
-a program. Nothing here depends on the language a program is written in: a program is
-judged by running it as a command.
+The [dry run](RESULTS.md) compared one agent-written Vow program with one
+agent-written Python program. Both were judged as commands against the same
+test suite. The [1.0 launch plan](../../ROADMAP.md) uses this evidence and
+defers the larger comparison across nine languages.
 
 ## The project: `tally`
 

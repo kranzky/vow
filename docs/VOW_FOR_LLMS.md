@@ -21,6 +21,12 @@ spec disagree, the spec wins.
 - Termination is proved where you give a `decreases` measure (section 4); otherwise
   contracts are proved assuming the code returns. The absence of integer overflow is
   not proved (overflow traps at runtime instead).
+- **A proof covers what you wrote, and no more.** Bounds are proved whether you ask or
+  not. What your program computes is proved only where you state it. An author who
+  writes contracts for bounds alone gets a program that cannot index out of range and
+  may still compute the wrong answer: in one trial, a wrong total verified and passed
+  every test until `assert (i == missing) implies ((total + amt) == 0)` was added. So
+  for each function ask what it is for, and say it with `ensures` or `assert`.
 - Every value is immutable. `var` + `set` reassign a local; `inout` parameters let a
   function hand a new value back to the caller's var. There is no aliasing.
 
@@ -220,9 +226,9 @@ Signatures are in the spec. `print` adds no newline.
 
 ### The standard library
 
-Eleven verified modules are built into the compiler: `import "std/text.vow"` works from
-any file. Every function carries a contract, so use them rather than writing your own
-helpers. The full reference, with each contract, is STDLIB.md (the "Library" page of
+Twelve verified modules are built into the compiler: `import "std/text.vow"` works from
+any file. Use them rather than writing your own helpers: they are proved not to fail,
+and many carry a contract your own proofs can use. The full reference, with each contract, is STDLIB.md (the "Library" page of
 the site); what follows is what to reach for.
 
 | Module | Import | Contents |
@@ -618,6 +624,13 @@ tests/fail/pre.vow:6:11: error: cannot prove precondition of 'half': (n % 2) == 
 amount, the same on every machine, so trying again does not help) or arithmetic Z3
 cannot decide, such as products of variables. Split the step, or add an intermediate
 `assert`.
+
+"Z3 stopped in the proof of 'f' ...: it needed more than 2000 MB of memory" (or "Z3
+stopped answering ...; it was ended after 300 s") is different: the solver ran away,
+which is a fault of the verifier and not of your program, and it is rare. Trying
+again does not help. The function named is the one whose proof it was in: make what
+that proof has to reason about smaller (a simpler postcondition on a specification
+function it calls is the likeliest cure), and report the program.
 
 **Holes** let you ask the compiler what a spot needs. Write `?name` where an
 expression goes:
@@ -1050,4 +1063,4 @@ fn main() uses fs, console do
 - `examples/wordfreq.vow`: string scanning, maps and options
 - `examples/shapes.vow`: enums, refinement aliases, exhaustive `match`
 - `examples/results.vow`: errors with `Result` and `try`, and a generic helper
-- `compiler/`: the self-hosted compiler, about 6,000 lines of verified Vow
+- `compiler/`: the self-hosted compiler, about 21,000 lines of verified Vow

@@ -3900,9 +3900,15 @@ fn z3_path() -> String uses proc do
   end match
 end fn z3_path
 
-// Runs Z3 on a script of so many queries (see script_backstop).
+// The limits one Z3 process runs under, as its arguments: memory (z3_memory) and time
+// for a script of so many queries (script_backstop).
+fn z3_limits(queries: Int) -> List<String> do
+  return ["-memory:" ++ int_to_str(z3_memory()), "-T:" ++ int_to_str(script_backstop(queries))]
+end fn z3_limits
+
+// Runs Z3 on a script of so many queries.
 fn run_z3(script: String, queries: Int) -> Output uses proc do
-  return run(argv: [z3_path(), "-in", "-smt2", "-T:" ++ int_to_str(script_backstop(queries))], input: script)
+  return run(argv: [z3_path(), "-in", "-smt2"] ++ z3_limits(queries), input: script)
 end fn run_z3
 
 // How many Z3 processes may run at once: $VOW_JOBS if it is a number above zero (1 for
@@ -3949,7 +3955,7 @@ fn z3_shell(count: Int, queries: Int, jobs: Int) -> String uses proc do
     "command -v " ++ z3 ++ " >/dev/null 2>&1 || exit 127", "n=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || n=4",
     "case $n in ''|*[!0-9]*) n=4;; esac", "[ \"$n\" -gt " ++ int_to_str(jobs) ++ " ] && n=" ++ int_to_str(jobs),
     "[ \"$n\" -lt 1 ] && n=1", "i=0", "for k in " ++ all ++ "; do",
-    "  { " ++ z3 ++ " -in -smt2 -T:" ++ int_to_str(script_backstop(queries)) ++ " < \"$d/$k.smt2\"; echo \"vow-z3-exit $?\"; } > \"$d/$k.out\" &",
+    "  { " ++ z3 ++ " -in -smt2 " ++ join(parts: z3_limits(queries), sep: " ") ++ " < \"$d/$k.smt2\"; echo \"vow-z3-exit $?\"; } > \"$d/$k.out\" &",
     "  i=$((i + 1)); [ $((i % n)) -eq 0 ] && wait", "done", "wait",
     "for k in " ++ all ++ "; do echo vow-z3-job; cat \"$d/$k.out\"; done"]
   return join(parts: s, sep: "\n") ++ "\n"
@@ -4173,13 +4179,36 @@ fn query_backstop() -> Int do
   return 30000
 end fn query_backstop
 
+// How much memory one Z3 process may have, in megabytes, after which it ends itself.
+// Z3 counts neither a query's work nor its time while it opens a scope (`push`), so
+// facts that instantiate without end there are not stopped by a query's limits; but
+// they take memory, 450 MB a second where it was seen, and this limit ends them in a
+// few seconds. No proof in the tests, the examples, the standard library, the
+// compiler or 300 generated programs takes 90 MB.
+fn z3_memory() -> Int do
+  return 2000
+end fn z3_memory
+
+// The most a script's limit can be, in seconds: for a solver that hangs and takes no
+// memory, where no other limit holds (see z3_memory), so it must not grow with the
+// script. The compiler's own proofs, 2,135 queries, take a second for each of the
+// eight scripts they are divided among.
+fn script_cap() -> Int do
+  return 300
+end fn script_cap
+
 // The whole script's limit in seconds, after which Z3 ends itself: more than every
-// query running to its backstop, so only a solver that hangs meets it.
+// query running to its backstop where the queries are few, and never more than
+// script_cap, so only a solver that hangs meets it.
 fn script_backstop(queries: Int) -> Int do
   if queries < 0 then
     return 120
   end if
-  return 120 + ((queries * query_backstop()) / 1000)
+  let whole = 120 + ((queries * query_backstop()) / 1000)
+  if whole > script_cap() then
+    return script_cap()
+  end if
+  return whole
 end fn script_backstop
 
 // The script that proves vcs. Each function is proved by a solver of its own (after
@@ -4368,6 +4397,10 @@ fn z3_trouble(o: Output, got: Int, want: Int, name: String, cut_short: Bool, bac
     // Z3 ended itself at the script's limit: it hung, or stopped counting its work.
     return "Z3 stopped answering " ++ place ++ "; it was ended after " ++ int_to_str(backstop) ++ " s"
   end if
+  if o.code == 101 then
+    // Z3 ended itself at its memory limit, which it says on its standard error.
+    return "Z3 stopped " ++ place ++ ": it needed more than " ++ int_to_str(z3_memory()) ++ " MB of memory"
+  end if
   if o.code == -1 then
     return "Z3 stopped " ++ place ++ " (it was ended by a signal, or could not be started)"
   end if
@@ -4430,6 +4463,10 @@ fn discharge(pre: List<String>, vcs: List<FnVc>, every: Bool) -> Discharged uses
         var name = ""
         if got < len(owner) then
           set name = owner[got]
+        end if
+        if find(s: l, p: "out of memory", from: 0) >= 0 then
+          return Discharged(error: z3_trouble(o: Output(code: 101, out: ""), got: got, want: len(owner), name: name, cut_short: false, backstop: 0),
+            fn_name: name, failures: none)
         end if
         return Discharged(error: "Z3 rejected the query made for '" ++ name ++ "': " ++ l, fn_name: name, failures: none)
       elif l == "timeout" then

@@ -1,9 +1,13 @@
 # The Vow standard library
 
-The standard library is eleven modules of verified Vow code, built into the compiler:
+The standard library is twelve modules of verified Vow code, built into the compiler:
 `import "std/text.vow"` works from any file, with nothing to install. Every function
 is proved against its contract when your program is checked (once: the proofs are kept
-in the proof store), and its contract is what your own proofs may rely on.
+in the proof store), and its contract is what your own proofs may rely on. The
+tables below say what each contract tells you, which is often less than what the
+function does: `sort_by` is proved to return a list of the same length, and that the
+list is sorted is tested, not proved. Where a table gives only a meaning, rely on it
+as you would on any tested library, and not in a proof.
 
 | Module | What it is for | Import it |
 |---|---|---|
@@ -23,8 +27,8 @@ in the proof store), and its contract is what your own proofs may rely on.
 There are three ways to import a module (see the specification): `import "std/text.vow"`
 merges every name into the file, `import "std/text.vow" (split, trim)` brings in just
 those names, and `import "std/json.vow" as json` makes them `json.parse`, `json.Value`
-and so on. No name is declared by two of the four modules meant for merging (text,
-list, math and path), so any of them can be merged together. The other seven use short,
+and so on. No name is declared by two of the five modules meant for merging (text,
+lines, list, math and path), so any of them can be merged together. The other seven use short,
 general names (`parse`, `text`, `value`, `format`) and are meant to be imported `as`
 a module.
 
