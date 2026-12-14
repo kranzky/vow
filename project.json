@@ -54,6 +54,34 @@
       "humanMinutes": 2,
       "aiMinutes": 15,
       "costs": []
+    },
+    {
+      "date": "2026-11-03",
+      "summary": "Bounds on type parameters: Eq, required for == on a T, and generic functions in specifications (v0.9.8); Ord, with order on strings and bounded generic structs and enums (v0.9.9). v0.9.7 fixed the findings of a review of the type checker.",
+      "humanMinutes": 40,
+      "aiMinutes": 214,
+      "costs": []
+    },
+    {
+      "date": "2026-11-21",
+      "summary": "Five independent reviews of v0.9.9 (runtime, code generation, verifier pipeline, front end, tooling) and their fixes. Lexicographic termination measures, a verifier that checks the compiler in 1.9 s where it took 33.5 s, one proof store for every program, and strings appended to in place. Released v0.9.10 with a release workflow that publishes only once every platform's binaries are tested.",
+      "humanMinutes": 46,
+      "aiMinutes": 416,
+      "costs": []
+    },
+    {
+      "date": "2026-11-29",
+      "summary": "v0.9.11: proofs in several Z3 processes at once, the remaining review fixes, a std/json that reads exactly JSON. v0.9.12: a standard library of seven more verified modules (lists and sorting, integer arithmetic, paths, command-line options, dates, seeded random numbers, CSV), the time, random and net effects, a language server that keeps each document's diagnostics, and smaller objects.",
+      "humanMinutes": 18,
+      "aiMinutes": 137,
+      "costs": []
+    },
+    {
+      "date": "2026-12-06",
+      "summary": "A first trial with an agent: one model wrote a ledger program from the documents in Vow and in Python, judged by 100 shared cases (both passed all; Vow cost about three times the tokens). What its author missed was then built: if and match as expressions, records for functions with two results, set of a place, extern functions with checked contracts, std/lines, std/sets, std/fs, more of std/text, checked arithmetic. Found and fixed a proof that held Z3 for 17 minutes.",
+      "humanMinutes": 22,
+      "aiMinutes": 295,
+      "costs": []
     }
   ]
 }

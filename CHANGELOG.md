@@ -1,7 +1,26 @@
 # Changelog
 
-## Unreleased
+## v1.0.0
 
+14 December 2026. The language, the C backend and the library are frozen at this
+release, and development is paused indefinitely after it: no further release is
+scheduled. Everything below is new since v0.9.12.
+
+- The specification is that of Vow 1.0. Its new section "Stability" says what any 1.x
+  release keeps (a program that 1.0.0 accepts is accepted, and means the same), the
+  three exceptions (a soundness fix, a hard proof under another Z3, a function added
+  to a library module that a program merges whole) and what may change in any release
+  (diagnostics, generated C, proof keys). The frozen v0.3 compiler stays in the tests.
+- "What a proof covers", in the specification and the README: every written contract
+  holds on every run that reaches it, and what that does not say (that the contracts
+  are the right ones, that integers do not overflow, that a loop without a measure
+  ends, anything of C behind an `extern fn`).
+- `bench/agent/FOLLOWUP.md`: how the one trial with an agent should be read, the size
+  of Vow source beside Python's, and two cases found afterwards in the program that
+  verified and passed every test, one where verification did not help and one where a
+  line of contract did.
+- The README has a first program with a failed proof and its fix, the supported
+  platforms and prerequisites, and when to choose Vow and when not to.
 - Fixed: a proof that did not end. Where a recursive function's postcondition calls
   the function itself (`ensures result <= f(n + 1)`), every use of it in another
   function's proof made the terms for more uses, without limit: Z3 ran for minutes
