@@ -98,11 +98,15 @@ Must-have, language and proofs:
       use of the postcondition made the terms for more uses, and Z3 does not count
       that work against its limits where it meets it in a `push`. What a layer's
       axioms say of calls within the group is now said of the layer below
-- [ ] Z3's limits do not hold in a `push`: the work limit and the time limit of a query
+- [x] Z3's limits do not hold in a `push`: the work limit and the time limit of a query
       are suspended while a scope is opened, so any facts that instantiate without end
       (none are known now) would hold the proof until the script's own limit, which
-      grows with the number of queries (`-T:10170` for 283). Bound it: queries by
-      `check-sat-assuming` and no scopes, or a limit for the script that does not grow
+      grew with the number of queries (`-T:10170` for 283, `-T:64170` for the
+      compiler). Such a stall takes memory, 450 MB a second, so each Z3 process now
+      has 2,000 MB (`-memory`), which ends it in about 4 s, and the script's limit is
+      300 s at most. Queries by `check-sat-assuming` and no scopes would put the work
+      under the query's own limit, at the cost of a new layout for every proof: not
+      needed while a stall is ended this soon
 - [x] Diagnostics name a module's declarations by the alias the importing file chose
       (`cash.Amount` for money.vow imported `as cash`), or unqualified where the file
       merges or selects them

@@ -754,8 +754,15 @@ obligations to Z3 in SMT-LIB 2.
   everywhere. No proof in the tests, the examples, the standard library or the
   compiler needs more than a twelfth of the limit. A query at the limit takes from
   half a second to a few seconds. Two clocks stand behind it, for a solver that stops
-  counting its work: 30 s for a query, and for the whole run 120 s plus 30 s for each
-  query, after which Z3 ends itself and `vowc` reports that it stopped answering.
+  counting its work: 30 s for a query, and for one Z3 process 120 s plus 30 s for each
+  query but never more than 300 s, after which Z3 ends itself and `vowc` reports that
+  it stopped answering, and in which function's proof.
+- A Z3 process may have 2,000 MB of memory, after which it ends itself and `vowc`
+  reports that it stopped, and in which function's proof. Z3 counts neither work nor
+  time while it opens a scope, so facts that instantiate without end there are not
+  stopped by a query's limits; they take memory (450 MB a second where this was
+  seen), and this limit ends them in a few seconds. No proof in the tests, the
+  examples, the standard library or the compiler takes 90 MB.
 - Since the functions are proved independently, a program with much to prove is
   divided among several Z3 processes that run at once: 8, or `$VOW_JOBS`, and never
   more than the machine has processors. This changes how long a check takes and

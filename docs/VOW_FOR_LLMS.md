@@ -619,6 +619,13 @@ amount, the same on every machine, so trying again does not help) or arithmetic 
 cannot decide, such as products of variables. Split the step, or add an intermediate
 `assert`.
 
+"Z3 stopped in the proof of 'f' ...: it needed more than 2000 MB of memory" (or "Z3
+stopped answering ...; it was ended after 300 s") is different: the solver ran away,
+which is a fault of the verifier and not of your program, and it is rare. Trying
+again does not help. The function named is the one whose proof it was in: make what
+that proof has to reason about smaller (a simpler postcondition on a specification
+function it calls is the likeliest cure), and report the program.
+
 **Holes** let you ask the compiler what a spot needs. Write `?name` where an
 expression goes:
 

@@ -7,6 +7,14 @@
   function's proof made the terms for more uses, without limit: Z3 ran for minutes
   (17, in one program) until the compiler stopped it or it crashed. Such a proof now
   answers in seconds.
+- A proof that hangs is ended in seconds, where it could run for hours. Z3 counts
+  neither a query's work nor its time while it opens a scope, so facts that
+  instantiate without end there were ended only by the limit for the whole run, which
+  grew with the program (120 s and 30 s for each query: nearly 18 hours for the
+  compiler's own 2,135 queries, whose proofs take a second), and meanwhile took
+  memory at 450 MB a second. Now each Z3 process has 2,000 MB (no proof measured
+  takes 90 MB), which such a hang reaches in about 4 s, and 300 s at most whatever
+  the program's size. `vowc` names the function whose proof Z3 stopped in.
 - `read_file` holds a file's bytes once while it reads them, where it held them twice
   (a 39 MB file: 42 MB at most, where it was 81 MB).
 - `checked_add(a: x, b: y)`, `checked_sub` and `checked_mul`: built-ins that give an
