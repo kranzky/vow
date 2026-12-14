@@ -1057,4 +1057,4 @@ fn main() uses fs, console do
 - `examples/wordfreq.vow`: string scanning, maps and options
 - `examples/shapes.vow`: enums, refinement aliases, exhaustive `match`
 - `examples/results.vow`: errors with `Result` and `try`, and a generic helper
-- `compiler/`: the self-hosted compiler, about 6,000 lines of verified Vow
+- `compiler/`: the self-hosted compiler, about 21,000 lines of verified Vow

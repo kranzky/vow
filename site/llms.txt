@@ -1,6 +1,6 @@
 # Vow
 
-> Vow is an experimental programming language designed for language models to write.
+> Vow is a programming language designed for language models to write (version 1.0, frozen).
 > Contracts, refinement types, loop invariants and termination measures are proved by
 > the Z3 SMT solver at compile time; side effects are declared in signatures; there is
 > no operator precedence. It compiles to C, and its compiler verifies itself.
@@ -12,12 +12,13 @@ Read the guide for LLMs before writing Vow. Every pattern in it comes from verif
 - [Vow for LLMs](https://vow.kranzky.com/md/VOW_FOR_LLMS.md): rules, the proof workflow, reading diagnostics, idioms
 - [Specification](https://vow.kranzky.com/md/SPEC.md): grammar, types, built-ins and verification semantics
 - [Soundness](https://vow.kranzky.com/md/SOUNDNESS.md): why the verifier's rules are sound, what is trusted, and how it is tested
-- [Standard library](https://vow.kranzky.com/md/STDLIB.md): the verified modules built into the compiler (text, lists, maths, paths, JSON, CSV, command-line options, dates, random numbers) and what each contract tells a proof
+- [Standard library](https://vow.kranzky.com/md/STDLIB.md): the twelve verified modules built into the compiler (text, lines, lists, maths, paths, JSON, CSV, command-line options, dates, random numbers, sets, files) and what each contract tells a proof
 
 ## Optional
 
 - [How Vow compares](https://vow.kranzky.com/md/COMPARISON.md): other languages, and where Vow's ideas come from
 - [Vow for humans](https://vow.kranzky.com/md/VOW_FOR_HUMANS.md): what people gain when models write Vow
 - [Packages](https://vow.kranzky.com/md/PACKAGES.md): published Vow packages, and how to use and publish one
-- [Roadmap](https://vow.kranzky.com/md/ROADMAP.md)
+- [Agent trial](https://github.com/kranzky/vow/blob/main/bench/agent/FOLLOWUP.md): one model wrote one program in Vow and in Python, and what that did and did not show
+- [Roadmap](https://vow.kranzky.com/md/ROADMAP.md): what was built and what was left out; development is paused after 1.0
 - [Examples](https://github.com/kranzky/vow/tree/main/examples)
