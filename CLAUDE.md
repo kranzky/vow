@@ -1,5 +1,9 @@
 # Working on Vow
 
+**Vow 1.0.0 was launched and verified on 14 December 2026 (see [ROADMAP.md](ROADMAP.md)).
+Development is paused: make no changes until Jason resumes work.** What follows is
+the plan that the launch carried out.
+
 Jason's plan for Fable 5.2 is to **launch Vow 1.0.0, verify that people can
 install it, then pause development indefinitely**. Keep the product available
 and the repository open.

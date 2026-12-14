@@ -1,21 +1,58 @@
 # Vow roadmap
 
-## Launch Vow 1.0
+## Vow 1.0
 
-The goal is to ship the current language, compiler and language server on macOS
-and Linux. Once the public release and installations are verified, development
-will pause indefinitely. Vow will remain available to install, use and build
-from source. The repository, issue tracker, downloads and website will stay open.
+**Vow 1.0.0 was released on 14 December 2026, and development is paused
+indefinitely.** No further release is scheduled. Vow remains available to install,
+use and build from source: the repository, the issue tracker, the downloads, the
+install script, the Homebrew tap and the website stay open, with no promise of
+support or of a reply.
 
-This is the active checklist. The [launch brief](docs/tasks/v1-launch.md) gives
-the steps and the evidence needed to tick each box.
+The launch followed [the launch brief](docs/tasks/v1-launch.md):
 
 - [x] L01. Freeze the 1.0 specification and publish the 1.x compatibility policy.
 - [x] L02. Report the agent experiment, its limits and the two follow-up ledger cases.
 - [x] L03. Prepare the product pages, installation guide, examples and release notes.
-- [ ] L04. Build and review the 1.0.0 candidate. Verify the seed, tests and CI.
-- [ ] L05. Publish v1.0.0 with tested binaries, checksums and the Homebrew update.
-- [ ] L06. Verify the live site and public installs, record the release and begin the pause.
+- [x] L04. Build and review the 1.0.0 candidate. Verify the seed, tests and CI.
+- [x] L05. Publish v1.0.0 with tested binaries, checksums and the Homebrew update.
+- [x] L06. Verify the live site and public installs, record the release and begin the pause.
+
+### The release
+
+- **Tag** `v1.0.0` on commit `2141dea` ([pull request 1](https://github.com/kranzky/vow/pull/1)),
+  [released](https://github.com/kranzky/vow/releases/tag/v1.0.0) on 14 December 2026.
+- **Downloads:** `vowc` and `vow-lsp` for macOS (universal), Linux x86-64 and Linux
+  arm64, each archive with its SHA-256 file. The Release workflow ran the test suite
+  with the binaries of each platform before publishing, and the Intel half of the
+  macOS binaries under Rosetta.
+- **Homebrew:** `brew install kranzky/vow/vow` installs 1.0.0 from the tag's source
+  (`kranzky/homebrew-vow` at `60fc26c`).
+- **Website:** [vow.kranzky.com](https://vow.kranzky.com), deployed from `main` after
+  its CI passed.
+
+Checked on the day, on macOS (Apple silicon):
+
+- the candidate: `make bootstrap` (fixpoint), `make test` (421 tests of the self-hosted
+  compiler, 42 of the frozen bootstrap, 23 programs with identical SMT from both
+  verifiers), 100 generated programs, and the same seed from a clean checkout; CI on
+  macOS and Linux for the pull request and for the merge;
+- the three archives against their checksums, and their contents;
+- `install.sh` from the website into an empty directory: `vowc version` prints
+  `1.0.0`, `examples/bsearch.vow` verifies and runs, and `vow-lsp` answers
+  `initialize`;
+- `brew upgrade` and `brew test` from the public tap (with Homebrew's Z3 5.5.0);
+- every page of the website, its links and anchors, and the links to the release.
+
+Not checked by hand: an installation on a Linux machine (the Linux binaries were
+tested only by the Release workflow, on both architectures), and an Intel Mac.
+
+### If development resumes
+
+The review that preceded the launch gave a threshold for reopening it: a cost per
+accepted change at least 20% lower than the alternatives at equal quality, or fewer
+consequential defects at comparable cost, counting specification, retries and human
+review as well as generation, and measured on changes to existing programs. See
+[the follow-up to the agent trial](bench/agent/FOLLOWUP.md).
 
 ## Deferred ideas
 

@@ -82,6 +82,13 @@
       "humanMinutes": 22,
       "aiMinutes": 295,
       "costs": []
+    },
+    {
+      "date": "2026-12-14",
+      "summary": "Launched Vow 1.0.0 and paused development indefinitely. Z3 now runs under a memory limit and a fixed time limit, so a proof that runs away ends in seconds. The specification is frozen with a 1.x compatibility policy and a plain statement of what a proof covers; a follow-up to the agent trial records what it did and did not show (Vow can be written from the documents and runs near the speed of C, but cost three times the tokens of Python, and proves what a program computes only where someone states it). Released through a reviewed pull request with tested binaries for macOS and Linux, the Homebrew tap and the website; public installs verified. https://github.com/kranzky/vow/releases/tag/v1.0.0",
+      "humanMinutes": 8,
+      "aiMinutes": 75,
+      "costs": []
     }
   ]
 }

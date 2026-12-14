@@ -307,8 +307,9 @@ Emacs (Eglot):
 
 ## Status
 
-**Vow 1.0.0** is the current release. The language, the C backend and the
-library are frozen: [the specification](docs/SPEC.md#stability) says what any 1.x
+**Vow 1.0.0**, [released](https://github.com/kranzky/vow/releases/tag/v1.0.0) on 14
+December 2026, is the current release. The language, the C backend and the library
+are frozen: [the specification](docs/SPEC.md#stability) says what any 1.x
 release would keep.
 
 **Development is paused indefinitely** after 1.0. Vow was an experiment in designing a
