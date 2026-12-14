@@ -4,9 +4,9 @@
 became v1.0.0). The [dry run](RESULTS.md) of 2 December is as it was: its two
 submissions, their authors' notes, the compiler's record and the 100 cases are kept
 unchanged in `runs/2026-12-02-dry-run/` and `tally/`. This page adds what was learned
-afterwards, when the project was assessed independently (by OpenAI Codex; its memo and
-the files behind its figures are in `runs/2026-12-14-review/`) before the decision to
-release 1.0 and pause.
+afterwards, when the project was assessed independently (by OpenAI Codex; the files
+behind its figures are in `runs/2026-12-14-review/`) before the decision to release
+1.0 and pause.
 
 Three things are kept apart here, because they are easily run together: how fast the
 programs run, how large the finished source is, and what it cost an agent to write.
