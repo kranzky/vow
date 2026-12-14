@@ -1,0 +1,4 @@
+check all match reference, seconds [('original', 0.071), ('rewrite', 0.13), ('python', 0.789)]
+balance all match reference, seconds [('original', 0.084), ('rewrite', 0.143), ('python', 0.717)]
+register all match reference, seconds [('original', 0.119), ('rewrite', 0.177), ('python', 0.787)]
+monthly all match reference, seconds [('original', 0.098), ('rewrite', 0.157), ('python', 0.733)]

@@ -1,0 +1,35 @@
+compiler/ast.vow 465 19 0 0 0 0
+compiler/attached.vow 16 2 0 0 0 2
+compiler/check.vow 5161 171 2 0 0 0
+compiler/codegen.vow 4362 133 0 0 0 0
+compiler/fmt.vow 540 13 0 0 0 0
+compiler/hash.vow 207 14 0 0 0 0
+compiler/lexer.vow 311 5 0 1 0 0
+compiler/load.vow 392 11 0 0 0 3
+compiler/modules.vow 1171 49 1 1 0 0
+compiler/packages.vow 510 24 0 0 0 9
+compiler/parser.vow 1391 56 0 0 0 0
+compiler/pipeline.vow 364 15 0 0 0 5
+compiler/pretty.vow 411 17 0 0 0 0
+compiler/total.vow 439 14 0 0 0 0
+compiler/util.vow 355 19 5 1 0 1
+compiler/verify.vow 4588 146 1 0 0 7
+compiler/vowc.vow 596 17 0 0 0 6
+compiler lines functions ensures requires return-where uses 21279 725 9 3 0 33
+std/csv.vow 161 5 1 0 0 0
+std/flags.vow 143 6 1 0 0 0
+std/fs.vow 97 10 0 0 0 10
+std/json.vow 545 28 5 0 1 0
+std/lines.vow 37 1 1 0 0 0
+std/list.vow 293 18 14 7 0 0
+std/math.vow 137 8 8 3 0 0
+std/path.vow 169 8 7 0 0 0
+std/random.vow 119 6 4 0 0 0
+std/sets.vow 88 10 2 0 0 0
+std/text.vow 633 38 26 0 0 0
+std/time.vow 308 19 7 0 0 0
+std lines functions ensures requires return-where uses 2730 157 76 10 1 10
+tools/embed.vow 47 2 0 0 0 1
+tools/vowsite/vowsite.vow 794 34 6 5 0 1
+tools/lsp/vowlsp.vow 1482 68 7 1 0 18
+tools lines functions ensures requires return-where uses 2323 104 13 6 0 20

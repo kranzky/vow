@@ -1,0 +1,2 @@
+python3 tests/genfuzz.py --count 100 --seed 1
+100 verified; 2057 contracts proved and checked at runtime

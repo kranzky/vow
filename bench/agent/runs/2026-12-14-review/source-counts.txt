@@ -1,0 +1,15 @@
+case	py	js	go	rs	c	vow
+binarytrees	248	266	332	341	406	578
+fannkuch	265	360	396	326	374	910
+knucleotide	304	394	426	447	1122	969
+mandelbrot	260	331	370	376	313	579
+nbody	1023	1137	1138	1338	1142	2522
+spectralnorm	250	301	385	356	410	616
+TOTAL	2350	2789	3047	3184	3767	6174
+Vow ratio [2.627, 2.214, 2.026, 1.939, 1.639, 1.0]
+tally.py 389 3564 tokens 3503 excluding blank & line comments
+tally.vow 751 7342 tokens 6855 excluding blank & line comments
+TASK.md 271 3159 tokens 3090 excluding blank & line comments
+modern.vow 518 5271 tokens 4923 excluding blank & line comments
+3475604 [('docs/VOW_FOR_LLMS.md', 13319), ('docs/SPEC.md', 16533), ('docs/STDLIB.md', 5983)] 35835
+f4fc57a [('docs/VOW_FOR_LLMS.md', 15506), ('docs/SPEC.md', 18788), ('docs/STDLIB.md', 7211)] 41505

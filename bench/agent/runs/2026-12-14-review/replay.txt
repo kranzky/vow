@@ -1,0 +1,17 @@
+vowc 0.9.12 (vow-verifier-17)
+z3 5.3.2 (tested with 5.3.2)
+tally 100 passed, 0 failed
+modern 100 passed, 0 failed
+mutant 100 passed, 0 failed
+tally.py 100 passed, 0 failed
+first matches the reference in Python and the rewrite
+Deliberate error on first.ledger
+account,amount
+a,0.00
+b,-1.00
+total,-1.00
+boundary matches the reference in Python and the rewrite
+Original Vow exits 101 with an integer overflow as expected
+One added assertion verifies the correct branch and blocks the mutation
+Isolated rule counterexample: i = 2, missing = 2, n = 4, stated = 0, total = -1
+Isolated rule counterexample: i = 1, missing = 0, n = 2, stated = 4, total = -1

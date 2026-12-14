@@ -1,5 +1,9 @@
 # Results
 
+A [follow-up of 14 December 2026](FOLLOWUP.md) adds what was learned after this run:
+how its figures should be read, the size of the sources, and two cases found in the
+Vow program afterwards. What follows is the dry run as it was reported.
+
 ## 2026-12-02: dry run
 
 A first run, to try the project and the harness before the benchmark proper, and to

@@ -1,0 +1,518 @@
+// tally: a plain-text ledger of double-entry transactions.
+//
+//   tally check    FILE
+//   tally balance  FILE [--from DATE] [--to DATE] [--depth N] [--format text|csv|json]
+//   tally register FILE ACCOUNT [--from DATE] [--to DATE] [--format text|csv|json]
+//   tally monthly  FILE [--from DATE] [--to DATE]
+//
+// The effects are in main alone: the command line, the file and the reports are
+// handled by pure functions.
+import "std/text.vow" (is_digit, starts_with, fields_any, trim_any, skip_to_any, pad_int, decimal, parse_decimal, pad_start, pad_end, repeat)
+import "std/lines.vow" (next_line)
+import "std/json.vow" as json
+import "std/csv.vow" as csv
+import "std/time.vow" as time
+import "std/list.vow" (sort_by)
+
+// ---- the command line ----
+
+struct Opts
+  cmd: Int,         // 0 check, 1 balance, 2 register, 3 monthly
+  file: String,
+  account: String,  // of register
+  prefix: String,   // the account with a ':' after it
+  from: Int,        // dates as yyyymmdd
+  to: Int,
+  depth: Int,       // 0: no limit
+  format: Int,      // 0 text, 1 csv, 2 json
+end struct Opts
+
+struct OptArg
+  arg: String where len(it) >= 2,
+  value: String,
+  given: Bool,
+end struct OptArg
+
+fn usage() -> String do
+  return "usage: tally check|balance|register|monthly FILE [options]"
+end fn usage
+
+fn is_blank(c: Int) -> Bool do
+  return (c == ' ') or (c == '\t')
+end fn is_blank
+
+fn is_name_byte(c: Int) -> Bool do
+  return ((c >= 'a') and (c <= 'z')) or ((c >= '0') and (c <= '9')) or (c == '_') or (c == '-')
+end fn is_name_byte
+
+fn is_account(s: String) -> Bool do
+  if (len(s) == 0) or (s[0] == ':') or (s[len(s) - 1] == ':') then
+    return false
+  end if
+  for i in 0..len(s) do
+    if s[i] == ':' then
+      if (i == 0) or (s[i - 1] == ':') then
+        return false
+      end if
+    elif not is_name_byte(s[i]) then
+      return false
+    end if
+  end for
+  return true
+end fn is_account
+
+fn date_value(s: String) -> Int do
+  match time.parse_date(s)
+  case None then
+    return -1
+  case Some(value: ms) then
+    let t = time.from_ms(ms)
+    return (t.year * 10000) + (t.month * 100) + t.day
+  end match
+end fn date_value
+
+// The value of --depth, or -1.
+fn depth_value(s: String) -> Int do
+  if (len(s) == 0) or (len(s) > 9) then
+    return -1
+  end if
+  var n = 0
+  for i in 0..len(s) do
+    if not is_digit(s[i]) then
+      return -1
+    end if
+    set n = (n * 10) + (s[i] - '0')
+  end for
+  if n < 1 then
+    return -1
+  end if
+  return n
+end fn depth_value
+
+fn parse_cli(argv: List<String>) -> Result<Opts, String> do
+  var others: List<String> = []
+  var opts: List<OptArg> = []
+  var i = 0
+  while i < len(argv) invariant i >= 0 decreases len(argv) - i do
+    let a = argv[i]
+    if starts_with(s: a, p: "--") then
+      if (i + 1) < len(argv) then
+        set opts = push(list: opts, item: OptArg(arg: a, value: argv[i + 1], given: true))
+        set i = i + 2
+      else
+        set opts = push(list: opts, item: OptArg(arg: a, value: "", given: false))
+        set i = i + 1
+      end if
+    else
+      set others = push(list: others, item: a)
+      set i = i + 1
+    end if
+  end while
+  if len(others) == 0 then
+    return Result.Err(error: usage())
+  end if
+  let cmd = match others[0] case "check" then 0 case "balance" then 1 case "register" then 2 case "monthly" then 3 else -1 end match
+  if cmd < 0 then
+    return Result.Err(error: usage())
+  end if
+  var from = 0
+  var to = 99999999
+  var depth = 0
+  var format = 0
+  for op in opts do
+    let name = slice(of: op.arg, from: 2, to: len(op.arg))
+    let known = match name
+    case "from" then cmd >= 1
+    case "to" then cmd >= 1
+    case "depth" then cmd == 1
+    case "format" then (cmd == 1) or (cmd == 2)
+    else false
+    end match
+    if not known then
+      return Result.Err(error: "unknown option: " ++ op.arg)
+    end if
+    if not op.given then
+      return Result.Err(error: "option " ++ op.arg ++ " needs a value")
+    end if
+    if (name == "from") or (name == "to") then
+      let d = date_value(op.value)
+      if d < 0 then
+        return Result.Err(error: "invalid date: " ++ op.value)
+      end if
+      if name == "from" then
+        set from = d
+      else
+        set to = d
+      end if
+    elif name == "depth" then
+      let n = depth_value(op.value)
+      if n < 1 then
+        return Result.Err(error: "invalid depth: " ++ op.value)
+      end if
+      set depth = n
+    else
+      set format = match op.value case "text" then 0 case "csv" then 1 case "json" then 2 else -1 end match
+      if format < 0 then
+        return Result.Err(error: "invalid format: " ++ op.value)
+      end if
+    end if
+  end for
+  let want = if cmd == 2 then 3 else 2
+  if len(others) != want then
+    return Result.Err(error: usage())
+  end if
+  var account = ""
+  if cmd == 2 then
+    set account = others[2]
+    if not is_account(account) then
+      return Result.Err(error: "invalid account: " ++ account)
+    end if
+  end if
+  return Result.Ok(value: Opts(cmd: cmd, file: others[1], account: account, prefix: account ++ ":", from: from, to: to, depth: depth, format: format))
+end fn parse_cli
+
+// ---- reading the ledger ----
+
+struct Posting
+  account: String,
+  amount: Int,
+end struct Posting
+
+// A posting of a report: `date` is yyyymmdd.
+struct Row
+  date: Int,
+  desc: String,
+  account: String,
+  amount: Int,
+end struct Row
+
+// What a command gathers from the transactions.
+struct Acc
+  txns: Int,
+  postings: Int,
+  totals: HashMap<String, Int>,  // balance: the total of each account named
+  grand: Int,
+  rows: List<Row>,               // register
+  income: Map<Int, Int>,         // monthly: by yyyymm
+  expenses: Map<Int, Int>,
+end struct Acc
+
+// Exactly the ledger grammar, including the twelve digit limit before the point.
+fn amount(s: String) -> Option<Int> do
+  let first = if (len(s) > 0) and (s[0] == '-') then 1 else 0
+  if (skip_to_any(s: s, of: ".", from: first) - first) > 12 then
+    return Option.None
+  end if
+  return parse_decimal(s: s, places: 2)
+end fn amount
+
+fn date_of_line(line: String) -> Int
+  ensures (result >= 0) implies (len(line) >= 10)
+do
+  if (len(line) < 10) or ((len(line) > 10) and not is_blank(line[10])) then
+    return -1
+  end if
+  return date_value(slice(of: line, from: 0, to: 10))
+end fn date_of_line
+
+fn fmt_amount(c: Int) -> String do
+  return decimal(n: c, places: 2)
+end fn fmt_amount
+
+// Whether `account` is `name` or one of its sub-accounts; `prefix` is `name` and a ':'.
+fn under(account: String, name: String, prefix: String) -> Bool do
+  return (account == name) or starts_with(s: account, p: prefix)
+end fn under
+
+// Checks a complete transaction and, if it is one of those chosen, adds it to what
+// the command gathers. `total` is the sum of the amounts given, and `missing` the
+// index of the posting without one, or -1.
+fn finish(a: inout Acc, o: Opts, date: Int, desc: String, at: Int, posts: List<Posting>, total: Int, missing: Int) -> Result<Unit, String> do
+  if len(posts) < 2 then
+    return Result.Err(error: int_to_str(at) ++ ": a transaction needs at least two postings")
+  end if
+  if (missing < 0) and (total != 0) then
+    return Result.Err(error: int_to_str(at) ++ ": transaction does not balance (off by " ++ fmt_amount(total) ++ ")")
+  end if
+  set a = a with (txns: a.txns + 1, postings: a.postings + len(posts))
+  if (date < o.from) or (date > o.to) then
+    return Result.Ok
+  end if
+  if o.cmd == 1 then
+    for i in 0..len(posts) do
+      let amt = if i == missing then -total else posts[i].amount
+      let before = value_or(opt: lookup(map: a.totals, key: posts[i].account), default: 0)
+      set a.totals[posts[i].account] = before + amt
+      set a.grand = a.grand + amt
+    end for
+  elif o.cmd == 2 then
+    for j in 0..len(posts) do
+      if under(account: posts[j].account, name: o.account, prefix: o.prefix) then
+        let amt2 = if j == missing then -total else posts[j].amount
+        set a.rows = push(list: a.rows, item: Row(date: date, desc: desc, account: posts[j].account, amount: amt2))
+      end if
+    end for
+  elif o.cmd == 3 then
+    var earned = 0
+    var spent = 0
+    for k in 0..len(posts) do
+      let amt3 = if k == missing then -total else posts[k].amount
+      if under(account: posts[k].account, name: "income", prefix: "income:") then
+        set earned = earned - amt3
+      elif under(account: posts[k].account, name: "expenses", prefix: "expenses:") then
+        set spent = spent + amt3
+      end if
+    end for
+    let month = date / 100
+    let earned_before = value_or(opt: lookup(map: a.income, key: month), default: 0)
+    set a.income[month] = earned_before + earned
+    let spent_before = value_or(opt: lookup(map: a.expenses, key: month), default: 0)
+    set a.expenses[month] = spent_before + spent
+  end if
+  return Result.Ok
+end fn finish
+
+// Reads the ledger. The error is the line number, ": " and the message.
+fn process(text: String, o: Opts) -> Result<Acc, String> do
+  var a = Acc(txns: 0, postings: 0, totals: {}, grand: 0, rows: [], income: {}, expenses: {})
+  var active = false
+  var t_date = 0
+  var t_desc = ""
+  var t_line = 0
+  var posts: List<Posting> = []
+  var total = 0
+  var missing = -1
+  var pos = 0
+  var line_no = 0
+  while pos < len(text)
+    invariant (0 <= pos) and (pos <= len(text))
+    decreases len(text) - pos
+  do
+    set line_no = line_no + 1
+    let (line: raw, next) = next_line(s: text, from: pos)
+    // A bare CR at EOF is data in this format.
+    let line = if (next == len(text)) and (text[len(text) - 1] == '\r') then raw ++ "\r" else raw
+    set pos = next
+    if len(line) == 0 then
+    // blank
+    elif (line[0] == '#') or (line[0] == ';') then
+    // a comment
+    elif is_digit(line[0]) then
+      if active then
+        try finish(a: inout a, o: o, date: t_date, desc: t_desc, at: t_line, posts: posts, total: total, missing: missing)
+      end if
+      let date = date_of_line(line)
+      if date < 0 then
+        return Result.Err(error: int_to_str(line_no) ++ ": invalid date")
+      end if
+      set active = true
+      set t_date = date
+      set t_desc = trim_any(s: slice(of: line, from: 10, to: len(line)), of: " \t")
+      set t_line = line_no
+      set posts = []
+      set total = 0
+      set missing = -1
+    elif is_blank(line[0]) then
+      let words = fields_any(s: line, of: " \t")
+      if len(words) == 0 then
+        continue
+      end if
+      let prefix = int_to_str(line_no) ++ ": "
+      if not active then
+        return Result.Err(error: prefix ++ "posting outside a transaction")
+      end if
+      if not is_account(words[0]) then
+        return Result.Err(error: prefix ++ "invalid account name")
+      end if
+      var cents = 0
+      if len(words) == 1 then
+        if missing >= 0 then
+          return Result.Err(error: prefix ++ "more than one posting without an amount")
+        end if
+        set missing = len(posts)
+      elif len(words) == 2 then
+        match amount(words[1])
+        case Some(value: v) then
+          set cents = v
+          set total = total + v
+        case None then
+          return Result.Err(error: prefix ++ "invalid amount")
+        end match
+      else
+        return Result.Err(error: prefix ++ "invalid amount")
+      end if
+      set posts = push(list: posts, item: Posting(account: words[0], amount: cents))
+    else
+      return Result.Err(error: int_to_str(line_no) ++ ": unexpected text")
+    end if
+  end while
+  if active then
+    try finish(a: inout a, o: o, date: t_date, desc: t_desc, at: t_line, posts: posts, total: total, missing: missing)
+  end if
+  return Result.Ok(value: a)
+end fn process
+
+// ---- the reports ----
+
+fn col(s: String) -> String do
+  return pad_start(s: s, width: 14, fill: ' ')
+end fn col
+
+fn two(n: Int) -> String do
+  return pad_int(n: n, width: 2)
+end fn two
+
+// yyyymmdd as YYYY-MM-DD, and yyyymm as YYYY-MM.
+fn date_text(d: Int) -> String do
+  return month_text(d / 100) ++ "-" ++ two(d % 100)
+end fn date_text
+
+fn month_text(m: Int) -> String do
+  return pad_int(n: m / 100, width: 4) ++ "-" ++ two(m % 100)
+end fn month_text
+
+// How many parts an account name has.
+fn parts_of(name: String) -> Int
+  ensures result >= 1
+do
+  var n = 1
+  for i in 0..len(name) invariant n >= 1 do
+    if name[i] == ':' then
+      set n = n + 1
+    end if
+  end for
+  return n
+end fn parts_of
+
+fn balance_report(a: Acc, o: Opts) -> String do
+  // Each account's total goes to the account and to every parent of it.
+  var full: Map<String, Int> = {}
+  for name in keys(a.totals) do
+    let v = value_or(opt: lookup(map: a.totals, key: name), default: 0)
+    for i in 0..len(name) do
+      if name[i] == ':' then
+        let parent = slice(of: name, from: 0, to: i)
+        let parent_before = value_or(opt: lookup(map: full, key: parent), default: 0)
+        set full[parent] = parent_before + v
+      end if
+    end for
+    let before = value_or(opt: lookup(map: full, key: name), default: 0)
+    set full[name] = before + v
+  end for
+  var out = ""
+  if o.format == 1 then
+    set out = "account,amount\n"
+  elif o.format == 2 then
+    set out = "{\"accounts\":["
+  end if
+  var first = true
+  for account in keys(full) do
+    let parts = parts_of(account)
+    if (o.depth == 0) or (parts <= o.depth) then
+      let amt = fmt_amount(value_or(opt: lookup(map: full, key: account), default: 0))
+      if o.format == 0 then
+        set out = out ++ col(amt) ++ "  " ++ repeat(s: "  ", n: parts - 1) ++ account ++ "\n"
+      elif o.format == 1 then
+        set out = out ++ account ++ "," ++ amt ++ "\n"
+      else
+        if not first then
+          set out = out ++ ","
+        end if
+        set out = out ++ "{\"account\":\"" ++ account ++ "\",\"amount\":\"" ++ amt ++ "\"}"
+      end if
+      set first = false
+    end if
+  end for
+  let grand = fmt_amount(a.grand)
+  if o.format == 0 then
+    return out ++ "--------------\n" ++ col(grand) ++ "\n"
+  elif o.format == 1 then
+    return out ++ "total," ++ grand ++ "\n"
+  end if
+  return out ++ "],\"total\":\"" ++ grand ++ "\"}\n"
+end fn balance_report
+
+fn register_report(a: Acc, o: Opts) -> String do
+  var dates: List<Int> = []
+  for i in 0..len(a.rows) invariant len(dates) == i do
+    set dates = push(list: dates, item: a.rows[i].date)
+  end for
+  let rows = sort_by(xs: a.rows, keys: dates)
+  var out = ""
+  if o.format == 1 then
+    set out = "date,description,account,amount,total\n"
+  elif o.format == 2 then
+    set out = "["
+  end if
+  var total = 0
+  var first = true
+  for r in rows do
+    set total = total + r.amount
+    let day = date_text(r.date)
+    let amt = fmt_amount(r.amount)
+    let tot = fmt_amount(total)
+    if o.format == 0 then
+      let desc = if len(r.desc) > 30 then slice(of: r.desc, from: 0, to: 30) else r.desc
+      set out = out ++ day ++ "  " ++ pad_end(s: desc, width: 30, fill: ' ') ++ "  " ++ pad_end(s: r.account, width: 24, fill: ' ') ++ col(amt) ++ col(tot) ++ "\n"
+    elif o.format == 1 then
+      set out = out ++ day ++ "," ++ csv.field_text(field: r.desc, sep: ',') ++ "," ++ r.account ++ "," ++ amt ++ "," ++ tot ++ "\n"
+    else
+      if not first then
+        set out = out ++ ","
+      end if
+      set out = out ++ "{\"date\":\"" ++ day ++ "\",\"description\":" ++ json.quote(r.desc) ++ ",\"account\":\"" ++ r.account ++ "\",\"amount\":\"" ++ amt ++ "\",\"total\":\"" ++ tot ++ "\"}"
+    end if
+    set first = false
+  end for
+  if o.format == 2 then
+    set out = out ++ "]\n"
+  end if
+  return out
+end fn register_report
+
+fn monthly_report(a: Acc) -> String do
+  var out = "month  " ++ col("income") ++ col("expenses") ++ col("net") ++ "\n"
+  var earned = 0
+  var spent = 0
+  for m in keys(a.income) do
+    let e = value_or(opt: lookup(map: a.income, key: m), default: 0)
+    let s = value_or(opt: lookup(map: a.expenses, key: m), default: 0)
+    set earned = earned + e
+    set spent = spent + s
+    set out = out ++ month_text(m) ++ col(fmt_amount(e)) ++ col(fmt_amount(s)) ++ col(fmt_amount(e - s)) ++ "\n"
+  end for
+  return out ++ "total  " ++ col(fmt_amount(earned)) ++ col(fmt_amount(spent)) ++ col(fmt_amount(earned - spent)) ++ "\n"
+end fn monthly_report
+
+fn report(a: Acc, o: Opts) -> String do
+  if o.cmd == 1 then
+    return balance_report(a: a, o: o)
+  elif o.cmd == 2 then
+    return register_report(a: a, o: o)
+  elif o.cmd == 3 then
+    return monthly_report(a)
+  end if
+  return "ok: " ++ int_to_str(a.txns) ++ " transactions, " ++ int_to_str(a.postings) ++ " postings\n"
+end fn report
+
+fn main() uses console, fs, proc do
+  match parse_cli(args())
+  case Err(error: e) then
+    eprint(e ++ "\n")
+    exit(2)
+  case Ok(value: o) then
+    match read_file(o.file)
+    case None then
+      eprint(o.file ++ ": cannot read file\n")
+      exit(1)
+    case Some(value: text) then
+      match process(text: text, o: o)
+      case Err(error: e2) then
+        eprint(o.file ++ ":" ++ e2 ++ "\n")
+        exit(1)
+      case Ok(value: a) then
+        print(report(a: a, o: o))
+      end match
+    end match
+  end match
+end fn main
